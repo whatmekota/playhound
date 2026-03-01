@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ofsScriptName } from '~/composables/useOfsServer'
+import { liveAction, ofsScriptName } from '~/composables/useOfsServer'
 
 describe('ofsScriptName', () => {
   it('names scripts the way device players match them to axes', () => {
@@ -9,4 +9,9 @@ describe('ofsScriptName', () => {
     expect(ofsScriptName('clip', 'V1')).toBe('clip.vib2.funscript')
     expect(ofsScriptName('clip', 'L3')).toBe('clip.L3.funscript')
   })
+})
+
+it('samples at the buffered deadline and leaves direct commands alone', () => {
+  expect(liveAction(1000, 0.1, 40, ms => ms / 1000)).toEqual({ at: 1190, pos: 19 })
+  expect(liveAction(1000, 0.1, 40)).toEqual({ at: 1190, pos: 10 })
 })

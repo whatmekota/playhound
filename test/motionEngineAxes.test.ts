@@ -22,6 +22,7 @@ vi.mock('~/plugins/api13', () => ({
   axisSettled: vi.fn((run: any, home: number) => run.mode === 'still' && Math.abs((run.pos ?? home) - home) < 0.01),
 }))
 
+const predicted = new Map<string, number>()
 const sent: [string, number][] = []
 const homed: (ReadonlySet<string> | undefined)[] = []
 const lastSent = await vi.hoisted(async () => ({}) as Record<string, number>)
@@ -29,7 +30,13 @@ vi.mock('~/composables/useTCode', () => ({
   addAxisListener: () => () => {},
   axisPosition: lastSent,
   useTCode: () => ({
-    sendPosition: (ch: string, pos: number) => void sent.push([ch, pos]),
+    sendPosition: (ch: string, pos: number, _interval: number, opts?: { ahead?: (ms: number) => number }) => {
+      sent.push([ch, pos])
+      if (opts?.ahead)
+        predicted.set(ch, opts.ahead(192))
+      else
+        predicted.delete(ch)
+    },
     homeAllAxes: (_ms: number, skip?: ReadonlySet<string>) => void homed.push(skip),
   }),
 }))
@@ -101,6 +108,21 @@ describe('held axes in the motion engine', () => {
     engine.stop()
     motion.heldAxes = {}
     frames(2)
+  })
+
+  it('predicts a steady stroke and rotations without advancing local output', async () => {
+    motion.secondaryAxes = true
+    motion.enabled = true
+    await nextTick()
+    frames(400)
+    const future = new Map(predicted)
+    expect(to('L0').at(-1)?.[1]).toBe(motion.currentPos)
+    frames(12)
+    for (const ch of ['L0', 'R0', 'R1'])
+      expect(future.get(ch)).toBeCloseTo(to(ch).at(-1)![1], 6)
+    motion.manualMode = 'direct'
+    frames(1)
+    expect(predicted.has('L0')).toBe(false)
   })
 
   it('moves a held axis with no stroke running, sending no L0 and leaving the user\'s settings alone', async () => {

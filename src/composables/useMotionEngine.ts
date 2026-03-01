@@ -513,7 +513,8 @@ export function useMotionEngine() {
     // Direct control bypasses the oscillator entirely: the stick *is* the
     // position. Still ramped, so a flick of the thumb cannot snap the axis.
     let pos: number
-    if (motion.source === 'manual' && motion.manualMode === 'direct') {
+    const direct = motion.source === 'manual' && motion.manualMode === 'direct'
+    if (direct) {
       // A plugin's path (motion.direct), unless a finger on the stroke pad has it.
       const feed = motion.handHeld ? null : directDrive.feed
       const full = applyDepth(feed ? clamp(feed(ts), 0, 1) : motion.gamepadPosition, motion.center, 1)
@@ -531,10 +532,16 @@ export function useMotionEngine() {
     // Turned down, give the device a little longer to reach each point, so
     // the gentler motion is also a softer one.
     const interval = Math.round(SEND_INTERVAL_MS * (1 + 0.5 * (1 - depthFactor)))
-    sendPosition('L0', pos, interval)
     effSpm = spm * musicVar.times
     effDepth = depth * varDepth
-    driveMovers(pos, motion.source === 'manual' && motion.manualMode === 'direct', ts)
+    // Sample synchronously without advancing the generator or the mood's state.
+    const phaseStep = (ms: number) => TAU * effSpm * ms / 60000
+    const ahead = direct
+      ? undefined
+      : (ms: number) =>
+          applyDepth(strokePosition(phase + phaseStep(ms), shapeNow), strokeCentre(effDepth), effDepth)
+    sendPosition('L0', pos, interval, { ahead })
+    driveMovers(pos, direct, ts)
 
     // However the phase moved this frame (advanced, wrapped, steered or locked
     // to a clock), carry the same step into the slow phase, taking the short way round.
@@ -557,26 +564,34 @@ export function useMotionEngine() {
       const source = link.source ?? 'L0'
       const history = source === 'L0' ? strokeHistory : axisHistories.get(source)
       const at = history?.at(ts, link.delayMs) ?? null
-      if (at !== null)
-        sendPosition(link.channel, easedBack(link.channel, linkedPosition(at, link), ts), interval)
+      if (at !== null) {
+        const value = easedBack(link.channel, linkedPosition(at, link), ts)
+        const linkedAhead = ahead && source === 'L0' && !givenBack.has(link.channel)
+          ? (ms: number) => {
+              const offset = ms - Math.max(0, link.delayMs)
+              const stroke = offset >= 0 ? ahead(offset) : strokeHistory.at(ts, -offset) ?? at
+              return linkedPosition(stroke, link)
+            }
+          : undefined
+        sendPosition(link.channel, value, interval, { ahead: linkedAhead })
+      }
     }
 
     if (motion.secondaryAxes) {
       // Offset rotations so they read as a related motion, not a copy of L0.
-      const twist = applyDepth(
-        strokePosition(slowPhase * 0.5 + Math.PI / 2, 'sine'),
-        0.5,
-        depth * motion.secondaryDepth,
-      )
-      const roll = applyDepth(
-        strokePosition(slowPhase * 0.25, 'sine'),
-        0.5,
-        depth * motion.secondaryDepth,
-      )
-      if (!('R0' in held) && !links.some(l => l.channel === 'R0'))
-        sendPosition('R0', easedBack('R0', twist, ts), interval)
-      if (!('R1' in held) && !links.some(l => l.channel === 'R1'))
-        sendPosition('R1', easedBack('R1', roll, ts), interval)
+      const rotate = (channel: string, scale: number, offset: number) => {
+        if (channel in held || links.some(l => l.channel === channel))
+          return
+        const sample = (ms: number) => applyDepth(
+          strokePosition((slowPhase + phaseStep(ms)) * scale + offset, 'sine'),
+          0.5,
+          depth * motion.secondaryDepth,
+        )
+        const value = easedBack(channel, sample(0), ts)
+        sendPosition(channel, value, interval, { ahead: direct || givenBack.has(channel) ? undefined : sample })
+      }
+      rotate('R0', 0.5, Math.PI / 2)
+      rotate('R1', 0.25, 0)
     }
 
     if (motion.vibrateFromIntensity)

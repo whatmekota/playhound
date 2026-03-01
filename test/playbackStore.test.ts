@@ -317,4 +317,20 @@ describe('playbackStore', () => {
       expect(useQueueStore().length).toBe(3)
     })
   })
+
+  it('tracks an external clock speed independently of local video preferences', async () => {
+    const pb = usePlaybackStore()
+    const player = usePlayerStore()
+    player.playbackSpeed = 0.75
+    const session = await pb.playExternal({ owner: 'gallery', label: 'Music', entry: null, duration: 30 })
+    try {
+      session!.update({ time: 12, rate: 1.5, playing: true })
+      expect(pb.externalRate).toBe(1.5)
+      expect(player.playbackSpeed).toBe(0.75)
+      expect(player.videoKind).toBe('external')
+    }
+    finally {
+      pb.endExternal()
+    }
+  })
 })

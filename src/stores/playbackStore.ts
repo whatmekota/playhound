@@ -164,6 +164,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   const takeover = shallowRef<PlaybackTakeover | null>(null)
   /** The video playing in another app that playhound follows, if one is (playExternal). */
   const external = shallowRef<LiveExternal | null>(null)
+  const externalRate = shallowRef(1)
   let externalTimer: ReturnType<typeof setInterval> | null = null
   /**
    * The loaded main script's `metadata` block, as written (chapters, bookmarks,
@@ -438,6 +439,7 @@ export const usePlaybackStore = defineStore('playback', () => {
         if (session.ended)
           return
         const r = read()
+        externalRate.value = r.rate
         player.currentTime = r.timeMs / 1000
         player.isPlaying = r.playing
         const want = r.playing && !safety.panicked
@@ -494,6 +496,7 @@ export const usePlaybackStore = defineStore('playback', () => {
         device.axisConfigs[s.channel].enabled = true
     }
     player.videoDuration = o.duration && o.duration > 0 ? o.duration : entry?.duration ?? 0
+    externalRate.value = 1
     external.value = session
     // The player's time a few times a second, as a <video> reports it; the
     // device reads the clock itself, every frame.
@@ -945,6 +948,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     loadFile,
     loadEntry,
     external,
+    externalRate,
     playExternal,
     endExternal,
     playAt,

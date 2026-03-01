@@ -1,4 +1,5 @@
 import type { Tone } from './useDeviceConnect'
+import type { PositionAhead } from './useTCode'
 import type { OfsMessage, OfsPlayer, OfsServerState } from '~/lib/browserApi'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
@@ -65,6 +66,12 @@ const send = (msg: OfsMessage) => desktop?.ofs?.send(msg)
 /** Positions here run from 0 to 1, a funscript's from 0 to 100. */
 const toPos = (p: number) => Math.round(Math.max(0, Math.min(1, p)) * 100)
 
+// Sample generated motion at the action deadline. Direct commands keep their target.
+export function liveAction(elapsedMs: number, position: number, intervalMs: number, ahead?: PositionAhead) {
+  const horizon = LIVE_LEAD_MS + intervalMs
+  return { at: Math.round(elapsedMs + horizon), pos: toPos(ahead ? ahead(horizon) : position) }
+}
+
 export function useOfsServer() {
   settings ??= useLocalStorage<OfsSettings>(KEYS.ofsServer.key, { on: false, extended: true }, { mergeDefaults: true })
   const available = !!desktop?.ofs
@@ -127,7 +134,8 @@ export function startOfsServer() {
   // ─── What plays ─────────────────────────────────────────────────────────────
   const serving = computed(() => state.value.on)
   /** A video with scripts, and the script is what moves the device. */
-  const scripted = computed(() => !!player.videoPath && motion.source === 'funscript' && scripts.activeScripts.length > 0)
+  const scripted = computed(() => !!player.videoPath && (player.videoKind === 'external' || motion.source === 'funscript') && scripts.activeScripts.length > 0)
+  const speed = computed(() => playback.external ? playback.externalRate : player.playbackSpeed)
   const base = computed(() => (player.videoPath ?? '').split(/[\\/]/).pop()!.replace(/\.[^.]+$/, '') || 'playhound')
 
   let sent = new Set<string>()
@@ -148,7 +156,7 @@ export function startOfsServer() {
     if (scripted.value) {
       send({ op: 'media', path: player.videoPath })
       send({ op: 'duration', value: player.videoDuration })
-      send({ op: 'speed', value: player.playbackSpeed })
+      send({ op: 'speed', value: speed.value })
       send({ op: 'time', value: player.currentTime })
       send({ op: 'playing', value: player.isPlaying })
       sendScripts()
@@ -195,12 +203,12 @@ export function startOfsServer() {
     send({ op: 'time', value: player.currentTime })
     send({ op: 'playing', value: player.isPlaying })
   }))
-  watch(() => player.playbackSpeed, whileScripted(() => send({ op: 'speed', value: player.playbackSpeed })))
+  watch(speed, whileScripted(() => send({ op: 'speed', value: speed.value })))
   watch(() => player.videoDuration, whileScripted(() => send({ op: 'duration', value: player.videoDuration })))
   watch(() => player.currentTime, whileScripted(() => {
     // Players run the clock themselves between updates; a seek goes at once.
     const now = performance.now()
-    const expected = lastTime.t + (now - lastTime.at) / 1000 * player.playbackSpeed
+    const expected = lastTime.t + (now - lastTime.at) / 1000 * speed.value
     if (!player.isPlaying || now - lastTime.at >= TIME_EVERY_MS || Math.abs(player.currentTime - expected) > SEEK_S) {
       lastTime = { at: now, t: player.currentTime }
       send({ op: 'time', value: player.currentTime })
@@ -222,15 +230,15 @@ export function startOfsServer() {
   // ─── Live motion ────────────────────────────────────────────────────────────
   // Every position the app sends (useTCode), before range and inversion, as
   // the player's devices apply their own: `intervalMs` says when it is reached.
-  addAxisListener((channel, position, intervalMs) => {
+  addAxisListener((channel, position, intervalMs, ahead) => {
     if (!serving.value || scripted.value || isEstimChannel(channel))
       return
-    const at = Math.round(performance.now() - liveStart + LIVE_LEAD_MS + intervalMs)
-    if (at < (liveLast.get(channel) ?? Number.NEGATIVE_INFINITY) + LIVE_GAP_MS)
+    const action = liveAction(performance.now() - liveStart, position, intervalMs, ahead)
+    if (action.at < (liveLast.get(channel) ?? Number.NEGATIVE_INFINITY) + LIVE_GAP_MS)
       return
-    liveLast.set(channel, at)
+    liveLast.set(channel, action.at)
     const list = livePending.get(channel) ?? []
-    list.push({ at, pos: toPos(position) })
+    list.push(action)
     livePending.set(channel, list)
   })
   setInterval(() => {
