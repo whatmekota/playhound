@@ -81,6 +81,7 @@ export const KEYS = {
   deviceTransport: def('ph:device.transport', 'setting', 'Device connection type'),
   deviceLatency: def('ph:device.latency', 'setting', 'Device latency compensation'),
   tcodeNet: def('ph:device.tcodeNet', 'setting', 'TCode over USB or the network, and the network address'),
+  ofsServer: def('ph:device.ofsServer', 'setting', 'OFS WebSocket server for device players: on or off, extended or plain'),
   estim: def('ph:estim.settings', 'setting', 'E-stim audio output, volume, limit and carrier (never whether it is on)'),
   estimTracks: def('ph:estim.tracks', 'setting', 'E-stim: which audio file next to each video plays as its stim track'),
   coyote: def('ph:coyote.settings', 'setting', 'DG-LAB Coyote: max strength per channel and what the stroke does (never whether it is on)'),

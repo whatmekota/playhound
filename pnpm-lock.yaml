@@ -50,6 +50,9 @@ catalogs:
     electron-updater:
       specifier: ^6.8.11
       version: 6.8.11
+    funlink:
+      specifier: https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz
+      version: 0.1.0
     node-forge:
       specifier: ^1.4.4
       version: 1.4.4
@@ -231,6 +234,9 @@ importers:
       eslint-plugin-format:
         specifier: catalog:dev
         version: 2.0.1(eslint@10.0.2(jiti@2.6.1))
+      funlink:
+        specifier: catalog:desktop
+        version: https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz
       jsdom:
         specifier: catalog:build
         version: 28.1.0(@noble/hashes@1.8.0)
@@ -2785,6 +2791,11 @@ packages:
 
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
+
+  funlink@https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz:
+    resolution: {tarball: https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=20'}
 
   fzf@0.5.2:
     resolution: {integrity: sha512-Tt4kuxLXFKHy8KT40zwsUPUkg1CrsgY25FxA2U/j/0WgEDCk3ddc/zLTCCcbSHX9FcKtLuVaDGtGE/STWC+j3Q==}
@@ -7151,6 +7162,8 @@ snapshots:
     optional: true
 
   function-bind@1.1.2: {}
+
+  funlink@https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz: {}
 
   fzf@0.5.2: {}
 

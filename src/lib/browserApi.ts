@@ -352,6 +352,8 @@ export interface DesktopInfo {
   tcode?: DesktopTcode
   /** The headset player's HTTPS server (desktop/xr.mjs). Main window only; absent before 2.3. */
   xr?: DesktopXr
+  /** The OFS WebSocket server for device players (desktop/ofs.mjs). Main window only; absent in older builds. */
+  ofs?: DesktopOfs
   /** Converting videos to H.264 with ffmpeg (desktop/ffmpeg.mjs). Main window only; absent before 2.3.4. */
   convert?: DesktopConvert
 }
@@ -402,6 +404,46 @@ export interface DesktopXr {
   send: (msg: unknown) => void
   onState: (cb: (s: XrServerState) => void) => () => void
   onMessage: (cb: (msg: any) => void) => () => void
+}
+
+/** A device player connected to the OFS server; `devices` once it speaks ofs-ws-extended (funlink's OfsPlayer). */
+export interface OfsPlayer {
+  id: string
+  application?: string
+  version?: string
+  extended: boolean
+  features: string[]
+  devices?: {
+    outputs: { id: string, kind: string, detail: string, status: string, error: string | null, rate: number | null, axes: { axis: string, enabled: boolean, minimum: number, maximum: number }[] }[]
+    axes: { axis: string, name: string, script: string | null, motionProvider: string | null, link: string | null, syncing: boolean }[]
+    playback: { media: string | null, playing: boolean, position: number, duration: number | null, speed: number } | null
+  }
+}
+
+export interface OfsServerState {
+  on: boolean
+  extended: boolean
+  /** Such as ws://127.0.0.1:21234/ofs, while on. */
+  endpoint: string
+  /** Why it could not start, or ''. */
+  error: string
+  players: OfsPlayer[]
+}
+
+export type OfsMessage
+  = | { op: 'media', path: string | null }
+    | { op: 'duration' | 'time' | 'speed', value: number }
+    | { op: 'playing', value: boolean }
+    | { op: 'script' | 'live', name: string, actions: { at: number, pos: number }[] }
+    | { op: 'remove', name: string }
+    | { op: 'clear' }
+    | { op: 'range', output: string, axis: string, minimum: number, maximum: number }
+
+export interface DesktopOfs {
+  start: (on: boolean, extended: boolean) => Promise<OfsServerState>
+  send: (msg: OfsMessage) => void
+  onState: (cb: (s: OfsServerState) => void) => () => void
+  onCommand: (cb: (c: { player: string, name: string, data: any }) => void) => () => void
 }
 
 export interface DesktopTcode {

@@ -3,6 +3,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useButtplug } from '~/composables/useButtplug'
 import { useHandy } from '~/composables/useHandy'
+import { useOfsServer } from '~/composables/useOfsServer'
 import { useSerialPort } from '~/composables/useSerialPort'
 import { useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
@@ -20,7 +21,7 @@ import { useDeviceStore } from '~/stores/deviceStore'
  * leave the same settings behind (the setup's pick is where the panel opens).
  */
 
-export type Transport = 'serial' | 'buttplug' | 'handy'
+export type Transport = 'serial' | 'buttplug' | 'handy' | 'ofs'
 export type Tone = 'ok' | 'info' | 'warn' | 'danger' | 'idle'
 
 export const TONE_DOT: Record<Tone, string> = {
@@ -62,6 +63,7 @@ export function useDeviceConnect() {
   const bp = useButtplug()
   const handy = useHandy()
   const net = useTCodeNet()
+  const ofs = useOfsServer()
   const { requestAndConnect, disconnect, connecting } = useSerialPort()
   const { testAxis } = useTCode()
 
@@ -168,6 +170,8 @@ export function useDeviceConnect() {
   const serialSummary = computed(() => `${device.baudRate} baud · TCode ${device.tcodeVersion}`)
 
   const status = computed<{ tone: Tone, label: string, detail: string }>(() => {
+    if (transport.value === 'ofs')
+      return ofs.status.value
     if (transport.value === 'serial' && tcodeNet.value) {
       const where = net.target.value ? net.settings.value.address : ''
       switch (net.status.value) {
@@ -220,6 +224,8 @@ export function useDeviceConnect() {
 
   /** Connected but nothing is sent: worth a button right where it says so. */
   const held = computed(() => {
+    if (transport.value === 'ofs')
+      return false
     if (transport.value === 'serial')
       return device.connected && !device.deviceEnabled
     if (transport.value === 'handy')

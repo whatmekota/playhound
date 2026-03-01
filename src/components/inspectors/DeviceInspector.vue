@@ -9,6 +9,7 @@ import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
+import OfsServerSection from '~/components/device/OfsServerSection.vue'
 import SerialLogViewer from '~/components/device/SerialLogViewer.vue'
 import TcodeNetLink from '~/components/device/TcodeNetLink.vue'
 import { isStrengthToy, outputsOf, toyName, useButtplug } from '~/composables/useButtplug'
@@ -16,6 +17,7 @@ import { TONE_DOT as DOT, explainSerialError, TONE_TILE as TILE, useDeviceConnec
 import { useHandy } from '~/composables/useHandy'
 import { useHeartRate } from '~/composables/useHeartRate'
 import { useHeartSteer } from '~/composables/useHeartSteer'
+import { useOfsServer } from '~/composables/useOfsServer'
 import { useSettings } from '~/composables/useSettings'
 import { axisOutput, useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
@@ -48,6 +50,7 @@ const bp = useButtplug()
 const handy = useHandy()
 const { homeAllAxes } = useTCode()
 const net = useTCodeNet()
+const ofs = useOfsServer()
 const { save, load, downloadGoon, importGoon } = useSettings()
 const conn = useDeviceConnect()
 const {
@@ -106,6 +109,7 @@ onMounted(() => {
     ['serial', device.connected || net.status.value !== 'idle'],
     ['buttplug', bp.connected.value],
     ['handy', handy.connected.value],
+    ['ofs', ofs.state.value.players.length > 0],
   ] as const).filter(([, on]) => on)
   if (up.length === 1)
     transport.value = up[0][0]
@@ -132,11 +136,13 @@ const TRANSPORTS = computed(() => [
   { value: 'serial' as const, label: 'TCode', icon: tcodeIcon.value, title: 'TCode over USB or the network (OSR2, SR6, SSR1, restim…)' },
   { value: 'buttplug' as const, label: 'Intiface', icon: 'i-brand-intiface', title: 'Any toy Intiface Central supports' },
   { value: 'handy' as const, label: 'Handy', icon: handyIcon.value, title: 'The Handy over WiFi or Bluetooth' },
+  ...(ofs.available ? [{ value: 'ofs' as const, label: 'OFS', icon: 'i-carbon-data-share', title: 'A device player such as RustyFunPlayer, over the OpenFunscripter WebSocket API' }] : []),
 ])
 const TRANSPORT_ICON = computed<Record<Transport, string>>(() => ({
   serial: tcodeIcon.value,
   buttplug: 'i-brand-intiface',
   handy: handyIcon.value,
+  ofs: 'i-carbon-data-share',
 }))
 
 // ─── Serial ───────────────────────────────────────────────────────────────────
@@ -779,6 +785,9 @@ const logOpen = ref(false)
             <span class="truncate">{{ device.lastCommand }}</span>
           </div>
         </div>
+
+        <!-- A device player over the OFS WebSocket API -->
+        <OfsServerSection v-else-if="transport === 'ofs'" key="ofs" />
 
         <!-- Intiface (the Buttplug protocol) -->
         <div v-else-if="transport === 'buttplug'" key="buttplug" class="flex flex-col gap-2.5 relative">

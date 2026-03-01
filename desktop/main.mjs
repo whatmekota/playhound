@@ -11,6 +11,7 @@ import * as ffmpeg from './ffmpeg.mjs'
 import { setupLibraryFiles } from './libfiles.mjs'
 import { setupNetBridge } from './netbridge.mjs'
 import { setupNetSockets } from './netsocket.mjs'
+import { setupOfsServer } from './ofs.mjs'
 import { createPluginHttp } from './pluginhttp.mjs'
 import { createPresence, sanitiseActivity, validClientId } from './presence.mjs'
 import { probe, serveStatic } from './serve.mjs'
@@ -140,6 +141,8 @@ let pluginHttp = null
 let libFiles = null
 /** The headset player's HTTPS server (desktop/xr.mjs); made at boot, listening once switched on. */
 let xr = null
+/** The OFS WebSocket server for device players (desktop/ofs.mjs); made at boot, listening once switched on. */
+let ofs = null
 
 /** The pop-out player's window (see popout below), while it is open. */
 let popout = null
@@ -505,6 +508,8 @@ async function boot() {
   setupNetBridge(ipcMain, fromMainWindow)
   // TCode over UDP (ESP32 strokers on WiFi, restim): the page cannot open a UDP socket.
   setupTcodeUdp(ipcMain, fromMainWindow)
+  // The OpenFunscripter WebSocket API, for device players such as RustyFunPlayer.
+  ofs = setupOfsServer(ipcMain, fromMainWindow, app.getVersion())
   // Plugins' TCP sockets, to apps on this computer and the local network only.
   sockets = setupNetSockets(ipcMain, fromMainWindow)
   // Plugins' answers on the LAN server (a headset browsing the library).
@@ -1001,5 +1006,6 @@ app.on('will-quit', () => {
   pluginHttp?.close()
   sockets?.closeAll()
   void xr?.close()
+  void ofs?.close()
   ffmpeg.cancel()
 })
