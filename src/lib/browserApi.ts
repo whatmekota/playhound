@@ -478,15 +478,15 @@ export interface DesktopWebRect { x: number, y: number, width: number, height: n
 export type DesktopWebPatch = Record<string, unknown>
 
 export interface DesktopWeb {
-  create: () => Promise<{ id: number, error?: undefined } | { error: string, id?: undefined }>
+  create: () => Promise<{ id: number, ublock?: string | null, error?: undefined } | { error: string, id?: undefined }>
   destroy: (id: number) => void
   layout: (id: number, rect: DesktopWebRect | null) => void
-  nav: (id: number, action: 'load' | 'back' | 'forward' | 'reload' | 'stop' | 'zoom', arg?: string | number) => void
+  nav: (id: number, action: 'load' | 'back' | 'forward' | 'reload' | 'stop' | 'zoom' | 'shortcuts', arg?: string | number) => void
   panic: (on: boolean) => void
   /** Absent in builds before 2.0.2. */
   listen?: (id: number) => Promise<boolean>
   onState: (cb: (id: number, patch: DesktopWebPatch) => void) => () => void
-  onKey: (cb: (key: 'Escape' | 'Backquote' | 'KeyK') => void) => () => void
+  onKey: (cb: (key: 'Escape' | 'Backquote' | 'KeyK' | `browser:${string}`) => void) => () => void
   onActivity: (cb: () => void) => () => void
 }
 

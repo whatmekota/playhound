@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { Arch, build as builder, Platform } from 'electron-builder'
 import { build as vite } from 'vite'
 import { makeIcons } from './icons.mjs'
+import { prepareUblock } from './prepareUblock.mjs'
 
 /**
  * `pnpm app:build` (after `vite build`): package the desktop app for the
@@ -41,6 +42,7 @@ if (!fs.existsSync(r('dist', 'index.html'))) {
 const pkg = JSON.parse(fs.readFileSync(r('package.json'), 'utf8'))
 const electronVersion = JSON.parse(fs.readFileSync(r('node_modules', 'electron', 'package.json'), 'utf8')).version
 const stage = r('.desktop', 'app')
+const ublock = await prepareUblock()
 
 // ── Stage ────────────────────────────────────────────────────────────────────
 
@@ -49,6 +51,8 @@ fs.mkdirSync(path.join(stage, 'desktop'), { recursive: true })
 
 fs.cpSync(r('dist'), path.join(stage, 'dist'), { recursive: true })
 fs.copyFileSync(r('desktop', 'preload.cjs'), path.join(stage, 'desktop', 'preload.cjs'))
+
+fs.copyFileSync(r('desktop', 'youtube.cjs'), path.join(stage, 'desktop', 'youtube.cjs'))
 
 const icons = makeIcons(root, r('.desktop', 'icons'))
 fs.copyFileSync(icons.png, path.join(stage, 'desktop', 'icon.png'))
@@ -122,6 +126,7 @@ const artifacts = await builder({
     // renderer's (already bundled) dependency tree into the asar.
     files: ['**/*', '!**/node_modules/**'],
     asar: true,
+    extraResources: [{ from: ublock, to: 'ublock' }],
     npmRebuild: false,
     nodeGypRebuild: false,
     buildDependenciesFromSource: false,

@@ -23,6 +23,7 @@ import { useQuickControls } from '~/composables/useQuickControls'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
+import { useStageTransport } from '~/composables/useStageTransport'
 import { toast } from '~/composables/useToast'
 import { useVideoSound } from '~/composables/useVideoSound'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
@@ -111,7 +112,9 @@ const tempoModel = computed({
   },
 })
 
-const hasTrack = computed(() => !!player.videoUrl)
+const stage = useStageTransport()
+const hasTrack = computed(() => !!player.videoUrl && (!stage.value || playback.external?.owner === ui.pluginView))
+const playing = computed(() => stage.value?.playing ?? player.isPlaying)
 const title = computed(() => {
   if (playback.currentEntry)
     return playback.currentEntry.basename
@@ -393,7 +396,7 @@ const anyTools = computed(() => TOOLS.some(show))
 const anyStatus = computed(() => STATUS.some(show))
 /** What the overflow menu holds: the controls shown that the width folded away. */
 const more = computed(() => ({
-  modes: !showModes.value && (show('shuffle') || show('repeat')),
+  modes: !stage.value && !showModes.value && (show('shuffle') || show('repeat')),
   knob: !showStatus.value && show('intensity'),
   status: !showStatus.value && anyStatus.value,
   tools: !showTools.value && anyTools.value,
@@ -564,7 +567,14 @@ function onDockMenu(e: MouseEvent) {
     <div class="px-4 gap-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] h-[var(--dock-h)] items-center" @contextmenu.prevent="onDockMenu">
       <!-- ═══ Now playing ═══ -->
       <div class="flex gap-2 min-w-0 items-center">
-        <template v-if="hasTrack">
+        <div v-if="stage" class="flex gap-3 min-w-0 items-center">
+          <span class="i-carbon-image text-lg text-accent shrink-0" />
+          <span class="text-sm font-semibold truncate">{{ stage.title }}</span>
+          <UiBadge v-if="stage.item" size="xs">
+            {{ stage.item }}
+          </UiBadge>
+        </div>
+        <template v-else-if="hasTrack">
           <button
             type="button"
             class="group/np p-1 text-left focusable rounded-[var(--radius-md)] flex gap-3 min-w-0 transition-colors items-center -m-1"
@@ -678,7 +688,7 @@ function onDockMenu(e: MouseEvent) {
       <div class="flex gap-1 items-center">
         <span class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'">{{ timeText }}</span>
         <UiIconButton
-          v-if="showModes && show('shuffle')"
+          v-if="!stage && showModes && show('shuffle')"
           icon="i-carbon-shuffle"
           :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'"
           :kbd="hotkeys.tip('shuffle')"
@@ -686,19 +696,19 @@ function onDockMenu(e: MouseEvent) {
           :active="queue.shuffle"
           @click="playback.toggleShuffle()"
         />
-        <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" :kbd="hotkeys.tip('prev')" size="md" :disabled="!hasTrack" @click="playback.prev()" />
+        <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" :kbd="hotkeys.tip('prev')" size="md" :disabled="!stage && !hasTrack" @click="stage ? stage.previous() : playback.prev()" />
         <button
           type="button"
           class="np-play text-[18px] text-accent-contrast mx-1 focusable rounded-full bg-accent center shrink-0 h-10 w-10 transition-[transform,filter,box-shadow] duration-150 disabled:opacity-40 active:scale-[0.92] hover:brightness-110"
-          :disabled="!hasTrack"
-          :aria-label="player.isPlaying ? 'Pause' : 'Play'"
-          @click="playback.togglePlay()"
+          :disabled="!stage && !hasTrack"
+          :aria-label="playing ? 'Pause' : 'Play'"
+          @click="stage ? stage.toggle() : playback.togglePlay()"
         >
-          <PlayPauseIcon :playing="player.isPlaying" />
+          <PlayPauseIcon :playing="playing" />
         </button>
-        <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" :kbd="hotkeys.tip('next')" size="md" :disabled="!canNext" @click="playback.next()" />
+        <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" :kbd="hotkeys.tip('next')" size="md" :disabled="!stage && !canNext" @click="stage ? stage.next() : playback.next()" />
         <UiIconButton
-          v-if="showModes && show('repeat')"
+          v-if="!stage && showModes && show('repeat')"
           :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
           :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
           :kbd="hotkeys.tip('repeat')"
@@ -725,7 +735,7 @@ function onDockMenu(e: MouseEvent) {
         </button>
         <!-- Session: the edge button and the intensity knob -->
         <EdgeBadge v-if="show('edge') || control.phase !== 'idle'" />
-        <UiIconButton v-if="hasTrack && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" :kbd="hotkeys.tip('came')" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
+        <UiIconButton v-if="(stage || hasTrack) && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" :kbd="hotkeys.tip('came')" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
         <!-- No script needed: with anything playing, or nothing -->
         <UiIconButton
           v-if="show('mood')"
@@ -862,8 +872,8 @@ function onDockMenu(e: MouseEvent) {
           <div class="mx-1.5 divider-x" />
         </template>
 
-        <SubtitleControl v-if="hasTrack && show('subtitles')" />
-        <SoundControl v-if="hasTrack && (show('sound') || sound.boosted.value)" />
+        <SubtitleControl v-if="!stage && hasTrack && show('subtitles')" />
+        <SoundControl v-if="!stage && hasTrack && (show('sound') || sound.boosted.value)" />
         <div class="flex gap-1 items-center" @wheel="onVolumeWheel">
           <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" size="sm" @click="playback.toggleMute()" />
           <UiSlider
@@ -972,7 +982,7 @@ function onDockMenu(e: MouseEvent) {
         </UiPopover>
 
         <UiIconButton
-          v-if="show('popout') || popout.active.value"
+          v-if="!stage && show('popout') || popout.active.value"
           :icon="popout.active.value ? 'i-carbon-pop-in' : 'i-carbon-popup'"
           :label="popout.active.value ? 'Back into playhound' : 'Pop out — a small window that stays on top'"
           :kbd="hotkeys.tip('popout')"
@@ -986,8 +996,8 @@ function onDockMenu(e: MouseEvent) {
           label="Fullscreen"
           :kbd="hotkeys.tip('fullscreen')"
           size="sm"
-          :disabled="!hasTrack"
-          @click="playback.toggleFullscreen()"
+          :disabled="!stage && !hasTrack"
+          @click="stage ? stage.fullscreen() : playback.toggleFullscreen()"
         />
       </div>
     </div>

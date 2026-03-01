@@ -189,7 +189,7 @@ export interface PanelDef {
  * A page on the main stage, where the player, the library and the media wall
  * show. Same shape as a panel: `mount` gets a plain element filling the stage.
  */
-export type PageDef = PanelDef
+export type PageDef = PanelDef & { hideIdleDock?: boolean }
 
 /**
  * The plugin's own floating window (API 15), like the emulator: over every
@@ -540,6 +540,8 @@ export type MotionFilter = (pos: number, info: { axis: string, t: number }) => n
 
 /** What a web view shows, as of its last change. */
 export interface WebViewState {
+  /** Version of the active uBlock Origin extension, null for the built-in fallback. */
+  ublock?: string | null
   /** The page's address; '' before anything has loaded. */
   url: string
   title: string
@@ -562,6 +564,8 @@ export interface WebViewState {
 }
 
 export interface WebViewOptions {
+  /** Forward standard browser chords to the attached element as keydown events. */
+  browserShortcuts?: boolean
   /** Load this page at once (http or https). */
   url?: string
   /** The page's zoom, 1 = 100% (0.25–5). */
@@ -598,6 +602,20 @@ export interface WebViewHandle {
 }
 
 // ─── API 3 ───────────────────────────────────────────────────────────────────
+
+/** Native player dock for a plugin viewer. Refresh after changing its state. */
+export interface StageTransport {
+  item?: string
+  title: string
+  playing: boolean
+  previous: () => void
+  next: () => void
+  toggle: () => void
+  fullscreen: () => void
+  volume: (level: number) => void
+  /** Record a finish on the current item and return an undo for that item. */
+  mark: (undoStats: () => void) => (() => void) | null
+}
 
 /** What playhound's own controls ask of a video playing in another app. */
 export type ExternalCommand = { type: 'play' } | { type: 'pause' } | { type: 'seek', time: number } | { type: 'rate', rate: number }
@@ -1131,6 +1149,8 @@ export interface PluginContext {
   }
   /** What plays. */
   playback: {
+    /** Bind only while the viewer is open. Requires external and session. */
+    stage?: (controls: StageTransport) => { refresh: () => void, release: () => void }
     /** Play a library video on its own (nothing queued after it). False if it isn't in the library. */
     play: (id: string) => Promise<boolean>
     pause: () => void
@@ -1354,6 +1374,8 @@ export interface PluginContext {
   }
   /** Music: its beats, and a script that follows them (API 4). */
   music: {
+    /** Live Music grid of an audible browser page. Requires session. No audio or page identity. */
+    browserBeat?: () => { state: 'select-music' | 'quiet' | 'listening' | 'locked', beats: number, bpm: number, energy?: number, confidence?: number }
     /**
      * Find the beats in a song, or in a library video's soundtrack (`video`:
      * its id, permission `library`). Slow the first time (a few seconds a

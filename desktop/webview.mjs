@@ -8,16 +8,31 @@
 // draws over the whole page, so the page also says when to hide it: whenever
 // one of its dialogs, menus or toasts would be under it (src/plugins/webview.ts).
 //
-// The pages run sandboxed, with no preload and no Node, in a session of their
+// The pages run sandboxed, with no Node or app bridge, in a session of their
 // own (persist:browsing): cookies and logins stay between runs and never mix
 // with the app's. They can't send anything to the app. See webviewRules.mjs
 // for what they may do: no permissions but full screen and the clipboard, new
 // windows open in the same view, http and https only.
 
+import { fileURLToPath } from 'node:url'
 import { session, WebContentsView } from 'electron'
-import { AD_CSS, BROWSING_PARTITION, forwardedKey, isAdHost, MAX_VIEWS, permissionAllowed, plainUserAgent, popupAction, scaleRect, webUrl } from './webviewRules.mjs'
+import { loadUblock } from './ublock.mjs'
+import { AD_CSS, browserChord, BROWSING_PARTITION, forwardedKey, isAdHost, MAX_VIEWS, pageUserAgent, permissionAllowed, plainUserAgent, popupAction, scaleRect, webUrl } from './webviewRules.mjs'
 
 export { BROWSING_PARTITION }
+
+// An Electron onBeforeRequest listener preempts extension filtering.
+// Only attach our basic network filter if the extension failed to start.
+function basicBlocker(ses) {
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    let blocked = false
+    try {
+      blocked = isAdHost(new URL(details.url).hostname)
+    }
+    catch {}
+    callback(blocked ? { cancel: true } : {})
+  })
+}
 
 /** Input that counts as the user being there, for the idle stop. */
 const ACTIVITY = new Set(['mouseDown', 'keyDown', 'mouseWheel', 'touchStart'])
@@ -36,16 +51,6 @@ function setupSession(app) {
   // HID, serial and USB pickers: never. (Bluetooth is per webContents and
   // refused when nothing handles it.)
   ses.setDevicePermissionHandler(() => false)
-  // Ads: requests to ad networks never leave (see webviewRules.mjs). A page
-  // sent to one by a redirect stays where it was.
-  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-    let blocked = false
-    try {
-      blocked = isAdHost(new URL(details.url).hostname)
-    }
-    catch {}
-    callback(blocked ? { cancel: true } : {})
-  })
   ses.on('select-hid-device', (event, _details, callback) => {
     event.preventDefault()
     callback('')
@@ -103,7 +108,7 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     if (!w || v.wc.isDestroyed())
       return
     let bounds = null
-    if (!panicked) {
+    if (!panicked && v.css) {
       const size = w.getContentBounds()
       bounds = v.fullscreen
         ? { x: 0, y: 0, width: size.width, height: size.height }
@@ -115,7 +120,17 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
       v.view.setVisible(true)
     }
     else {
-      v.view.setVisible(false)
+      // Chromium can suspend a hidden video surface independently of JS
+      // timers. Keep the playing tab attached at its original viewport size,
+      // fully clipped outside the window. Panic always hides and pauses it.
+      if (!panicked && (v.playing || v.wc.isCurrentlyAudible())) {
+        const { width, height } = v.view.getBounds()
+        v.view.setBounds({ x: -width - 1, y: 0, width, height })
+        v.view.setVisible(true)
+      }
+      else {
+        v.view.setVisible(false)
+      }
       // A hidden page keeps the keyboard otherwise, and the app's keys (Esc
       // to panic, or to resume) would go nowhere.
       if (v.wc.isFocused())
@@ -168,6 +183,9 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     const view = new WebContentsView({
       webPreferences: {
         partition: BROWSING_PARTITION,
+        preload: fileURLToPath(new URL('./youtube.cjs', import.meta.url)),
+        // Keep the tab's media clock running when its native surface is hidden.
+        backgroundThrottling: false,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -185,7 +203,7 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     // zoom: the factor the plugin asked for, put back after each navigation
     // (Chromium keeps zoom per site, so a new site starts at 100%).
-    const v = { view, wc, css: null, fullscreen: false, zoom: null }
+    const v = { view, wc, css: null, fullscreen: false, zoom: null, playing: false }
     views.set(id, v)
     view.setBackgroundColor(background() || '#08080a')
     view.setVisible(false)
@@ -193,9 +211,29 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     if (panicked)
       wc.setAudioMuted(true)
 
+    // Address bar, links, history and redirects must agree. Keep this
+    // per-tab so a YouTube navigation cannot change any sibling tab.
+    function identify(url) {
+      const ua = pageUserAgent(url, app.userAgentFallback)
+      if (wc.getUserAgent() !== ua)
+        wc.setUserAgent(ua)
+    }
+    function navigate(url) {
+      identify(url)
+      void wc.loadURL(url).catch(() => {})
+    }
+    v.navigate = navigate
+    wc.on('did-start-navigation', (event) => {
+      if (event.isMainFrame && !event.isSameDocument)
+        identify(event.url)
+    })
+    wc.on('will-redirect', (event) => {
+      if (event.isMainFrame)
+        identify(event.url)
+    })
     wc.setWindowOpenHandler((details) => {
       if (popupAction(details, wc.getURL()) === 'same-view')
-        void wc.loadURL(details.url).catch(() => {})
+        navigate(details.url)
       return { action: 'deny' }
     })
     const guard = (event, url) => {
@@ -213,6 +251,14 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     wc.on('will-redirect', guard)
 
     wc.on('before-input-event', (event, input) => {
+      const chord = v.shortcuts && v.css && !panicked && browserChord(input)
+      if (chord) {
+        event.preventDefault()
+        const main = win()
+        main?.webContents.focus()
+        main?.webContents.send('ph:web:key', `browser:${id}:${chord}`)
+        return
+      }
       const key = forwardedKey(input)
       if (!key)
         return
@@ -256,9 +302,19 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     wc.on('render-process-gone', (_e, details) => {
       send(id, { loading: false, error: { code: -1, description: details.reason === 'oom' ? 'The page ran out of memory' : 'The page crashed', url: wc.getURL() } })
     })
-    wc.on('media-started-playing', () => send(id, { media: true }))
-    wc.on('media-paused', () => send(id, { media: false }))
-    wc.on('audio-state-changed', e => send(id, { audible: !!e.audible }))
+    function playback(playing) {
+      v.playing = playing
+      if (!v.css)
+        apply(v)
+      send(id, { media: playing })
+    }
+    wc.on('media-started-playing', () => playback(true))
+    wc.on('media-paused', () => playback(false))
+    wc.on('audio-state-changed', (e) => {
+      if (!v.css)
+        apply(v)
+      send(id, { audible: !!e.audible })
+    })
     wc.on('focus', () => send(id, { focused: true }))
     wc.on('blur', () => send(id, { focused: false }))
     // A video going full screen takes the whole window (Electron makes the
@@ -276,7 +332,21 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     return { id }
   }
 
-  ipcMain.handle('ph:web:create', event => (allowed(event) ? create() : { error: 'not allowed' }))
+  let blocker
+  ipcMain.handle('ph:web:create', async (event) => {
+    if (!allowed(event))
+      return { error: 'not allowed' }
+    const ses = session.fromPartition(BROWSING_PARTITION)
+    blocker ??= loadUblock(ses, app).catch((err) => {
+      console.warn('[browser] Using built-in ad blocking', err)
+      basicBlocker(ses)
+      return null
+    })
+    const ublock = await blocker
+    if (!allowed(event))
+      return { error: 'not allowed' }
+    return { ...create(), ublock }
+  })
   ipcMain.on('ph:web:destroy', (event, id) => {
     if (allowed(event))
       destroy(id)
@@ -295,10 +365,14 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     if (!v || !allowed(event) || v.wc.isDestroyed())
       return
     const h = v.wc.navigationHistory
+    if (action === 'shortcuts') {
+      v.shortcuts = true
+      return
+    }
     if (action === 'load') {
       const url = webUrl(arg)
       if (url)
-        void v.wc.loadURL(url).catch(() => {})
+        v.navigate(url)
     }
     else if (action === 'back' && h.canGoBack()) {
       h.goBack()

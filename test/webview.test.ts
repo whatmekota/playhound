@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import { clipRect, dodged, dodgeRect, occlude, occluded, overlaps } from '~/lib/occluders'
 import { accessOf, allows, PERMISSIONS, readManifest } from '~/plugins/manifest'
 import { MAX_WEBVIEWS, placementFor, webUrl } from '~/plugins/webview'
-import { forwardedKey, isAdHost, webUrl as mainWebUrl, MAX_VIEWS, permissionAllowed, plainUserAgent, popupAction, sameSite, scaleRect, siteOf } from '../desktop/webviewRules.mjs'
+import { browserChord, forwardedKey, isAdHost, webUrl as mainWebUrl, MAX_VIEWS, pageUserAgent, permissionAllowed, plainUserAgent, popupAction, sameSite, scaleRect, siteOf } from '../desktop/webviewRules.mjs'
 
 describe('web view rules (main process)', () => {
   it('scales a CSS rect by the page zoom, rounding edges and keeping it in the window', () => {
@@ -93,6 +93,14 @@ describe('web view rules (main process)', () => {
   it('shows sites plain Chrome', () => {
     const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) playhound/1.6.0 Chrome/140.0.0.0 Electron/44.9.3 Safari/537.36'
     expect(plainUserAgent(ua)).toBe('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36')
+  })
+
+  it('uses the native user agent for YouTube and its music site only', () => {
+    const ua = 'Chrome/156.0 Electron/45.4 Safari/537.36'
+    for (const host of ['music.youtube.com', 'www.youtube.com', 'youtube.com', 'youtu.be', 'www.youtube-nocookie.com'])
+      expect(pageUserAgent(`https://${host}/watch?v=test`, ua)).toBe(ua)
+    for (const host of ['notyoutube.com', 'youtube.com.example.org', 'example.org'])
+      expect(pageUserAgent(`https://${host}/youtube.com`, ua)).toBe(plainUserAgent(ua))
   })
 
   it('holds the page and the main process to the same number of views', () => {
@@ -200,7 +208,7 @@ describe('web views in the page', () => {
     const calls: unknown[][] = []
     let onState: (id: number, p: object) => void = () => {}
     const web = {
-      create: async () => ({ id: 7 }),
+      create: async () => ({ id: 7, ublock: '1.77.4' }),
       destroy: (id: number) => calls.push(['destroy', id]),
       layout: (id: number, rect: unknown) => calls.push(['layout', id, rect]),
       nav: (id: number, action: string, arg?: unknown) => calls.push(['nav', id, action, arg]),
@@ -229,6 +237,7 @@ describe('web views in the page', () => {
     // Asked for before the view existed, done once it does.
     expect(calls).toContainEqual(['nav', 7, 'load', 'https://example.com/'])
     expect(calls).toContainEqual(['layout', 7, { x: 60, y: 40, width: 500, height: 300, radius: 0 }])
+    expect(view.state().ublock).toBe('1.77.4')
     expect(view.state().shown).toBe(true)
 
     const seen: string[] = []
@@ -255,6 +264,19 @@ describe('web views in the page', () => {
     await new Promise(r => setTimeout(r, 50))
     expect(calls.at(-1)).toEqual(['layout', 7, { x: 60, y: 40, width: 500, height: 300, radius: 0 }])
 
+    // The old stage remains connected during the exit animation.
+    const { useUiStore } = await import('~/stores/uiStore')
+    const ui = useUiStore()
+    ui.openPluginView('demo')
+    el.classList.add('plugin-page')
+    ui.openView('player')
+    expect(calls.at(-1)).toEqual(['layout', 7, null])
+    ui.openPluginView('demo')
+    expect(view.state().shown).toBe(true)
+    ui.openPluginView('other')
+    expect(view.state().shown).toBe(false)
+    ui.openPluginView('demo')
+
     // Its element leaving the page hides it.
     calls.length = 0
     el.remove()
@@ -275,4 +297,18 @@ describe('web views in the page', () => {
     views[0].destroy()
     expect(() => createWebview('demo')).not.toThrow()
   })
+})
+
+it('forwards only supported browser shortcuts, without swallowing typing or panic keys', () => {
+  const chord = (code: string, extra = {}) => browserChord({ type: 'keyDown', code, control: true, ...extra })
+  for (const code of ['KeyT', 'KeyW', 'KeyL', 'KeyR', 'Tab', 'PageUp', 'PageDown', 'Digit1', 'Digit9'])
+    expect(chord(code)).toBe(`ctrl:${code}`)
+  expect(chord('KeyT', { shift: true })).toBe('shift:KeyT')
+  expect(chord('Tab', { shift: true })).toBe('shift:Tab')
+  expect(chord('KeyW', { control: false, meta: true })).toBe('ctrl:KeyW')
+  expect(chord('ArrowLeft', { control: false, alt: true })).toBe('alt:ArrowLeft')
+  for (const code of ['KeyK', 'Escape', 'Backquote', 'KeyC', 'KeyV', 'KeyA', 'KeyP'])
+    expect(chord(code)).toBeNull()
+  for (const extra of [{ control: false }, { isAutoRepeat: true }, { type: 'keyUp' }, { alt: true }])
+    expect(chord('KeyW', extra)).toBeNull()
 })
