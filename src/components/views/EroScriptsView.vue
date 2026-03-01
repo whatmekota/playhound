@@ -8,7 +8,8 @@ import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
-import { useIntersectionObserver } from '@vueuse/core'
+import { useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
 import { rememberAvatars } from '~/composables/useAvatars'
@@ -527,6 +528,16 @@ async function findTags(term: string) {
 }
 
 /** The tag strip shows this many tags, then "+N more": a strip that scrolls off the edge hides what it holds. */
+const favorites = useLocalStorage<ESTag[]>(KEYS.esFavoriteTags.key, [])
+const favoriteNames = computed(() => new Set(favorites.value.map(t => t.name)))
+const selectedNames = computed(() => new Set(selectedTags.value.map(t => t.name)))
+const showTagPicker = computed(() => !creator.value && (searching.value || !['saved', 'all', 'downloaded'].includes(sort.value)))
+function toggleFavorite(tag: ESTag) {
+  favorites.value = favoriteNames.value.has(tag.name)
+    ? favorites.value.filter(t => t.name !== tag.name)
+    : [...favorites.value, tag]
+}
+
 const TAG_STRIP = 8
 const tagsExpanded = ref(false)
 
@@ -534,7 +545,7 @@ const shownTags = computed(() => {
   const q = tagFilter.value.toLowerCase().trim()
   const picked = selectedTags.value.map(t => t.name)
   if (!q)
-    return availableTags.value.filter(t => !picked.includes(t.name))
+    return availableTags.value.filter(t => !picked.includes(t.name) && !favoriteNames.value.has(t.name))
   return rankTags([...availableTags.value.filter(t => t.name.toLowerCase().includes(q)), ...tagHits.value], q, picked)
 })
 /** Typing in the tag box lists every match; otherwise the first few, or all once expanded. */
@@ -1569,8 +1580,10 @@ async function play(topic: ESTopic, link: VideoLink, withScripts: boolean) {
     }
 
     job.value.step = 'Opening the stream'
-    // Without scripts of its own, the last video's are unloaded as it starts.
-    await playSource(chosenTitle(link, topic.title), source, { keepScripts: entries.length > 0 })
+    await playSource(chosenTitle(link, topic.title), source, {
+      keepScripts: entries.length > 0,
+      star: { saved: () => isSaved(topic.id), toggle: () => toggleSave(topic) },
+    })
     job.value.done = job.value.total
     toast.success(entries.length ? `Playing with ${entries.length} script${entries.length === 1 ? '' : 's'}` : 'Playing', {
       detail: chosenTitle(link, topic.title),
@@ -1784,6 +1797,14 @@ onBeforeUnmount(() => {
 
         <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="query.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
 
+        <div v-if="showTagPicker && favorites.length" class="flex flex-wrap gap-1.5 items-center">
+          <span class="text-[12px] text-fg-muted font-medium mr-1">Favorite tags</span>
+          <EroScriptsTag
+            v-for="t in favorites" :key="t.name" :name="t.name" favorite
+            :selected="selectedNames.has(t.name)" @toggle="toggleTag(t)" @star="toggleFavorite(t)"
+          />
+        </div>
+
         <!-- Find: search, author, tags -->
         <div class="flex flex-wrap gap-2 items-start">
           <UiInput
@@ -1802,13 +1823,13 @@ onBeforeUnmount(() => {
           <EroScriptsAuthors v-if="!creator" :f="topicFilters" :find-on-forum="findAuthorsOnForum" :fetching="authorsFetching" @picked="onAuthorPicked" />
           <EroScriptsActiveFilters v-if="!showFilters || topicFilters.total.value === 0" :f="topicFilters" :count="onAll ? null : sort === 'saved' || sort === 'downloaded' ? 'shown' : 'loaded'" />
           <!-- Tags: beside the search, taking what is left of the row -->
-          <div v-if="!creator && (searching || (sort !== 'saved' && sort !== 'all'))" class="flex flex-[1_1_22rem] gap-2 min-w-0 items-start" :class="compact ? 'basis-full' : ''">
+          <div v-if="showTagPicker" class="flex flex-[1_1_22rem] gap-2 min-w-0 items-start" :class="compact ? 'basis-full' : ''">
             <UiInput v-model="tagFilter" size="md" icon="i-carbon-tag" placeholder="Find a tag" clearable class="shrink-0 w-36" @enter="shownTags[0] && toggleTag(shownTags[0])">
               <template #suffix>
                 <UiSpinner v-if="tagSearching" :size="12" class="text-fg-faint mr-2" />
               </template>
             </UiInput>
-            <div class="py-0.5 flex flex-1 gap-1.5 min-w-0" :class="tagsExpanded ? 'flex-wrap' : 'overflow-hidden'">
+            <div class="py-0.5 flex flex-1 gap-1.5 min-w-0" :class="tagsExpanded ? 'flex-wrap' : 'overflow-x-auto'">
               <button
                 type="button"
                 class="text-[12px] font-medium px-3 focusable border rounded-full shrink-0 h-7 whitespace-nowrap pressable"
@@ -1817,28 +1838,16 @@ onBeforeUnmount(() => {
               >
                 Any tag
               </button>
-              <button
-                v-for="t in selectedTags"
-                :key="`on-${t.name}`"
-                v-tip="selectedTags.length > 1 ? 'Posts with all of these tags · click to take this one off' : 'Click to take this tag off'"
-                type="button"
-                aria-pressed="true"
-                class="text-[12px] text-accent-300 font-medium pl-3 pr-2 focusable border border-accent/60 rounded-full bg-accent-soft flex shrink-0 gap-1 h-7 whitespace-nowrap pressable items-center"
-                @click="toggleTag(t)"
-              >
-                {{ t.name }}
-                <span class="i-carbon-close text-[12px]" />
-              </button>
-              <button
+              <EroScriptsTag
+                v-for="t in selectedTags.filter(tag => !favoriteNames.has(tag.name))"
+                :key="t.name" :name="t.name" selected :favorite="false"
+                @toggle="toggleTag(t)" @star="toggleFavorite(t)"
+              />
+              <EroScriptsTag
                 v-for="t in showFilters && !tagFilter.trim() ? [] : stripTags"
-                :key="t.name"
-                type="button"
-                aria-pressed="false"
-                class="text-[12px] text-fg-muted font-medium px-3 focusable border border-edge-strong rounded-full shrink-0 h-7 whitespace-nowrap pressable hover:text-fg hover:border-fg/30"
-                @click="toggleTag(t)"
-              >
-                {{ t.name }}
-              </button>
+                :key="t.name" :name="t.name" :selected="false" :favorite="favoriteNames.has(t.name)"
+                @toggle="toggleTag(t)" @star="toggleFavorite(t)"
+              />
               <button
                 v-if="!tagFilter.trim() && !showFilters && shownTags.length > TAG_STRIP"
                 type="button"
@@ -1856,7 +1865,7 @@ onBeforeUnmount(() => {
 
       <!-- Body: results and the detail sheet -->
       <div class="border-t border-edge" :class="compact ? '' : 'flex flex-1 min-h-0'">
-        <div ref="listScroll" :class="compact ? '' : 'scroll-y flex-1 min-w-0'">
+        <div ref="listScroll" :class="compact ? '' : 'es-scroll scroll-y flex-1 min-w-0'">
           <!-- Proxy not running -->
           <div v-if="proxyDown && !onAll" class="center h-full">
             <UiEmpty size="lg" icon="i-carbon-plug" title="The proxy is not running">
@@ -1988,7 +1997,7 @@ onBeforeUnmount(() => {
                 :key="t.id"
                 type="button"
                 :data-topic-id="t.id"
-                class="group text-left focusable rounded-[var(--radius-lg)] flex flex-col gap-2 animate-fade-in"
+                class="group text-left focusable rounded-[var(--radius-lg)] flex flex-col gap-2"
                 @click="openDetail(t)"
               >
                 <div
@@ -2000,6 +2009,7 @@ onBeforeUnmount(() => {
                     :src="t.image_url"
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     class="h-full w-full transition-transform duration-500 object-cover group-hover:scale-[1.03]"
                     @error="brokenCovers.add(t.id)"
                   >
@@ -2012,7 +2022,7 @@ onBeforeUnmount(() => {
                     role="button"
                     tabindex="0"
                     aria-label="Hide this post"
-                    class="text-white rounded-full bg-black/55 opacity-0 center h-7 w-7 transition-opacity right-1.5 top-10 absolute backdrop-blur-sm hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100"
+                    class="text-white rounded-full bg-black/55 opacity-0 center h-7 w-7 transition-opacity right-1.5 top-10 absolute hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100"
                     @click.stop="hide(t)"
                     @keydown.enter.stop.prevent="hide(t)"
                   >
@@ -2034,7 +2044,7 @@ onBeforeUnmount(() => {
                     tabindex="0"
                     :aria-label="isSaved(t.id) ? 'Unsave' : 'Save for later'"
                     :aria-pressed="isSaved(t.id)"
-                    class="text-white rounded-full bg-black/55 center h-7 w-7 transition-opacity right-1.5 top-1.5 absolute backdrop-blur-sm hover:bg-black/75"
+                    class="text-white rounded-full bg-black/55 center h-7 w-7 transition-opacity right-1.5 top-1.5 absolute hover:bg-black/75"
                     :class="isSaved(t.id) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'"
                     @click.stop="toggleSave(t)"
                     @keydown.enter.stop.prevent="toggleSave(t)"
@@ -2085,7 +2095,7 @@ onBeforeUnmount(() => {
                 :key="t.id"
                 type="button"
                 :data-topic-id="t.id"
-                class="group p-2 text-left focusable rounded-[var(--radius-md)] flex gap-3 transition-colors animate-fade-in items-center"
+                class="group p-2 text-left focusable rounded-[var(--radius-md)] flex gap-3 transition-colors items-center"
                 :class="openTopic?.id === t.id ? 'bg-accent-soft' : 'hover:bg-fg/4'"
                 @click="openDetail(t)"
               >
@@ -2095,6 +2105,7 @@ onBeforeUnmount(() => {
                     :src="t.image_url"
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     class="h-full w-full object-cover"
                     @error="brokenCovers.add(t.id)"
                   >
@@ -2669,6 +2680,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.es-scroll {
+  will-change: scroll-position;
+}
+/* Keep the first page ready. Skip layout and paint for distant topics. Remember measured heights when
+   scrolling back so wrapped titles keep their place. */
+[data-topic-id]:nth-child(n + 61) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 68px;
+}
+.es-grid > [data-topic-id] {
+  contain-intrinsic-block-size: auto 240px;
+}
 .es-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

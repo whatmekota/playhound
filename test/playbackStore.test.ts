@@ -79,6 +79,22 @@ describe('playbackStore', () => {
     useLibraryStore().videos = LIB
   })
 
+  it('stars the source post only while its stream is playing', async () => {
+    const pb = usePlaybackStore()
+    const saved = ref(false)
+    const toggle = vi.fn(() => { saved.value = !saved.value })
+    await pb.playStream('Sample', 'https://example.com/video', 'file', { star: { saved: () => saved.value, toggle } })
+    expect(pb.canStar).toBe(true)
+    pb.toggleStar()
+    expect(pb.starred).toBe(true)
+    saved.value = false
+    expect(pb.starred).toBe(false)
+    await pb.playStream('Other', 'https://example.com/other')
+    expect(pb.canStar).toBe(false)
+    pb.toggleStar()
+    expect(toggle).toHaveBeenCalledTimes(1)
+  })
+
   it('playing with a context builds the queue from it', async () => {
     const pb = usePlaybackStore()
     await pb.play(LIB[1], LIB, 'Library')

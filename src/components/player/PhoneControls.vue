@@ -13,7 +13,6 @@ import { KEYS } from '~/lib/persist'
 import { centredScroll } from '~/lib/phonePanel'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { formatTime } from '~/lib/time'
-import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
@@ -40,7 +39,6 @@ const player = usePlayerStore()
 const playback = usePlaybackStore()
 const queue = useQueueStore()
 const scripts = useScriptStore()
-const library = useLibraryStore()
 const control = useSessionControlStore()
 const subs = useSubtitleStore()
 const session = useSessionActions()
@@ -61,13 +59,8 @@ const title = computed(() => {
 })
 const elapsed = computed(() => formatTime(player.currentTime, '0:00'))
 const channels = computed(() => [...new Set(scripts.activeScripts.map(s => s.channel))].join(' · '))
-const starred = computed(() => !!playback.currentEntry?.starred)
+const starred = computed(() => playback.starred)
 const holding = computed(() => control.phase === 'falling' || control.phase === 'holding')
-
-function toggleStar() {
-  if (playback.currentEntry)
-    library.toggleStar(playback.currentEntry)
-}
 
 // ─── Chapters: a strip of chips scrolling sideways ───────────────────────────
 const { analysis, source } = useScriptAnalysis()
@@ -140,13 +133,13 @@ function customize() {
         </p>
       </div>
       <UiIconButton
-        v-if="playback.currentEntry"
+        v-if="playback.canStar"
         :icon="starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
         :label="starred ? 'Unstar' : 'Star'"
         :class="starred ? '!text-warn' : ''"
         size="lg"
         tip="bottom"
-        @click="toggleStar"
+        @click="playback.toggleStar()"
       />
       <UiIconButton icon="i-carbon-close" label="Close" size="lg" tip="bottom" @click="close" />
     </div>
