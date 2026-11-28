@@ -26,6 +26,7 @@ import { ensureThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { vrFormat } from '~/lib/vrFormat'
 import { useAudioStore } from '~/stores/audio'
+import { useClipRunStore } from '~/stores/clipRunStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -59,6 +60,7 @@ const popout = usePopout()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const queue = useQueueStore()
+const clipRun = useClipRunStore()
 const scriptStore = useScriptStore()
 const library = useLibraryStore()
 const anyDevice = useAnyDevice()
@@ -513,7 +515,10 @@ const needsOverflow = computed(() => level.value > 0)
                     <UiBadge v-else-if="scriptStore.anyTweaked" v-tip="'Tweaked for this video in the Scripts panel'" tone="info" size="xs">
                       tweaked
                     </UiBadge>
-                    <span v-if="queue.length > 1" class="num truncate">{{ queue.pos + 1 }} / {{ queue.length }}</span>
+                    <UiBadge v-if="clipRun.active" v-tip="clipRun.label" tone="accent" size="xs" icon="i-carbon-cut" class="num" :class="clipRun.aside ? 'opacity-60' : ''">
+                      Clip {{ clipRun.position.at }}/{{ clipRun.position.of }}
+                    </UiBadge>
+                    <span v-else-if="queue.length > 1" class="num truncate">{{ queue.pos + 1 }} / {{ queue.length }}</span>
                   </div>
                 </div>
               </Transition>
@@ -527,6 +532,13 @@ const needsOverflow = computed(() => level.value > 0)
             size="sm"
             :class="playback.currentEntry.starred ? '!text-warn' : ''"
             @click="toggleStar"
+          />
+          <UiIconButton
+            v-if="clipRun.active"
+            icon="i-carbon-stop-filled-alt"
+            label="Stop playing clips"
+            size="sm"
+            @click="clipRun.stop()"
           />
         </template>
 

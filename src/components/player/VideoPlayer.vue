@@ -34,6 +34,7 @@ import { ensureThumb, prefetchThumbs } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { vrFormat } from '~/lib/vrFormat'
 import { vPictureFx } from '~/plugins/pictureFx'
+import { useClipRunStore } from '~/stores/clipRunStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -69,6 +70,7 @@ const emit = defineEmits<{ 'expand': [], 'close-mini': [] }>()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const queue = useQueueStore()
+const clipRun = useClipRunStore()
 const scriptStore = useScriptStore()
 const library = useLibraryStore()
 const ui = useUiStore()
@@ -1450,7 +1452,11 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                         <span class="text-white/50 num">{{ currentChapter.index + 1 }}/{{ chapters.length }}</span>
                       </span>
                     </Transition>
-                    <span v-if="queue.sourceLabel && queue.length > 1" class="ml-1 truncate">
+                    <span v-if="clipRun.active" class="vp-chip vp-chip-accent" :class="clipRun.aside ? 'opacity-60' : ''">
+                      <span class="i-carbon-cut text-[10px]" />
+                      <span class="num">Clip {{ clipRun.position.at }}/{{ clipRun.position.of }}</span>
+                    </span>
+                    <span v-else-if="queue.sourceLabel && queue.length > 1" class="ml-1 truncate">
                       {{ queue.sourceLabel }} · {{ queue.pos + 1 }} of {{ queue.length }}
                     </span>
                   </div>
