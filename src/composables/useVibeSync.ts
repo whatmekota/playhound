@@ -22,9 +22,10 @@ import { useDeviceLatency } from './useVideoSync'
  *
  * Each toy follows the source picked for it in the Device panel — script
  * speed by default — through its own range and curve, scaled last by the
- * session's effective intensity so the knob and an edge reach it like they
- * reach everything else. Runs beside the serial OSR: that one takes the
- * script's positions, these take how hard.
+ * session's intensity so the knob and an edge reach it like they reach
+ * everything else (or, as Settings → Edges says, an edge leaves it going or
+ * turns it up: sessionControl.vibeIntensity). Runs beside the serial OSR:
+ * that one takes the script's positions, these take how hard.
  *
  * A video's own vibe script (.vib, channel V0) wins over the stroke script
  * for the script sources. Each toy can lead by its own timing, for the lag
@@ -196,7 +197,8 @@ function setup() {
     const now = performance.now()
     const dt = lastTick ? Math.min(250, now - lastTick) : TICK_MS
     lastTick = now
-    const intensity = session.effectiveIntensity
+    // The knob and an edge; what an edge does to vibration is a setting (Settings → Edges).
+    const intensity = session.vibeIntensity
     const cache = new Map<string, number | null>()
     const sampled = (source: VibeSource, lead: number) => {
       const key = `${source}|${lead}`

@@ -56,6 +56,35 @@ export const EDGE_PRESETS: EdgePreset[] = [
   { id: 'slow', label: 'Slow down', hint: 'Eases down to 40% over 2 s, held 30 s, back up over 30 s.', fallSec: 2, depth: 0.6, cooldownSec: 30, rebuildSec: 30 },
 ]
 
+/**
+ * What vibration does during an edge (Settings → Edges). With a stroker and
+ * a vibrator both on, the edge can ease the strokes off while the vibrator
+ * keeps up, or climbs, instead of backing off with them.
+ */
+export type EdgeVibe = 'follow' | 'keep' | 'rise'
+
+export const EDGE_VIBES: { value: EdgeVibe, label: string, hint: string }[] = [
+  { value: 'follow', label: 'Backs off with the strokes', hint: 'Vibration eases off and builds back up with everything else.' },
+  { value: 'keep', label: 'Keeps going', hint: 'Vibration stays where the intensity knob has it while the strokes ease off.' },
+  { value: 'rise', label: 'Goes up', hint: 'Vibration climbs towards full as the strokes ease off, and comes back down as the edge ends.' },
+]
+
+/**
+ * How strong vibration is, 0–1, for the intensity knob and an edge's
+ * holdBack (both 0–1). 'rise' is the mirror of 'follow': it goes up by as
+ * much as the strokes come down, along the same curve. Anything unknown
+ * (an older saved setting) backs off, as vibration always did.
+ */
+export function vibeLevel(knob: number, holdBack: number, mode: EdgeVibe | undefined = 'follow'): number {
+  const k = Math.max(0, Math.min(1, knob))
+  const h = Math.max(0, Math.min(1, holdBack))
+  if (mode === 'keep')
+    return k
+  if (mode === 'rise')
+    return k + (1 - k) * h
+  return k * (1 - h)
+}
+
 /** The preset these settings are, or null for settings of your own. */
 export function presetOf(t: EdgeTiming): EdgePreset | null {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001
