@@ -14,7 +14,7 @@ import { useCompactLayout } from './useCompactLayout'
 
 /**
  * Clip actions shared by the loop popover, the timeline's menu, the
- * Bookmarks panel, the Clips view, the command palette and Shift + B:
+ * Bookmarks panel, the Clips view, the command palette and Shift + A:
  * keeping the A–B loop as a clip, deleting one, opening Clips.
  */
 

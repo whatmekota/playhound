@@ -712,7 +712,7 @@ function onDragEnd() {
             title="No clips yet"
             :description="compact
               ? 'A clip is an A–B loop kept for later. In the player, set A and B (under ⋯), then tap Save as clip.'
-              : 'A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip (or press Shift + B).'"
+              : 'A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip (or press Shift + A).'"
           >
             <UiButton v-if="player.videoUrl" icon="i-carbon-play-filled-alt" @click="ui.openView('player')">
               Go to the player

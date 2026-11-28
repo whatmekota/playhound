@@ -70,7 +70,7 @@ export const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'R', label: 'Random scripted video', owner: 'shell', code: 'KeyR', action: 'random' },
       { keys: 'S', label: 'Star current video', owner: 'shell', code: 'KeyS', action: 'star' },
       { keys: 'B', label: 'Add bookmark here', owner: 'shell', code: 'KeyB', action: 'bookmark' },
-      { keys: 'Shift + B', label: 'Save the A–B loop as a clip', owner: 'shell', code: 'KeyB', action: 'save-clip' },
+      { keys: 'Shift + A', label: 'Save the A–B loop as a clip', owner: 'shell', code: 'KeyA', action: 'save-clip' },
     ],
   },
   {

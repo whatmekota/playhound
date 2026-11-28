@@ -168,7 +168,7 @@ const commands = computed<Item[]>(() => {
         } }))
       : []),
     loaded && { id: 'cmd:bookmark', kind: 'command', label: 'Add bookmark here', icon: 'i-carbon-bookmark-add', keywords: 'mark position', kbd: ['B'], run: addBookmark },
-    loaded && player.hasLoop && { id: 'cmd:save-clip', kind: 'command', label: 'Save the A–B loop as a clip', icon: 'i-carbon-cut', keywords: 'clip loop ab a-b keep compilation', kbd: ['Shift', 'B'], run: () => void saveLoopAsClip() },
+    loaded && player.hasLoop && { id: 'cmd:save-clip', kind: 'command', label: 'Save the A–B loop as a clip', icon: 'i-carbon-cut', keywords: 'clip loop ab a-b keep compilation', kbd: ['Shift', 'A'], run: () => void saveLoopAsClip() },
     clipRun.active && { id: 'cmd:clips-stop', kind: 'command', label: 'Stop playing clips', hint: `Clip ${clipRun.position.at} of ${clipRun.position.of}`, icon: 'i-carbon-stop-filled-alt', keywords: 'clips end compilation', run: () => clipRun.stop() },
     clipStore.clips.length > 0 && { id: 'cmd:clips-play-all', kind: 'command', label: 'Play all clips', hint: 'One after another', icon: 'i-carbon-cut', keywords: 'clips compilation loops back to back', run: () => {
       ui.openView('player')
