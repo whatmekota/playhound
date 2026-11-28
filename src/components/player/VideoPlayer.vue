@@ -551,14 +551,28 @@ watch([popped, popout.fullScreen], ([on, fs]) => {
 
 // ─── Chrome visibility ───────────────────────────────────────────────────────
 const IDLE_MS = 2600
+/**
+ * The pointer resting on the controls keeps them up a while longer, not for
+ * good: a mouse left at the bottom of the screen used to hold the fullscreen
+ * bar there for the whole video.
+ */
+const OVER_IDLE_MS = 8000
 const awake = ref(true)
 const overChrome = ref(false)
+const lingering = ref(true)
+/** H put the controls away: they stay away until the mouse moves or H again. */
+const hiddenByKey = ref(false)
 let idleTimer: ReturnType<typeof setTimeout> | undefined
+let lingerTimer: ReturnType<typeof setTimeout> | undefined
 
 function poke() {
+  hiddenByKey.value = false
   awake.value = true
+  lingering.value = true
   clearTimeout(idleTimer)
+  clearTimeout(lingerTimer)
   idleTimer = setTimeout(() => (awake.value = false), IDLE_MS)
+  lingerTimer = setTimeout(() => (lingering.value = false), OVER_IDLE_MS)
 }
 
 function onPointerLeave(e: PointerEvent) {
@@ -577,13 +591,30 @@ function onPointerLeave(e: PointerEvent) {
 /** A menu over the title (add to playlist, more) or a dialog from one is open. */
 const menusBusy = ref(false)
 
+/** Shown on their own: just moved, resting on them, or paused. H overrules these. */
+const chromeWanted = computed(() =>
+  !hiddenByKey.value && (awake.value || (overChrome.value && lingering.value) || !player.isPlaying))
 const chromeVisible = computed(() =>
   hasVideo.value && !isMini.value
-  && (awake.value || overChrome.value || !player.isPlaying || fsMenu.value !== null || !!upNext.value || menusBusy.value))
+  && (chromeWanted.value || fsMenu.value !== null || !!upNext.value || menusBusy.value))
 /** The pop-out's own bars, outside fullscreen. They show with no video too, to close it by. */
 const popChrome = computed(() => popped.value && !player.isFullscreen
-  && (awake.value || overChrome.value || !player.isPlaying || !hasVideo.value || fsMenu.value !== null))
+  && (chromeWanted.value || !hasVideo.value || fsMenu.value !== null))
 const hideCursor = computed(() => hasVideo.value && !isMini.value && player.isPlaying && !chromeVisible.value)
+
+/** H: the controls over the video go away now, or come back. */
+function toggleChromeByKey() {
+  if (chromeVisible.value || popChrome.value) {
+    clearTimeout(idleTimer)
+    clearTimeout(lingerTimer)
+    awake.value = false
+    lingering.value = false
+    hiddenByKey.value = true
+  }
+  else {
+    poke()
+  }
+}
 // Shared with the phone layout's player bar, which fades with these bars when held sideways.
 watchEffect(() => (playerChrome.shown = chromeVisible.value))
 playerChrome.poke = poke
@@ -999,6 +1030,12 @@ function onKeyDown(e: KeyboardEvent) {
       e.preventDefault()
       togglePopout()
       break
+    case 'KeyH':
+      if (e.shiftKey || isMini.value)
+        return
+      e.preventDefault()
+      toggleChromeByKey()
+      break
     case 'BracketRight':
       e.preventDefault()
       setSpeed(Math.min(4, Math.round((player.playbackSpeed + 0.25) * 100) / 100))
@@ -1257,7 +1294,7 @@ onBeforeUnmount(() => {
   playback.bindPlayer(null)
   window.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
-  for (const t of [idleTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, pendingToggle ?? undefined])
+  for (const t of [idleTimer, lingerTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, pendingToggle ?? undefined])
     clearTimeout(t)
   clearUpNextTimers()
   clearTimeout(stripTimer)
@@ -1566,12 +1603,13 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <Transition name="vp-bar">
           <div
             v-if="player.isFullscreen && chromeVisible && !compact"
-            class="px-5 pb-4 pt-16 inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
+            class="px-5 pb-4 pt-16 pointer-events-none inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
             @pointerenter="overChrome = true"
             @pointerleave="overChrome = false"
           >
-            <FunscriptTimeline variant="overlay" :heatmap="heatmap" class="h-10" />
-            <div class="text-white mt-2.5 flex gap-1 items-center">
+            <!-- Only the controls hold the bar up: the fade above them lets the pointer through to the video -->
+            <FunscriptTimeline variant="overlay" :heatmap="heatmap" class="h-10 pointer-events-auto" />
+            <div class="text-white pt-2.5 flex gap-1 pointer-events-auto items-center">
               <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" kbd="P" variant="glass" size="md" :disabled="!hasVideo" @click="playback.prev()" />
               <button
                 type="button"

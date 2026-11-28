@@ -73,11 +73,12 @@ const alt = (code: string): Chord => ({ code, ctrl: false, alt: true, shift: fal
 
 /**
  * Keys a plugin can't have, with who has them. playhound's own come from the
- * hotkey list; the player reads F, M and O whether or not Shift is down.
+ * hotkey list; the player reads F, M and O whether or not Shift is down, and H.
  */
 const RESERVED: [Chord, string][] = [
   ...SHELL_HOTKEYS.map(h => [plain(h.code, h.shift), 'playhound'] as [Chord, string]),
   ...['KeyF', 'KeyM', 'KeyO'].flatMap(code => [[plain(code), 'the player'], [plain(code, true), 'the player']] as [Chord, string][]),
+  [plain('KeyH'), 'the player'],
   ...['KeyI', 'KeyJ', 'KeyC', 'KeyR', 'KeyN', 'KeyT', 'KeyW', 'KeyQ', 'KeyZ', 'KeyV', 'KeyB'].map(code => [ctrlShift(code), 'the browser'] as [Chord, string]),
   ...['KeyD', 'KeyE', 'KeyF'].map(code => [alt(code), 'the browser'] as [Chord, string]),
   [alt('F4'), 'the window'],

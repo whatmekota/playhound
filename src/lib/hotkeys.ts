@@ -43,6 +43,7 @@ export const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'F  or  F11 in the pop-out', label: 'Pop-out full screen, on its own screen — Esc leaves it', owner: 'player' },
       { keys: 'V', label: 'Subtitles on / off', owner: 'player' },
       { keys: 'Shift + V', label: 'Next subtitle track', owner: 'player' },
+      { keys: 'H', label: 'Hide the controls over the video; moving the mouse or H brings them back', owner: 'player' },
       { keys: 'Double-click left / right', label: 'Seek 10 seconds (keep clicking to skip more)', owner: 'player' },
       { keys: 'Double-click centre', label: 'Fullscreen', owner: 'player' },
       { keys: 'Shift + S', label: 'Shuffle on / off', owner: 'shell', code: 'KeyS', action: 'shuffle' },
