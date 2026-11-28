@@ -17,11 +17,12 @@ describe('renaming a video keeps what playhound knows about it', () => {
     setActivePinia(createPinia())
   })
 
-  it('moves saved info, star, stats, playlists, bookmarks and the thumbnail', async () => {
+  it('moves saved info, star, stats, playlists, bookmarks, clips and the thumbnail', async () => {
     const { carryVideoData } = await import('~/stores/videoRename')
     const { useStatsStore } = await import('~/stores/statsStore')
     const { usePlaylistStore } = await import('~/stores/playlistStore')
     const { useBookmarkStore } = await import('~/stores/bookmarkStore')
+    const { useClipStore } = await import('~/stores/clipStore')
     mem.vidmeta.set('old.mp4', { tags: ['pmv'], sourceUrl: 'https://discuss.eroscripts.com/t/x/1' })
     mem.thumbs.set('old.mp4', 'data:image/jpeg;base64,AA')
     const stats = useStatsStore()
@@ -29,6 +30,7 @@ describe('renaming a video keeps what playhound knows about it', () => {
     const pl = usePlaylistStore()
     pl.toggleFavorite('old.mp4')
     useBookmarkStore().add('old.mp4', 12)
+    useClipStore().add('old.mp4', 12, 20)
 
     await carryVideoData('old.mp4', 'new name.mp4')
 
@@ -39,6 +41,7 @@ describe('renaming a video keeps what playhound knows about it', () => {
     expect(stats.stats['old.mp4']).toBeUndefined()
     expect(pl.isFavorite('new name.mp4')).toBe(true)
     expect(useBookmarkStore().forVideo('new name.mp4')).toHaveLength(1)
+    expect(useClipStore().forVideo('new name.mp4')).toHaveLength(1)
   })
 
   it('leaves saved info already under the new name alone', async () => {

@@ -17,6 +17,7 @@ const EXPECTED: { key: string, label: string, icon: string }[] = [
   { key: 'ph:playlists', label: 'Playlists', icon: 'i-carbon-list' },
   { key: 'ph:stats', label: 'Stats', icon: 'i-carbon-chart-bar' },
   { key: 'ph:bookmarks', label: 'Bookmarks', icon: 'i-carbon-bookmark' },
+  { key: 'ph:clips', label: 'Clips', icon: 'i-carbon-cut' },
   { key: 'ph:library.starred', label: 'Starred', icon: 'i-carbon-star' },
   { key: 'ph:device.config', label: 'Device settings', icon: 'i-carbon-plug' },
   { key: 'ph:editor.patterns', label: 'Script patterns', icon: 'i-carbon-chart-line-smooth' },
