@@ -47,6 +47,7 @@ declare global {
   const computedWithControl: typeof import('@vueuse/core').computedWithControl
   const controlledComputed: typeof import('@vueuse/core').controlledComputed
   const controlledRef: typeof import('@vueuse/core').controlledRef
+  const copyText: typeof import('./src/composables/useNoPicture').copyText
   const countMoment: typeof import('./src/composables/achievementEvents').countMoment
   const createApp: typeof import('vue').createApp
   const createEventHook: typeof import('@vueuse/core').createEventHook
@@ -74,6 +75,8 @@ declare global {
   const effectScope: typeof import('vue').effectScope
   const estimPanic: typeof import('./src/composables/useEstim').estimPanic
   const estimStop: typeof import('./src/composables/useEstim').estimStop
+  const expectsPicture: typeof import('./src/composables/useNoPicture').expectsPicture
+  const explainLoadedNoPicture: typeof import('./src/composables/useNoPicture').explainLoadedNoPicture
   const explainSerialError: typeof import('./src/composables/useDeviceConnect').explainSerialError
   const extendRef: typeof import('@vueuse/core').extendRef
   const faceScreenOpen: typeof import('./src/composables/useFaceScreen').faceScreenOpen
@@ -615,6 +618,7 @@ declare module 'vue' {
     readonly computedWithControl: UnwrapRef<typeof import('@vueuse/core')['computedWithControl']>
     readonly controlledComputed: UnwrapRef<typeof import('@vueuse/core')['controlledComputed']>
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
+    readonly copyText: UnwrapRef<typeof import('./src/composables/useNoPicture')['copyText']>
     readonly countMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['countMoment']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
     readonly createEventHook: UnwrapRef<typeof import('@vueuse/core')['createEventHook']>
@@ -642,6 +646,8 @@ declare module 'vue' {
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly estimPanic: UnwrapRef<typeof import('./src/composables/useEstim')['estimPanic']>
     readonly estimStop: UnwrapRef<typeof import('./src/composables/useEstim')['estimStop']>
+    readonly expectsPicture: UnwrapRef<typeof import('./src/composables/useNoPicture')['expectsPicture']>
+    readonly explainLoadedNoPicture: UnwrapRef<typeof import('./src/composables/useNoPicture')['explainLoadedNoPicture']>
     readonly explainSerialError: UnwrapRef<typeof import('./src/composables/useDeviceConnect')['explainSerialError']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly faceScreenOpen: UnwrapRef<typeof import('./src/composables/useFaceScreen')['faceScreenOpen']>

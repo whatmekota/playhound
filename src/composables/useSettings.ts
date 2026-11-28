@@ -1,7 +1,9 @@
 import { onAndroid, storage } from '~/lib/browserApi'
+import { saveFile } from '~/lib/saveFile'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useThemeStore } from '~/stores/themeStore'
+import { toast } from './useToast'
 
 const GOON_VERSION = 1
 
@@ -35,16 +37,18 @@ export function useSettings() {
     }
   }
 
-  /** Download settings as a .goon file */
-  function downloadGoon() {
+  /** Settings as a .goon file: a download, or Android's Save as screen in the app. */
+  async function downloadGoon() {
     const data = exportAll()
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `playhound-settings-${new Date().toISOString().slice(0, 10)}.goon`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    try {
+      const r = await saveFile(blob, `playhound-settings-${new Date().toISOString().slice(0, 10)}.goon`, { dialog: false })
+      if (r.kind === 'saved')
+        toast.success('Settings saved', { detail: r.name, icon: 'i-carbon-save' })
+    }
+    catch (err) {
+      toast.error('Could not save the settings', { detail: (err as Error)?.message })
+    }
   }
 
   /** Import settings from a .goon file (opens file picker) */

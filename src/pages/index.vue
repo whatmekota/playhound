@@ -8,6 +8,7 @@ import UnsavedEditsModal from '~/components/editor/UnsavedEditsModal.vue'
 import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
+import NoPictureStage from '~/components/player/NoPictureStage.vue'
 import NowPlayingBar from '~/components/player/NowPlayingBar.vue'
 import PhoneControls from '~/components/player/PhoneControls.vue'
 import PopoutCard from '~/components/player/PopoutCard.vue'
@@ -601,6 +602,8 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
             <template #overlay>
               <!-- An audio file has no picture: the visual picked for audio instead. -->
               <AudioStage v-if="player.audioOnly && player.videoUrl" :compact="mini && !popout.active.value" />
+              <!-- A video file with no picture here: which codec, and how to convert it. -->
+              <NoPictureStage v-else-if="player.noPicture && player.videoUrl" :compact="mini && !popout.active.value" />
               <!-- Fades back with an edge, like everything else that stimulates. -->
               <div v-if="hypno.enabled && !mini" class="inset-0 absolute" :style="{ opacity: 1 - sessionControl.holdBack }">
                 <HypnoOverlay />

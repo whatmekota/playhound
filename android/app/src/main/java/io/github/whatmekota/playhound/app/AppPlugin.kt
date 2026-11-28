@@ -1,15 +1,20 @@
 package io.github.whatmekota.playhound.app
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResult
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -21,6 +26,7 @@ import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import io.github.whatmekota.playhound.net.LocalServer
 import java.io.File
@@ -35,6 +41,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - info: version, and whether this is a debug build (a release build
  *   cannot update one: they are signed with different keys).
  * - share: Android's share sheet for a file the page made (the share card).
+ * - saveAs: Android's own screen for where a new file goes (a backup, a
+ *   script, a plugin's files.save); the page then writes it.
  * - setFullscreen: the player's fullscreen. The WebView's own (the page's
  *   requestFullscreen) is turned down by Capacitor, so the page fills itself
  *   and this hides Android's status and navigation bars (a swipe from the
@@ -297,6 +305,74 @@ class AppPlugin : Plugin() {
                     call.reject("Nothing on this phone takes it: ${e.message}")
                 }
             }
+        }
+    }
+
+    // ── Save as ──────────────────────────────────────────────────────────────
+
+    /**
+     * Save as { name, mime }: Android's own screen for where a new file goes
+     * (ACTION_CREATE_DOCUMENT: Downloads, Drive, a folder on the phone). The
+     * user picks the place, so no storage permission is needed, and the app
+     * may write that one file. Resolves { cancelled: true } when they back
+     * out, else { uri, name } with the name the place gave it. The page then
+     * writes the bytes through the media server (FoldersPlugin beginWrite,
+     * WriteSessions), not the bridge, so a backup of many MB goes as easily
+     * as a script. Rejects with code UNAVAILABLE when nothing on the phone
+     * offers that screen (the page falls back to the share sheet).
+     */
+    @PluginMethod
+    fun saveAs(call: PluginCall) {
+        val name = call.getString("name")?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.takeIf { it.isNotBlank() } ?: "playhound"
+        val mime = call.getString("mime")?.takeIf { it.contains('/') } ?: "application/octet-stream"
+        val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = createType(name, mime)
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        try {
+            startActivityForResult(call, pick, "savedAs")
+        }
+        catch (e: ActivityNotFoundException) {
+            bridge.releaseCall(call)
+            call.reject("This phone has no screen for saving files", "UNAVAILABLE")
+        }
+    }
+
+    /**
+     * What the new file is made as. Places add an extension of their own when
+     * the name's does not fit the type ("clip.funscript" as JSON would become
+     * "clip.funscript.json"), so the type is given only when Android files
+     * the name's extension under it; otherwise plain bytes, which keeps the
+     * name as it is.
+     */
+    private fun createType(name: String, mime: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty()) return mime
+        val known = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        return if (known != null && known.equals(mime, ignoreCase = true)) mime else "application/octet-stream"
+    }
+
+    @ActivityCallback
+    private fun savedAs(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call.resolve(JSObject().put("cancelled", true))
+            return
+        }
+        val asked = call.getString("name") ?: "file"
+        background(call) {
+            // The name it was made under: the place may have changed it ("backup (1).json").
+            val made = try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }
+            catch (_: Exception) {
+                null
+            }
+            call.resolve(JSObject().put("uri", uri.toString()).put("name", made ?: asked))
         }
     }
 

@@ -13,7 +13,6 @@ import UiSpinner from '~/components/ui/UiSpinner.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { toast } from '~/composables/useToast'
-import { pickDirectory } from '~/lib/browserApi'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, isTouchOnly } from '~/lib/platform'
 import { getStrip } from '~/lib/previews'
@@ -386,30 +385,10 @@ async function share() {
 
 /**
  * The Android app: into the video's folder when the library can write
- * there, else a folder picked now (Android has no save dialog).
+ * there, else wherever the user picks on Android's Save as screen.
  */
-async function saveToFolder() {
-  if (canSaveBeside.value)
-    return saveBeside()
-  busy.value = 'save'
-  try {
-    const dir = await pickDirectory()
-    if (!dir)
-      return
-    if (await (dir as any).queryPermission({ mode: 'readwrite' }) !== 'granted') {
-      toast.error('Android gave read-only access to that folder')
-      return
-    }
-    await writePng(dir, fileName.value, await png())
-    countMoment('share-card')
-    toast.success('Card saved', { detail: `${fileName.value} · in ${dir.name}`, icon: 'i-carbon-image' })
-  }
-  catch {
-    toast.error('Could not save the card')
-  }
-  finally {
-    busy.value = null
-  }
+function saveOnPhone() {
+  return canSaveBeside.value ? saveBeside() : saveAs()
 }
 
 async function saveAs() {
@@ -418,10 +397,10 @@ async function saveAs() {
     const video = source.value?.video
     const dir = video ? await library.writableDirOf(video, false) : null
     const saved = await savePngAs(await png(), fileName.value, dir)
-    if (saved)
+    if (saved.kind !== 'cancelled')
       countMoment('share-card')
-    if (saved && saved !== 'download')
-      toast.success('Card saved', { detail: saved, icon: 'i-carbon-image' })
+    if (saved.kind === 'saved')
+      toast.success('Card saved', { detail: saved.name, icon: 'i-carbon-image' })
   }
   catch {
     toast.error('Could not save the card')
@@ -537,8 +516,8 @@ const styleNote = computed(() => CARD_STYLES.find(s => s.id === prefs.value.styl
     <template #footer>
       <span class="hint num mr-auto">{{ size.w * CARD_SCALE }} × {{ size.h * CARD_SCALE }} PNG</span>
       <template v-if="isAndroidApp">
-        <UiButton :disabled="!source" icon="i-carbon-folder" :loading="busy === 'save'" @click="saveToFolder">
-          {{ canSaveBeside ? 'Save next to the video' : 'Save to folder' }}
+        <UiButton :disabled="!source" :icon="canSaveBeside ? 'i-carbon-folder' : 'i-carbon-save'" :loading="busy === 'save' || busy === 'saveAs'" @click="saveOnPhone">
+          {{ canSaveBeside ? 'Save next to the video' : 'Save as…' }}
         </UiButton>
         <UiButton variant="primary" icon="i-carbon-share" :disabled="!source" :loading="busy === 'share'" @click="share">
           Share…

@@ -1,3 +1,5 @@
+import { saveFile } from './saveFile'
+
 /**
  * Putting funscripts on disk: next to a video in its library folder, through
  * the system's save dialog, or as a download when neither is possible (a
@@ -53,48 +55,29 @@ export async function backupOnce(dir: FileSystemDirectoryHandle, name: string): 
   return true
 }
 
-export function downloadText(text: string, name: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-}
-
 export type SaveAsResult
   = | { kind: 'file', handle: FileSystemFileHandle, file: File }
+    /** Android's Save as screen: saved, with no handle to write to again. */
+    | { kind: 'saved', name: string }
     | { kind: 'download' }
     | { kind: 'cancelled' }
 
 /**
  * Save under a name the user picks: the system's save dialog where there is
  * one (the desktop app, Chrome, Edge), starting in `startIn` when given;
- * otherwise a download named `suggestedName`. Must be called from a click.
+ * Android's Save as screen in the Android app; otherwise a download named
+ * `suggestedName`. Must be called from a click.
  */
 export async function saveTextAs(text: string, suggestedName: string, startIn?: FileSystemDirectoryHandle | null): Promise<SaveAsResult> {
-  const pick = (window as any).showSaveFilePicker
-  if (typeof pick !== 'function') {
-    downloadText(text, suggestedName)
-    return { kind: 'download' }
-  }
-  let handle: FileSystemFileHandle
-  try {
-    handle = await pick({
-      suggestedName,
-      startIn: startIn ?? undefined,
-      id: 'playhound-scripts',
-      types: [{ description: 'Funscript', accept: { 'application/json': ['.funscript'] } }],
-    })
-  }
-  catch (err) {
-    if ((err as DOMException)?.name === 'AbortError')
-      return { kind: 'cancelled' }
-    // A picker that will not open here (a sandboxed frame): fall back to a download.
-    downloadText(text, suggestedName)
-    return { kind: 'download' }
-  }
-  const file = await writeToHandle(handle, text)
-  return { kind: 'file', handle, file }
+  const r = await saveFile(new Blob([text], { type: 'application/json' }), suggestedName, {
+    startIn: startIn ?? undefined,
+    id: 'playhound-scripts',
+    types: [{ description: 'Funscript', accept: { 'application/json': ['.funscript'] } }],
+  })
+  if (r.kind === 'saved')
+    return r.handle ? { kind: 'file', handle: r.handle, file: await r.handle.getFile() } : { kind: 'saved', name: r.name }
+  // The share sheet (a phone with no Save as screen) tells for itself what became of it.
+  return r.kind === 'download' ? { kind: 'download' } : { kind: 'cancelled' }
 }
 
 /** "clip.funscript" → "clip (edited).funscript": a name the library pairs with the video as another take. */

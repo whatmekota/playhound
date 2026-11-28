@@ -1,3 +1,6 @@
+import type { SaveResult } from '~/lib/saveFile'
+import { saveFile } from '~/lib/saveFile'
+
 /**
  * Getting a card out: onto the clipboard, into a folder, or through the
  * system's save dialog (a download where there is none).
@@ -19,42 +22,15 @@ export async function writePng(dir: FileSystemDirectoryHandle, name: string, png
   await w.close()
 }
 
-export function downloadPng(png: Blob, name: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(png)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-}
-
 /**
  * Save through the system's dialog, starting in `startIn` when given; a
- * download where there is no dialog. Must be called from a click. Returns
- * the name it was saved as, 'download', or null when cancelled.
+ * download where there is no dialog, Android's Save as screen in the app.
+ * Must be called from a click.
  */
-export async function savePngAs(png: Blob, suggestedName: string, startIn?: FileSystemDirectoryHandle | null): Promise<string | null> {
-  const pick = (window as any).showSaveFilePicker
-  if (typeof pick !== 'function') {
-    downloadPng(png, suggestedName)
-    return 'download'
-  }
-  let handle: FileSystemFileHandle
-  try {
-    handle = await pick({
-      suggestedName,
-      startIn: startIn ?? 'pictures',
-      id: 'playhound-cards',
-      types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }],
-    })
-  }
-  catch (err) {
-    if ((err as DOMException)?.name === 'AbortError')
-      return null
-    downloadPng(png, suggestedName)
-    return 'download'
-  }
-  const w = await (handle as any).createWritable()
-  await w.write(png)
-  await w.close()
-  return handle.name
+export function savePngAs(png: Blob, suggestedName: string, startIn?: FileSystemDirectoryHandle | null): Promise<SaveResult> {
+  return saveFile(png, suggestedName, {
+    startIn: startIn ?? 'pictures',
+    id: 'playhound-cards',
+    types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }],
+  })
 }

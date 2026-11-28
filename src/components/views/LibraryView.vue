@@ -4,6 +4,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage, watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import CardScrub from '~/components/library/CardScrub.vue'
+import CodecNote from '~/components/library/CodecNote.vue'
 import DeleteEntriesModal from '~/components/library/DeleteEntriesModal.vue'
 import EntryInfoModal from '~/components/library/EntryInfoModal.vue'
 import Equaliser from '~/components/library/Equaliser.vue'
@@ -685,8 +686,9 @@ function onBackgroundClick(e: MouseEvent) {
                       alt=""
                       draggable="false"
                     >
-                    <div v-else-if="thumbFailed.has(entry.name)" class="text-fg-faint center inset-0 absolute">
+                    <div v-else-if="thumbFailed.has(entry.name)" class="text-fg-faint flex flex-col gap-1.5 items-center inset-0 justify-center absolute">
                       <span :class="entry.kind === 'audio' ? 'i-carbon-music' : 'i-carbon-video-off'" class="text-[22px]" />
+                      <CodecNote v-if="entry.kind !== 'audio'" :entry="entry" />
                     </div>
                     <div v-else class="skeleton inset-0 absolute" :class="thumbBusy.has(entry.name) ? '' : 'opacity-60'" />
 
@@ -821,6 +823,7 @@ function onBackgroundClick(e: MouseEvent) {
                   <span class="rounded-[var(--radius-xs)] bg-surface-800 h-9 w-16 relative overflow-hidden">
                     <img v-if="entry.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full animate-fade-in object-cover" alt="" draggable="false">
                     <span v-else-if="!thumbFailed.has(entry.name)" class="skeleton inset-0 absolute" />
+                    <span v-else-if="entry.kind !== 'audio'" class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
                   </span>
                   <span class="min-w-0">
                     <span class="text-[13px] block truncate" :class="entry.name === currentName ? 'text-accent-300 font-medium' : 'text-fg'" :title="entry.name">{{ entry.basename }}</span>

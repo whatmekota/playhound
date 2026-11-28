@@ -1164,7 +1164,8 @@ export interface PluginContext {
   files: {
     /**
      * Save a file where the user picks: the save dialog, a download in a
-     * browser without one, the share sheet on Android. Call it from a click.
+     * browser without one, Android's Save as screen in the Android app.
+     * Call it from a click.
      * Resolves false if the user cancelled.
      */
     save: (name: string, data: Blob | string | Uint8Array, opts?: { mime?: string }) => Promise<boolean>

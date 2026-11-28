@@ -13,6 +13,8 @@ export interface Toast {
   /** Thumbnail shown in place of the icon (now-playing cards). */
   image?: string | null
   action?: { label: string, run: () => void }
+  /** Let the detail run to a few lines instead of one (an explanation, not a file name). */
+  wrap?: boolean
   /** ms; 0 keeps it until dismissed. */
   duration: number
 }

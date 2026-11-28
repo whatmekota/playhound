@@ -510,7 +510,7 @@ export const useScriptEditStore = defineStore('scriptEdit', () => {
       markSaved(group)
     }
     toast.success(r.kind === 'download' ? 'Script downloaded' : 'Script saved', {
-      detail: r.kind === 'file' ? r.file.name : name,
+      detail: r.kind === 'file' ? r.file.name : r.kind === 'saved' ? r.name : name,
       icon: 'i-carbon-save',
       key: 'script-save',
     })

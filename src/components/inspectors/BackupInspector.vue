@@ -2,7 +2,8 @@
 import type { Backup, RestoreResult, StorageInventory } from '~/lib/backup'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { toast } from '~/composables/useToast'
-import { countTagged, createBackup, downloadBackup, inventory, restoreBackup } from '~/lib/backup'
+import { countTagged, createBackup, inventory, restoreBackup, saveBackup } from '~/lib/backup'
+import { onAndroid } from '~/lib/browserApi'
 
 const inv = ref<StorageInventory | null>(null)
 const refreshing = ref(false)
@@ -56,8 +57,11 @@ async function doExport() {
   exporting.value = true
   error.value = null
   try {
-    downloadBackup(await createBackup())
-    toast.success('Backup downloaded', { icon: 'i-carbon-download' })
+    const r = await saveBackup(await createBackup())
+    if (r.kind === 'saved')
+      toast.success('Backup saved', { detail: r.name, icon: 'i-carbon-save' })
+    else if (r.kind === 'download')
+      toast.success('Backup downloaded', { detail: r.name, icon: 'i-carbon-download' })
   }
   catch (e: any) {
     error.value = e?.message ?? 'Export failed'
@@ -91,7 +95,9 @@ const pendingSummary = computed(() => {
 function pickImport() {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.json,application/json'
+  // Android greys out files whose type it does not know; the file is checked once read.
+  if (!onAndroid())
+    input.accept = '.json,application/json'
   input.onchange = async () => {
     const file = input.files?.[0]
     if (!file)

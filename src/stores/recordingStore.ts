@@ -8,6 +8,7 @@ import { useAnyDevice } from '~/composables/useAnyDevice'
 import { setAxisTap } from '~/composables/useTCode'
 import { toast } from '~/composables/useToast'
 import { syncedVideo, useDeviceLatency } from '~/composables/useVideoSync'
+import { isAndroidApp } from '~/lib/android/detect'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { namesIn, saveScripts } from '~/lib/funscriptSave'
 import { clampLatency } from '~/lib/latency'
@@ -78,6 +79,9 @@ export interface PendingTake {
   /** For the funscript's metadata: the video's length, or the take's. */
   durationMs: number
 }
+
+/** Where a take goes with no folder to save it in: Android asks each time (its Save as screen). */
+const DOWNLOADS = isAndroidApp ? 'A place you choose' : 'Downloads'
 
 export const useRecordingStore = defineStore('recording', () => {
   const player = usePlayerStore()
@@ -236,7 +240,7 @@ export const useRecordingStore = defineStore('recording', () => {
       existing = await namesIn(dir)
     }
     else {
-      target = { kind: 'download', label: 'Downloads' }
+      target = { kind: 'download', label: DOWNLOADS }
       // Not the downloads folder's contents, but what is known to sit beside the video.
       existing = new Set([
         ...(entry?.scriptFiles.map(f => f.name.toLowerCase()) ?? []),
@@ -290,13 +294,16 @@ export const useRecordingStore = defineStore('recording', () => {
         if (dir)
           target = { ...target, dir }
         else
-          target = { kind: 'download', label: 'Downloads' }
+          target = { kind: 'download', label: DOWNLOADS }
       }
-      await saveScripts(target, files)
+      const saved = await saveScripts(target, files)
+      // Backed out of Android's Save as screen: the take stays, to save again.
+      if (!saved.length)
+        return
       pending.value = null
       countMoment('recording')
-      toast.success(target.kind === 'folder' ? 'Recording saved' : 'Recording downloaded', {
-        detail: files.map(f => f.name).join(', '),
+      toast.success(target.kind === 'folder' || isAndroidApp ? 'Recording saved' : 'Recording downloaded', {
+        detail: saved.join(', '),
         icon: 'i-carbon-recording',
         key: 'rec',
       })

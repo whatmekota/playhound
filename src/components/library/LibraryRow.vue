@@ -6,6 +6,7 @@ import UiIconButton from '~/components/ui/UiIconButton.vue'
 import { scriptBadge } from '~/lib/entryInfo'
 import { thumbFailed } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import CodecNote from './CodecNote.vue'
 import Equaliser from './Equaliser.vue'
 import IntensityMeter from './IntensityMeter.vue'
 import TagPill from './TagPill.vue'
@@ -48,6 +49,7 @@ defineEmits<{
       <span v-else-if="!entry" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-unlink text-[13px]" /></span>
       <span v-else-if="!thumbFailed.has(entry.name)" class="skeleton inset-0 absolute" />
       <span v-else-if="entry.kind === 'audio'" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-music text-[13px]" /></span>
+      <span v-else class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
       <span v-if="current" class="text-white bg-black/45 center inset-0 absolute">
         <Equaliser :playing="!!playing" />
       </span>

@@ -13,6 +13,7 @@ import { AUDIO_VISUALS, useAudioVisual } from '~/composables/useAudioVisual'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useLoopSection } from '~/composables/useLoopSection'
+import { expectsPicture, explainLoadedNoPicture } from '~/composables/useNoPicture'
 import { MIN_OPACITY, usePopout } from '~/composables/usePopout'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { sessionNotice, useSessionActions } from '~/composables/useSessionActions'
@@ -279,13 +280,35 @@ function onLoadedMetadata() {
   const el = videoEl.value
   if (el) {
     player.videoDuration = el.duration
-    // No picture: an audio file, or a stream that turned out to be one.
-    player.audioOnly = isAudioName(player.videoPath ?? '') || (!el.videoWidth && !el.videoHeight)
+    // No picture: an audio file, or a stream that turned out to be one. A
+    // video file with none is a codec that can't be decoded here: the file
+    // says which (useNoPicture), or that it holds sound only after all.
+    const blank = !el.videoWidth && !el.videoHeight
+    player.audioOnly = isAudioName(player.videoPath ?? '') || (blank && !expectsPicture())
     player.videoWidth = el.videoWidth
     player.videoHeight = el.videoHeight
+    if (blank && !player.audioOnly)
+      void explainLoadedNoPicture(false)
   }
   if (popped.value)
     popout.fit(videoAspect())
+}
+
+/** The title row's chip for a video with no picture: "No picture · HEVC", "Won't play · WMV". */
+const noPictureChip = computed(() => {
+  const n = player.noPicture
+  return n ? [n.failed ? 'Won\'t play' : 'No picture', n.short].filter(Boolean).join(' · ') : ''
+})
+
+/** The file would not open, or its picture would not decode: say why, by its codec. */
+function onMediaError() {
+  stalled.value = false
+  const el = videoEl.value
+  const code = el?.error?.code
+  // Not one left over from the video before, nor a load that was stopped.
+  if (!el || !player.videoUrl || el.getAttribute('src') !== player.videoUrl || (code !== 3 && code !== 4))
+    return
+  void explainLoadedNoPicture(true)
 }
 
 function onTimeUpdate() {
@@ -1344,7 +1367,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           @waiting="stalled = true"
           @canplay="stalled = false"
           @playing="stalled = false"
-          @error="stalled = false"
+          @error="onMediaError"
         >
           <track
             v-for="t in subs.tracks"
@@ -1470,6 +1493,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                     <span v-if="player.audioOnly" class="vp-chip">
                       <span class="i-carbon-music text-[10px] opacity-70" />
                       Audio
+                    </span>
+                    <span v-else-if="player.noPicture" class="vp-chip">
+                      <span class="i-carbon-video-off text-[10px] opacity-70" />
+                      {{ noPictureChip }}
                     </span>
                     <span v-if="playback.loading" class="vp-chip text-white/60">
                       <span class="i-carbon-renew text-[11px] animate-spin" />
