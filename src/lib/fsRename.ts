@@ -12,7 +12,8 @@ export function extOf(name: string): string {
   return m ? m[0] : ''
 }
 
-async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+/** Whether a file of that name is in the folder. */
+export async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
   try {
     await dir.getFileHandle(name)
     return true

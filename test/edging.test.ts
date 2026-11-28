@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { createEdgeEnvelope, EDGE_FALL_SEC, EDGE_PRESETS, presetOf } from '../src/lib/edging'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createEdgeEnvelope, EDGE_FALL_SEC, EDGE_PRESETS, presetOf, vibeLevel } from '../src/lib/edging'
+import { KEYS } from '../src/lib/persist'
+import { useSessionControlStore } from '../src/stores/sessionControlStore'
 
 const T = { cooldownSec: 10, rebuildSec: 10, depth: 0.8 }
 const at = (s: number) => s * 1000
@@ -97,5 +100,67 @@ describe('edge presets', () => {
     expect(presetOf({ ...stop, cooldownSec: 21 })).toBeNull()
     // Settings saved before there was a fall time are the default edge.
     expect(presetOf({ cooldownSec: 20, rebuildSec: 25, depth: 0.85 })?.id).toBe('back-off')
+  })
+})
+
+describe('vibration during an edge', () => {
+  it('backs off with the strokes by default', () => {
+    expect(vibeLevel(0.8, 0)).toBeCloseTo(0.8)
+    expect(vibeLevel(0.8, 0.5)).toBeCloseTo(0.4)
+    expect(vibeLevel(0.8, 1, 'follow')).toBe(0)
+  })
+
+  it('keeps going at the knob level', () => {
+    expect(vibeLevel(0.6, 0, 'keep')).toBeCloseTo(0.6)
+    expect(vibeLevel(0.6, 0.85, 'keep')).toBeCloseTo(0.6)
+  })
+
+  it('goes up towards full as the strokes back off, and back down as the edge ends', () => {
+    expect(vibeLevel(0.6, 0, 'rise')).toBeCloseTo(0.6)
+    expect(vibeLevel(0.6, 0.5, 'rise')).toBeCloseTo(0.8)
+    expect(vibeLevel(0.6, 1, 'rise')).toBeCloseTo(1)
+    // The same curve as the strokes', mirrored, all through an edge.
+    const e = createEdgeEnvelope()
+    e.trigger(0, T)
+    for (let ms = 0; ms < at(EDGE_FALL_SEC + 21); ms += 250) {
+      const h = e.sample(ms, T).holdBack
+      expect(vibeLevel(0.5, h, 'rise') - 0.5).toBeCloseTo(0.5 * h)
+    }
+  })
+
+  it('never passes full, whatever the knob says', () => {
+    expect(vibeLevel(1.6, 0, 'keep')).toBe(1)
+    expect(vibeLevel(1.6, 0.9, 'rise')).toBe(1)
+  })
+
+  it('takes an older setting with none as backing off', () => {
+    expect(vibeLevel(0.8, 0.5, undefined)).toBeCloseTo(0.4)
+    expect(vibeLevel(0.8, 0.5, 'loud' as any)).toBeCloseTo(0.4)
+  })
+})
+
+describe('vibration during an edge, as saved', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('gives settings saved before the choice existed the old behaviour', () => {
+    localStorage.setItem(KEYS.edgeSettings.key, JSON.stringify({ enabled: true, fallSec: 1, cooldownSec: 20, rebuildSec: 25, depth: 0.85 }))
+    const control = useSessionControlStore()
+    expect(control.settings.vibe).toBe('follow')
+    expect(control.settings.depth).toBe(0.85)
+  })
+
+  it('scales vibration by the choice while an edge runs, and panic still clears it', () => {
+    const control = useSessionControlStore()
+    control.setIntensityScale(0.5)
+    control.settings = { ...control.settings, vibe: 'rise', fallSec: 0 }
+    control.edge('ui')
+    expect(control.holdBack).toBeCloseTo(0.85)
+    expect(control.effectiveIntensity).toBeCloseTo(0.075)
+    expect(control.vibeIntensity).toBeCloseTo(0.925)
+    control.reset()
+    expect(control.vibeIntensity).toBeCloseTo(0.5)
   })
 })

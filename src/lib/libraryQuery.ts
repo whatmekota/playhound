@@ -103,9 +103,92 @@ export interface LibraryQuery {
   folder?: string | null
   /** Tag chips: a video must have every one (manual or automatic). */
   tags?: ReadonlySet<string>
+  /** Creator chips, by creatorKey: a video by any one of them (a video has one creator, so not all). */
+  creators?: ReadonlySet<string>
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
+// ─── Creators ────────────────────────────────────────────────────────────────
+
+/**
+ * A creator as compared: spaces tidied, case ignored, so "HalfBaked" from one
+ * script's metadata and "halfbaked " typed into another's info are one person.
+ */
+export function creatorKey(name: string): string {
+  return name.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+/** Who made a video's script, as its info says (saved info over the script's own), tidied; '' when nobody says. */
+export function creatorOf(v: VideoEntry): string {
+  return effectiveMeta(v).creator?.replace(/\s+/g, ' ').trim() ?? ''
+}
+
+export interface CreatorCount {
+  /** creatorKey of the name, what the chips hold. */
+  key: string
+  /** As most of their videos spell it. */
+  name: string
+  count: number
+}
+
+/** Every creator in the library with how many videos they have, most first. */
+export function creatorCounts(videos: readonly VideoEntry[]): CreatorCount[] {
+  const by = new Map<string, { count: number, spellings: Map<string, number> }>()
+  for (const v of videos) {
+    const name = creatorOf(v)
+    if (!name)
+      continue
+    const key = creatorKey(name)
+    let c = by.get(key)
+    if (!c)
+      by.set(key, c = { count: 0, spellings: new Map() })
+    c.count++
+    c.spellings.set(name, (c.spellings.get(name) ?? 0) + 1)
+  }
+  return [...by].map(([key, c]) => ({
+    key,
+    name: [...c.spellings].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
+    count: c.count,
+  })).sort((a, b) => b.count - a.count || collator.compare(a.name, b.name))
+}
+
+/** Toggle a creator chip. */
+export function toggleCreator(set: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(set)
+  if (next.has(key))
+    next.delete(key)
+  else
+    next.add(key)
+  return next
+}
+
+// `creator:` or `-creator:` at a word start, then a quoted name (for one with
+// a space) or a bare word, as `tag:` is written.
+const CREATOR_TOKEN = /(^|\s)(-?)creator:(?:"([^"]*)"?|(\S*))/gi
+
+export interface CreatorSearch {
+  /** The search with the creator words taken out. */
+  rest: string
+  /** `creator:name`: by someone whose name has this in it (creatorKey form). */
+  include: string[]
+  /** `-creator:name`: by nobody whose name has this in it. */
+  exclude: string[]
+}
+
+/** Pull `creator:name` and `-creator:name` out of a search box's text. */
+export function parseCreatorSearch(raw: string): CreatorSearch {
+  const include: string[] = []
+  const exclude: string[] = []
+  const rest = raw.replace(CREATOR_TOKEN, (_m, lead: string, neg: string, quoted?: string, bare?: string) => {
+    const k = creatorKey(quoted ?? bare ?? '')
+    if (k)
+      (neg ? exclude : include).push(k)
+    return lead
+  }).replace(/\s+/g, ' ').trim()
+  return { rest, include, exclude }
+}
+
 export const byName = (a: VideoEntry, b: VideoEntry) => collator.compare(a.basename, b.basename)
 
 /** A path's folders and then its file name. */
@@ -174,8 +257,11 @@ export function sortEntries(list: VideoEntry[], sort: SortState, summaryOf: Summ
 }
 
 export function filterEntries(videos: readonly VideoEntry[], q: Omit<LibraryQuery, 'sort'>, summaryOf: SummaryOf): VideoEntry[] {
-  const search = parseSearch(q.query)
+  const who = parseCreatorSearch(q.query)
+  const search = parseSearch(who.rest)
   const text = search.text
+  const creators = q.creators?.size ? q.creators : null
+  const byCreator = !!creators || who.include.length > 0 || who.exclude.length > 0
   const f = q.filters
   const bands = q.bands
   const want = [...(q.tags ?? []), ...search.include]
@@ -202,6 +288,13 @@ export function filterEntries(videos: readonly VideoEntry[], q: Omit<LibraryQuer
     if (byTag) {
       const has = tagSet(v, summaryFor(v, summaryOf))
       if (!want.every(t => has.has(t)) || avoid.some(t => has.has(t)))
+        return false
+    }
+    if (byCreator) {
+      const by = creatorKey(creatorOf(v))
+      if (creators && !creators.has(by))
+        return false
+      if (!who.include.every(w => !!by && by.includes(w)) || who.exclude.some(w => !!by && by.includes(w)))
         return false
     }
     return matchesQuery(v, text)

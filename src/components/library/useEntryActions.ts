@@ -4,6 +4,7 @@ import type { Playlist } from '~/stores/playlistStore'
 import { ref } from 'vue'
 import { toast } from '~/composables/useToast'
 import { plural } from '~/lib/entryInfo'
+import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -27,15 +28,24 @@ export function showInFolderItem(entry: VideoEntry | null | undefined): MenuItem
 
 /**
  * What can be done to one or more library videos: star, queue, add to a
- * playlist, tag, edit info. Each list owns one of these, and renders its
- * context menu and the three dialogs (EntryInfoModal, NewPlaylistModal,
- * TagsModal) itself, so the view and the drawer panel never open each other's.
+ * playlist, tag, edit info, and (with `files`) rename or delete. Each list
+ * owns one of these, and renders its context menu and the dialogs
+ * (EntryInfoModal, NewPlaylistModal, TagsModal, and with `files`
+ * RenameEntryModal and DeleteEntriesModal) itself, so the view and the
+ * drawer panel never open each other's.
  */
 export function useEntryActions(opts: {
   /** Play one video in the list's own context. */
   play: (entry: VideoEntry) => void
   /** Play several (a selection) as their own queue. */
   playMany?: (entries: VideoEntry[]) => void
+  /** Filter the list to one creator's videos: offered as "More by…" for a video that names one. */
+  showCreator?: (name: string) => void
+  /**
+   * Offer Rename… and Delete… for videos from a library folder. The list
+   * then renders RenameEntryModal and DeleteEntriesModal too.
+   */
+  files?: boolean
 }) {
   const library = useLibraryStore()
   const playback = usePlaybackStore()
@@ -49,6 +59,10 @@ export function useEntryActions(opts: {
   const newPlaylistFor = ref<VideoEntry[] | null>(null)
   /** Videos whose Tags dialog is open. */
   const tagsFor = ref<VideoEntry[] | null>(null)
+  /** The video whose Rename dialog is open. */
+  const renameFor = ref<VideoEntry | null>(null)
+  /** Videos whose Delete dialog is open. */
+  const deleteFor = ref<VideoEntry[] | null>(null)
 
   function setStar(entries: VideoEntry[], on: boolean) {
     for (const e of entries) {
@@ -175,10 +189,26 @@ export function useEntryActions(opts: {
       )
       if (one.hasScript)
         items.push({ label: 'Share card…', icon: 'i-carbon-image', run: () => (ui.shareCard = { kind: 'entry', entry: one }) })
+      const by = opts.showCreator && creatorOf(one)
+      if (by)
+        items.push({ label: `More by ${by}`, icon: 'i-carbon-user', run: () => opts.showCreator!(by) })
     }
+    if (opts.files)
+      items.push(...fileItems(targets))
     if (extra.length)
       items.push({ separator: true }, ...extra)
     return items
+  }
+
+  /** Rename… (one video) and Delete…, for videos whose files the library can change. */
+  function fileItems(targets: VideoEntry[]): MenuItem[] {
+    if (!targets.length || !targets.every(t => library.canChangeFiles(t)))
+      return []
+    return [
+      { separator: true },
+      ...(targets.length === 1 ? [{ label: 'Rename…', icon: 'i-carbon-edit', run: () => (renameFor.value = targets[0]) }] : []),
+      { label: 'Delete…', icon: 'i-carbon-trash-can', danger: true, run: () => (deleteFor.value = targets) },
+    ]
   }
 
   function openMenu(e: MouseEvent, targets: VideoEntry[], extra: MenuItem[] = []) {
@@ -186,5 +216,5 @@ export function useEntryActions(opts: {
     ctx.value = { ...at, items: menuFor(targets, at, extra) }
   }
 
-  return { ctx, infoEntry, newPlaylistFor, tagsFor, setStar, playlistItems, tagItems, menuFor, openMenu, copyName }
+  return { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor, setStar, playlistItems, tagItems, menuFor, openMenu, copyName }
 }

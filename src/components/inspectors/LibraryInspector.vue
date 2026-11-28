@@ -3,10 +3,12 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
+import DeleteEntriesModal from '~/components/library/DeleteEntriesModal.vue'
 import EntryInfoModal from '~/components/library/EntryInfoModal.vue'
 import FilterChips from '~/components/library/FilterChips.vue'
 import LibraryRow from '~/components/library/LibraryRow.vue'
 import NewPlaylistModal from '~/components/library/NewPlaylistModal.vue'
+import RenameEntryModal from '~/components/library/RenameEntryModal.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
 import { useEntryActions } from '~/components/library/useEntryActions'
 import { useLibraryQueryState } from '~/components/library/useLibraryQuery'
@@ -43,8 +45,8 @@ const player = usePlayerStore()
 const ui = useUiStore()
 
 const lq = useLibraryQueryState(() => library.videos)
-const actions = useEntryActions({ play: e => lq.playEntry(e) })
-const { ctx, infoEntry, newPlaylistFor, tagsFor } = actions
+const actions = useEntryActions({ play: e => lq.playEntry(e), showCreator: name => lq.showCreator(name), files: true })
+const { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor } = actions
 const tagView = useLibraryTags()
 
 const currentName = computed(() => playback.currentEntry?.name ?? queue.current?.name ?? null)
@@ -56,7 +58,7 @@ const ROW_H = 46
 const scroller = ref<HTMLElement | null>(null)
 const win = useWindowedRows({ scroller, items: () => lq.results, rowH: ROW_H, overscan: 4 })
 
-watch(() => [lq.query, lq.filters, lq.bands, lq.sort], () => win.scrollToTop(), { deep: true })
+watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
 
 const currentIndex = computed(() => currentName.value ? lq.results.findIndex(v => v.name === currentName.value) : -1)
 
@@ -254,5 +256,7 @@ const searchInput = ref<InstanceType<typeof UiInput> | null>(null)
     <EntryInfoModal v-model="infoEntry" />
     <NewPlaylistModal v-model="newPlaylistFor" />
     <TagsModal v-model="tagsFor" />
+    <RenameEntryModal v-model="renameFor" />
+    <DeleteEntriesModal v-model="deleteFor" />
   </UiPanel>
 </template>

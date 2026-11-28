@@ -2,15 +2,18 @@
 /**
  * Settings → Edges: edges on or off, a ready-made kind, and each part of one
  * (how fast it backs off, how far, how long it holds, how long it takes to
- * build back up), with a picture of the shape.
+ * build back up), with a picture of the shape; and what vibration does
+ * meanwhile, for a stroker and a vibrator used together.
  */
+import type { EdgeVibe } from '~/lib/edging'
 import { computed } from 'vue'
 import UiField from '~/components/ui/UiField.vue'
 import UiKbd from '~/components/ui/UiKbd.vue'
 import UiSegmented from '~/components/ui/UiSegmented.vue'
+import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
-import { EDGE_PRESETS, edgeShape, fallOf, MIN_FALL_SEC, presetOf, withPreset } from '~/lib/edging'
+import { EDGE_PRESETS, EDGE_VIBES, edgeShape, fallOf, MIN_FALL_SEC, presetOf, withPreset } from '~/lib/edging'
 import { DEFAULT_EDGE, useSessionControlStore } from '~/stores/sessionControlStore'
 
 const control = useSessionControlStore()
@@ -41,6 +44,14 @@ const fall = field('fallSec')
 const depth = field('depth')
 const hold = field('cooldownSec')
 const rebuild = field('rebuildSec')
+
+/** What vibration does meanwhile; an older saved setting has none and backs off. */
+const vibe = computed(() => EDGE_VIBES.find(v => v.value === s.value.vibe) ?? EDGE_VIBES[0])
+const vibeModel = computed({
+  get: () => vibe.value.value,
+  set: (v: EdgeVibe) => { control.settings = { ...control.settings, vibe: v } },
+})
+const vibeOptions = EDGE_VIBES.map(v => ({ value: v.value, label: v.label }))
 
 const enabled = computed({
   get: () => s.value.enabled,
@@ -111,5 +122,11 @@ const shape = computed(() => edgeShape(s.value, W, H))
       :min="0" :max="90" :step="1" :reset="DEFAULT_EDGE.rebuildSec"
       :format="secs"
     />
+  </div>
+
+  <div v-if="enabled" class="px-4 py-3 card flex flex-col gap-3">
+    <UiField label="Vibration during an edge" :hint="vibe.hint">
+      <UiSelect v-model="vibeModel" :options="vibeOptions" />
+    </UiField>
   </div>
 </template>

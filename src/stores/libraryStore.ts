@@ -12,6 +12,7 @@ import { applyChanges, baseName, diffPaths, diskPathOf, isLibraryName, keepUncha
 import { isAudioName, isListed, matchScripts, pairingBase, scriptMapOf } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
+import { ownsCompanion } from '~/lib/renamePlan'
 import { sniffScript } from '~/lib/scriptSniff'
 import { isSubtitleName, pairSubtitles, subtitleLabel } from '~/lib/subtitles'
 import { editTagList, normalizeTags } from '~/lib/tags'
@@ -847,6 +848,114 @@ export const useLibraryStore = defineStore('library', () => {
     await loadRoots(roots, false)
   }
 
+  // ── Renaming and deleting files (stores/libraryFiles.ts) ──────────────────
+  /** Which library folder a file was read from, by handle, and its path there; null for one that wasn't. */
+  function placeOf(f: File): { root: number, path: string } | null {
+    const path = handlePathOf(f)
+    const root = path ? folders.value.indexOf(path.split('/')[0]) : -1
+    return path && root >= 0 && roots[root] ? { root, path } : null
+  }
+
+  /**
+   * Whether a video's files can be renamed or deleted from the library: one
+   * read from a library folder through its handle. Not a video from another
+   * app, a dropped file, or a folder opened without one (a browser without
+   * the folder API).
+   */
+  function canChangeFiles(entry: VideoEntry | null | undefined): boolean {
+    return !!entry && !entry.remote && !!entry.folder && !!placeOf(entry.file)
+  }
+
+  /** How many videos have each pairing base, for companionsOf when asking for many at once. */
+  function baseCounts(): Map<string, number> {
+    const counts = new Map<string, number>()
+    for (const v of local.value) {
+      const b = pairingBase(v.name)
+      counts.set(b, (counts.get(b) ?? 0) + 1)
+    }
+    return counts
+  }
+
+  /**
+   * A video's own scripts and subtitles, to rename or delete with it. Scripts
+   * pair by name (lib/mediaFiles), which can hand one video another's
+   * ("Clip 2 (alt)" to Clip): only those named after this one and no other
+   * are its own (lib/renamePlan).
+   */
+  function companionsOf(entry: VideoEntry, counts = baseCounts()): File[] {
+    if (!canChangeFiles(entry))
+      return []
+    const base = pairingBase(entry.name)
+    const isOther = (b: string) => (b === base ? (counts.get(b) ?? 0) > 1 : counts.has(b))
+    const scripts = entry.scriptFiles.filter(f => placeOf(f) && ownsCompanion(f.name, base, isOther))
+    const subs = (entry.subtitles ?? []).map(s => s.file).filter(f => placeOf(f))
+    return [...new Set([...scripts, ...subs])]
+  }
+
+  /**
+   * A library file's folder, as a handle, and its path in the library. With
+   * `write`, read-write: call it from a click then, as the first time it
+   * shows the browser's prompt. Null when it can't be had.
+   */
+  async function handleOf(f: File, write = false): Promise<{ dir: FileSystemDirectoryHandle, path: string } | null> {
+    const at = placeOf(f)
+    if (!at)
+      return null
+    const dir = await folderHandleFor(at.path, write)
+    return dir ? { dir, path: at.path } : null
+  }
+
+  /** Where a library file is on disk (the desktop app), or '' when that can't be known. */
+  function diskPathOfFile(f: File): string {
+    const own = desktop?.files?.pathOf(f) ?? ''
+    if (own)
+      return own
+    const at = placeOf(f)
+    const root = at ? rootPaths.value[at.root] : null
+    return at && root ? diskPathOf(root, at.path) : ''
+  }
+
+  /**
+   * Library files were renamed (old → new File) or deleted (old → null) from
+   * the app: the folders' lists take the change and the library is built
+   * from them again, as when watching sees one, without reading any folder
+   * again. `keep` is a video that was renamed: it stays the very same entry
+   * (the queue and anything else holding it keep it), with its new files.
+   */
+  async function filesChanged(changes: ReadonlyMap<File, File | null>, keep?: VideoEntry) {
+    if (!changes.size)
+      return
+    rootFiles = rootFiles.map(list => (list?.some(f => changes.has(f))
+      ? list.flatMap((f) => {
+          if (!changes.has(f))
+            return [f]
+          const to = changes.get(f)
+          return to ? [to] : []
+        })
+      : list))
+    const own = keep ? toRaw(keep) : null
+    const moved = own ? changes.get(own.file) : null
+    await setFiles(rootFiles.flatMap(f => f ?? []))
+    if (keep && own && moved) {
+      const k = local.value.findIndex(v => toRaw(v).file === moved)
+      const fresh = k >= 0 ? toRaw(local.value[k]) : null
+      if (fresh && fresh !== own) {
+        // What the library had found out about it, which a new entry would look up again.
+        Object.assign(keep, fresh, {
+          duration: own.duration ?? fresh.duration,
+          width: own.width ?? fresh.width,
+          height: own.height ?? fresh.height,
+          thumbnailUrl: own.thumbnailUrl ?? fresh.thumbnailUrl,
+          userMeta: own.userMeta ?? fresh.userMeta,
+          scriptMeta: own.scriptMeta ?? fresh.scriptMeta,
+        })
+        local.value[k] = keep
+      }
+    }
+    folderName.value = describe(folders.value)
+    loadedAt.value = Date.now()
+  }
+
   // ── Watching ──────────────────────────────────────────────────────────────
   // See lib/libraryWatch.ts. The desktop app is told by the system which
   // paths changed and looks only at those; a browser lists names now and
@@ -1172,5 +1281,11 @@ export const useLibraryStore = defineStore('library', () => {
     canReveal,
     reveal,
     diskPathFor,
+    canChangeFiles,
+    baseCounts,
+    companionsOf,
+    handleOf,
+    diskPathOfFile,
+    filesChanged,
   }
 })

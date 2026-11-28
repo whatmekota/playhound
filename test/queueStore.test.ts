@@ -36,6 +36,14 @@ describe('queueStore', () => {
     return q
   }
 
+  it('lets deleted videos go, the current one too, and goes on with what came after it', () => {
+    const q = fresh()
+    q.setQueue(LIB, LIB[2])
+    q.drop(['a.mp4', 'c.mp4'])
+    expect(names(q.queue)).toEqual(['b.mp4', 'd.mp4', 'e.mp4', 'f.mp4'])
+    expect(q.next()?.name).toBe('d.mp4')
+  })
+
   it('starts at the chosen entry with the rest of the list around it', () => {
     const q = fresh()
     q.setQueue(LIB, LIB[2], 'Library')

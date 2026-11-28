@@ -5,14 +5,15 @@ import UiButton from '~/components/ui/UiButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import { BANDS } from '~/lib/scriptIntensity'
 import { autoTagDef } from '~/lib/tags'
+import CreatorFilterMenu from './CreatorFilterMenu.vue'
 import TagFilterMenu from './TagFilterMenu.vue'
 import { FILTER_CHIPS } from './useLibraryQuery'
 
 /**
- * The library's filter chips: what kind of script, how intense, then tags.
- * The same chips in the full view and the drawer panel, just smaller in the
- * drawer. Tags are picked from a menu, since a library can have dozens; the
- * picked ones show as chips of their own.
+ * The library's filter chips: what kind of script, how intense, then tags
+ * and creators. The same chips in the full view and the drawer panel, just
+ * smaller in the drawer. Tags and creators are picked from a menu, since a
+ * library can have dozens; the picked ones show as chips of their own.
  */
 const props = defineProps<{
   lq: LibraryQueryState
@@ -28,6 +29,10 @@ const chips = computed(() => FILTER_CHIPS.filter(f => f.key !== 'audio' || props
 const showBands = computed(() => props.lq.scripts.coverage.done > 0 || props.lq.bands.size > 0)
 
 const BAND_LEVEL = { gentle: 1, medium: 3, intense: 5 } as const
+
+/** Creators only once some video names one, or while one is picked. */
+const showCreators = computed(() => props.lq.creatorTally.length > 0 || props.lq.creators.size > 0)
+const creatorName = (key: string) => props.lq.creatorTally.find(c => c.key === key)?.name ?? key
 
 function tagTip(tag: string) {
   const d = autoTagDef(tag)
@@ -103,6 +108,39 @@ function tagTip(tag: string) {
       </template>
       <TagFilterMenu :selected="lq.tags" @toggle="lq.toggleTag" />
     </UiPopover>
+
+    <template v-if="showCreators">
+      <button
+        v-for="c in lq.creators"
+        :key="c"
+        type="button"
+        class="chip chip-on focusable pressable"
+        :class="compact ? 'is-compact' : ''"
+        :aria-label="`Stop filtering by ${creatorName(c)}`"
+        @click="lq.toggleCreator(c)"
+      >
+        <span class="i-carbon-user text-[13px]" />
+        {{ creatorName(c) }}
+        <span class="i-carbon-close text-[12px] opacity-70" />
+      </button>
+      <UiPopover placement="bottom" align="start" flush>
+        <template #trigger="{ toggle, open }">
+          <button
+            type="button"
+            class="chip focusable pressable"
+            :class="[open ? 'chip-open' : '', compact ? 'is-compact' : '']"
+            :aria-expanded="open"
+            aria-haspopup="menu"
+            @click="toggle"
+          >
+            <span class="i-carbon-user text-[13px]" />
+            {{ lq.creators.size ? 'More creators' : 'Creators' }}
+            <span class="i-carbon-chevron-down text-[11px] opacity-60" />
+          </button>
+        </template>
+        <CreatorFilterMenu :creators="lq.creatorTally" :selected="lq.creators" @toggle="lq.toggleCreator" />
+      </UiPopover>
+    </template>
 
     <Transition name="t-fade">
       <UiButton v-if="lq.filtering" variant="ghost" size="xs" icon="i-carbon-close" @click="lq.clearFilters()">

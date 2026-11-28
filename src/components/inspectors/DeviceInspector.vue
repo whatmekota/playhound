@@ -867,7 +867,7 @@ const logOpen = ref(false)
                             <UiProgress :value="levelOf(d)" />
                           </div>
                           <p class="hint">
-                            Scaled by session intensity ({{ pct(session.effectiveIntensity) }} now), so the knob and an edge turn it down too.
+                            Scaled by session intensity ({{ pct(session.vibeIntensity) }} now), {{ session.settings.vibe === 'keep' ? 'so the knob turns it down too. During an edge it keeps going (Settings → Edges).' : session.settings.vibe === 'rise' ? 'so the knob turns it down too. During an edge it goes up (Settings → Edges).' : 'so the knob and an edge turn it down too.' }}
                             Stops on pause and panic.
                           </p>
                         </div>

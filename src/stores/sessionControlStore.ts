@@ -1,3 +1,4 @@
+import type { EdgeVibe } from '~/lib/edging'
 import { useLocalStorage } from '@vueuse/core'
 /**
  * In-the-moment control over a session: the edge button and the intensity knob.
@@ -24,7 +25,7 @@ import { useLocalStorage } from '@vueuse/core'
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { createEdgeEnvelope, EDGE_PRESETS } from '~/lib/edging'
+import { createEdgeEnvelope, EDGE_PRESETS, vibeLevel } from '~/lib/edging'
 import { KEYS } from '~/lib/persist'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 
@@ -58,10 +59,12 @@ export interface EdgeSettings {
   rebuildSec: number
   /** How far down an edge takes things: 0.85 leaves 15%, 1 stops. */
   depth: number
+  /** What vibration does meanwhile: backs off too (as it always did), keeps going, or goes up. */
+  vibe: EdgeVibe
 }
 
 const BACK_OFF = EDGE_PRESETS[0]
-export const DEFAULT_EDGE: EdgeSettings = { enabled: true, fallSec: BACK_OFF.fallSec, cooldownSec: BACK_OFF.cooldownSec, rebuildSec: BACK_OFF.rebuildSec, depth: BACK_OFF.depth }
+export const DEFAULT_EDGE: EdgeSettings = { enabled: true, fallSec: BACK_OFF.fallSec, cooldownSec: BACK_OFF.cooldownSec, rebuildSec: BACK_OFF.rebuildSec, depth: BACK_OFF.depth, vibe: 'follow' }
 
 export const useSessionControlStore = defineStore('sessionControl', () => {
   const settings = useLocalStorage<EdgeSettings>(KEYS.edgeSettings.key, { ...DEFAULT_EDGE }, { mergeDefaults: true })
@@ -82,6 +85,11 @@ export const useSessionControlStore = defineStore('sessionControl', () => {
 
   const effectiveIntensity = computed(() =>
     Math.max(0, Math.min(1, intensityScale.value)) * (1 - holdBack.value))
+  /**
+   * What vibrators are scaled by: the same as effectiveIntensity, unless
+   * Settings → Edges has vibration keep going or go up during an edge.
+   */
+  const vibeIntensity = computed(() => vibeLevel(intensityScale.value, holdBack.value, settings.value.vibe))
 
   /**
    * Call an edge. Calling again while one is running restarts the hold —
@@ -162,6 +170,7 @@ export const useSessionControlStore = defineStore('sessionControl', () => {
     phase,
     remainingSec,
     effectiveIntensity,
+    vibeIntensity,
     edge,
     softStart,
     release,

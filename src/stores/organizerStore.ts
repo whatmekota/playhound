@@ -1,13 +1,16 @@
+import type { DeleteItem } from '~/lib/fsDelete'
 import type { FsEntry } from '~/lib/fsWalk'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { desktop, pickDirectory } from '~/lib/browserApi'
+import { deletesToBin as binFor, deleteFiles } from '~/lib/fsDelete'
 import { extOf, renameEntry, sanitizeFilename } from '~/lib/fsRename'
 import { walkDirectory } from '~/lib/fsWalk'
 import { handleDb } from '~/lib/idb'
 import { diskPathOf } from '~/lib/libraryWatch'
 import { isAudioName, isMediaName } from '~/lib/mediaFiles'
 import { isAndroidApp } from '~/lib/platform'
+import { companionName } from '~/lib/renamePlan'
 import { isSubtitleName, pairSubtitles } from '~/lib/subtitles'
 import { carryVideoData } from './videoRename'
 
@@ -270,19 +273,11 @@ export const useOrganizerStore = defineStore('organizer', () => {
         // Its tags, source link, star, stats… are kept by file name.
         await carryVideoData(was, pair.video.name)
       }
-      for (let i = 0; i < pair.scripts.length; i++) {
-        const s = pair.scripts[i]
-        const ext = extOf(s.name)
-        const sBaseNoExt = s.name.slice(0, s.name.length - ext.length)
-        const suffix = sBaseNoExt.slice(oldBasename.length) // preserves " (Bounce)" etc.
-        pair.scripts[i] = await renameEntry(s, newBasename + suffix + ext)
-      }
-      for (let i = 0; i < pair.subtitles.length; i++) {
-        const s = pair.subtitles[i]
-        const ext = extOf(s.name)
-        const tag = s.name.slice(oldBasename.length, s.name.length - ext.length) // ".en", ".eng.forced" or ""
-        pair.subtitles[i] = await renameEntry(s, newBasename + tag + ext)
-      }
+      // Each keeps what follows the old name: " (Bounce)", ".twist", ".en"…
+      for (let i = 0; i < pair.scripts.length; i++)
+        pair.scripts[i] = await renameEntry(pair.scripts[i], companionName(pair.scripts[i].name, oldBasename, newBasename))
+      for (let i = 0; i < pair.subtitles.length; i++)
+        pair.subtitles[i] = await renameEntry(pair.subtitles[i], companionName(pair.subtitles[i].name, oldBasename, newBasename))
       pair.basename = newBasename
       pair.key = pairKey(pair.dir, pair.video, pair.scripts)
     }
@@ -323,20 +318,21 @@ export const useOrganizerStore = defineStore('organizer', () => {
     }
   }
 
-  /** Where each file is on disk, when every one of them has a known path (the desktop app). */
-  function pathsOf(entries: FsEntry[]): string[] | null {
+  /** Each file as something to delete: where it is on disk (desktop app; '' when unknown), and how to remove it. */
+  function deleteItems(entries: FsEntry[]): DeleteItem[] {
     const files = desktop?.files
-    if (!files)
-      return null
     // A File read through a folder handle has no path in Electron 44, so build
     // it from where the folder is on disk.
-    const paths = entries.map(e => files.pathOf(e.file) || (rootDisk && rootHandle.value ? diskPathOf(rootDisk, `${rootHandle.value.name}/${e.relPath}`) : ''))
-    return paths.every(Boolean) ? paths : null
+    return entries.map(e => ({
+      name: e.name,
+      path: files?.pathOf(e.file) || (files && rootDisk && rootHandle.value ? diskPathOf(rootDisk, `${rootHandle.value.name}/${e.relPath}`) : ''),
+      remove: () => e.dirHandle.removeEntry(e.name),
+    }))
   }
 
   /** Whether deleting these goes to the Recycle Bin (true) or is for good (false). */
   function deletesToBin(entries: FsEntry[]): boolean {
-    return pathsOf(entries) !== null
+    return binFor(deleteItems(entries))
   }
 
   /**
@@ -345,34 +341,11 @@ export const useOrganizerStore = defineStore('organizer', () => {
    * offer). The folder is read again afterwards.
    */
   async function deleteEntries(entries: FsEntry[]): Promise<{ ok: number, failed: { name: string, error: string }[], toBin: boolean }> {
-    const failed: { name: string, error: string }[] = []
     if (!writable.value)
       return { ok: 0, failed: entries.map(e => ({ name: e.name, error: 'No write permission' })), toBin: false }
-    const paths = pathsOf(entries)
-    if (paths) {
-      const res = await desktop!.files!.trash(paths)
-      if (res.error !== undefined) {
-        failed.push(...entries.map(e => ({ name: e.name, error: res.error! })))
-      }
-      else {
-        for (const f of res.failed) {
-          const e = entries[paths.indexOf(f.path)]
-          failed.push({ name: e?.name ?? f.path, error: f.error })
-        }
-      }
-    }
-    else {
-      for (const e of entries) {
-        try {
-          await e.dirHandle.removeEntry(e.name)
-        }
-        catch (err: any) {
-          failed.push({ name: e.name, error: err?.message ?? String(err) })
-        }
-      }
-    }
+    const { failed, toBin } = await deleteFiles(deleteItems(entries))
     await rescan()
-    return { ok: entries.length - failed.length, failed, toBin: !!paths }
+    return { ok: entries.length - failed.length, failed: failed.map(({ name, error }) => ({ name, error })), toBin }
   }
 
   /** Bulk find/replace basenames across a set of pairs. Returns how many were actually renamed. */
