@@ -16,7 +16,6 @@ import { analyseSoundtrack, soundtrackProgress } from '~/composables/useSoundtra
 import { proxiedStream } from '~/composables/useStreams'
 import { addAxisListener, axisOutput, axisPosition } from '~/composables/useTCode'
 import { toast } from '~/composables/useToast'
-import { isAndroidApp } from '~/lib/android/detect'
 import { AXIS_MAP, extractSuffix } from '~/lib/axisMap'
 import { ANALYSIS_VERSION } from '~/lib/beatTrack'
 import { desktop } from '~/lib/browserApi'
@@ -1719,11 +1718,7 @@ export const usePluginStore = defineStore('plugins', () => {
     async function saveFile(name: string, data: Blob | string | Uint8Array, opts: { mime?: string } = {}): Promise<boolean> {
       const fileName = safeFileName(name)
       const blob = blobOf(data, typeof opts?.mime === 'string' ? opts.mime : undefined)
-      if (isAndroidApp) {
-        const { shareFile: shareOnAndroid } = await import('~/lib/android/app')
-        await shareOnAndroid(blob, fileName, fileName)
-        return true
-      }
+      // Android: its Save as screen, the share sheet where there is none.
       return saveWithDialog(blob, fileName)
     }
 

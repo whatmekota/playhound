@@ -1,6 +1,8 @@
 import type { BackupStore, VideoMeta } from './idb'
+import type { SaveResult } from './saveFile'
 import { BACKUP_STORES, deleteDatabase, exportStore, importStore } from './idb'
 import { isOwnKey, NOT_BACKED_UP, runMigrations, SCHEMA_VERSION, storedSchema } from './persist'
+import { saveFile } from './saveFile'
 import { markSetupDone } from './setup'
 
 /**
@@ -200,14 +202,18 @@ export async function inventory(): Promise<StorageInventory> {
   }
 }
 
-export function downloadBackup(backup: Backup): void {
+/** The backup's file name: playhound-backup-2026-11-28.json. */
+export function backupFileName(when = new Date()): string {
+  return `playhound-backup-${when.toISOString().slice(0, 10)}.json`
+}
+
+/**
+ * Save it as a file: a download in a browser and the desktop app, Android's
+ * Save as screen in the Android app (its WebView saves no downloads).
+ */
+export function saveBackup(backup: Backup): Promise<SaveResult> {
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `playhound-backup-${new Date().toISOString().slice(0, 10)}.json`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return saveFile(blob, backupFileName(), { dialog: false })
 }
 
 /**

@@ -4,6 +4,7 @@ import type { SoundtrackFailure } from '~/lib/soundtrack'
 import { computed, effectScope, markRaw, reactive, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import { createAnalysedGrid } from '~/lib/beatTrack'
 import { musicFunscript, musicScript } from '~/lib/musicScript'
+import { saveFile } from '~/lib/saveFile'
 import {
   analyseFileInWorker,
   analyseInWorker,
@@ -278,15 +279,18 @@ function install() {
     return !!g?.parsed && scripts.scripts.some(s => toRaw(sourceOf(s)) === g.parsed)
   })
 
-  function saveScript() {
+  async function saveScript() {
     const g = generated.value
     if (!g)
       return
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([g.json], { type: 'application/json' }))
-    a.download = g.filename
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    try {
+      const r = await saveFile(new Blob([g.json], { type: 'application/json' }), g.filename, { dialog: false })
+      if (r.kind === 'saved')
+        toast.success('Script saved', { detail: r.name, icon: 'i-carbon-save' })
+    }
+    catch (err) {
+      toast.error('Could not save the script', { detail: (err as Error)?.message })
+    }
   }
 
   return {

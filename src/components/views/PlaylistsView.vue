@@ -24,6 +24,7 @@ import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
 import { effectiveMeta, formatTotal, plural, scriptBadge } from '~/lib/entryInfo'
 import { KEYS } from '~/lib/persist'
+import { saveFile } from '~/lib/saveFile'
 import { normalizeTag } from '~/lib/tags'
 import { ensureDurations, hydrateLibrary, prefetchThumbs, vLazyThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
@@ -219,12 +220,15 @@ function snapshotSmart() {
 }
 
 // ─── Export / import ──────────────────────────────────────────────────────────
-function download(json: string, filename: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-  a.download = filename
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+async function download(json: string, filename: string) {
+  try {
+    const r = await saveFile(new Blob([json], { type: 'application/json' }), filename, { dialog: false })
+    if (r.kind === 'saved')
+      toast.success('Playlists saved', { detail: r.name, icon: 'i-carbon-save' })
+  }
+  catch (err) {
+    toast.error('Could not save the playlists', { detail: (err as Error)?.message })
+  }
 }
 
 function exportActive() {

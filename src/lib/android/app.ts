@@ -3,8 +3,9 @@ import { registerPlugin } from '@capacitor/core'
 
 /**
  * The app itself, through PhApp (android/…/app/AppPlugin.kt): its version
- * and build, Android's share sheet, installing an update, and what the app
- * lock needs (going out of sight, the fingerprint prompt, FLAG_SECURE).
+ * and build, Android's share sheet and Save as screen, installing an update,
+ * and what the app lock needs (going out of sight, the fingerprint prompt,
+ * FLAG_SECURE).
  */
 
 export interface AppInfo {
@@ -26,6 +27,12 @@ export interface BiometricStatus {
 interface PhAppPlugin {
   info: () => Promise<AppInfo>
   share: (o: { name: string, mime: string, data: string, title?: string }) => Promise<void>
+  /**
+   * Android's screen for where a new file goes. `uri` is the file it made
+   * (empty), to write through PhFolders' beginWrite; `name` what it is called
+   * there. Rejects with code UNAVAILABLE when the phone has no such screen.
+   */
+  saveAs: (o: { name: string, mime: string }) => Promise<{ cancelled?: boolean, uri?: string, name?: string }>
   downloadUpdate: (o: { url: string, name: string, sha256?: string | null }) => Promise<{ path: string, size: number }>
   cancelUpdate: () => Promise<void>
   canInstall: () => Promise<{ allowed: boolean }>
@@ -75,4 +82,30 @@ export async function base64Of(blob: Blob): Promise<string> {
 /** Android's share sheet for a file: post it, send it, save it where the user likes. */
 export async function shareFile(blob: Blob, name: string, title = 'Share'): Promise<void> {
   await PhApp.share({ name, mime: blob.type || 'application/octet-stream', data: await base64Of(blob), title })
+}
+
+/**
+ * Save a file where the user picks, through Android's Save as screen
+ * (Downloads, Drive, any folder): no storage permission, and nothing is
+ * written until they choose. The bytes go to the media server in pieces
+ * (AndroidWritable), not over the bridge, so a big backup is no trouble.
+ * Resolves with the name it was saved under, or null when they backed out.
+ */
+export async function saveFileAs(blob: Blob, name: string): Promise<{ name: string } | null> {
+  const picked = await PhApp.saveAs({ name, mime: blob.type || 'application/octet-stream' })
+  if (picked.cancelled || !picked.uri)
+    return null
+  const { AndroidWritable, PhFolders } = await import('./folders')
+  const out = new AndroidWritable(picked.uri)
+  try {
+    await out.write(blob)
+    await out.close()
+  }
+  catch (err) {
+    await out.abort().catch(() => {})
+    // What the screen made is empty or cut short: better gone than mistaken for the file.
+    await PhFolders.remove({ uri: picked.uri }).catch(() => {})
+    throw err
+  }
+  return { name: picked.name || name }
 }

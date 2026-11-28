@@ -19,6 +19,7 @@ import { bookmarkTopics, foundTags, isNewSince, listHasMore, mergeById, original
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
+import { saveFile } from '~/lib/saveFile'
 import { detectStreamHost } from '~/lib/streamHosts'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -1081,11 +1082,9 @@ async function saveScript(entry: FunscriptEntry) {
   saving.add(entry.url)
   try {
     const file = await fetchScript(entry)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(file)
-    a.download = entry.filename
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    const r = await saveFile(file, entry.filename, { dialog: false })
+    if (r.kind === 'saved')
+      toast.success('Script saved', { detail: r.name, icon: 'i-carbon-save' })
   }
   catch (e: any) {
     toast.error('Download failed', { detail: e?.message })

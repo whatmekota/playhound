@@ -1,3 +1,5 @@
+import { saveFile } from './saveFile'
+
 /**
  * Writing funscripts out: into a folder the app holds a handle to (the
  * library's, desktop and Chrome alike), or as downloads where there is none.
@@ -43,26 +45,29 @@ export async function canWrite(dir: FileSystemDirectoryHandle): Promise<boolean>
   }
 }
 
-/** Write each file, replacing one of the same name. */
-export async function saveScripts(target: SaveTarget, files: ScriptFileOut[]): Promise<void> {
+/**
+ * Write each file, replacing one of the same name. Downloads: each is saved
+ * as a download (Android's Save as screen, one after the other, in the
+ * Android app). Returns the names saved; fewer than given when the user
+ * backed out of one.
+ */
+export async function saveScripts(target: SaveTarget, files: ScriptFileOut[]): Promise<string[]> {
+  const saved: string[] = []
   if (target.kind === 'download') {
-    for (const f of files)
-      download(f)
-    return
+    for (const f of files) {
+      const r = await saveFile(new Blob([f.text], { type: 'application/json' }), f.name, { dialog: false })
+      if (r.kind === 'cancelled')
+        break
+      saved.push(r.kind === 'saved' ? r.name : f.name)
+    }
+    return saved
   }
   for (const f of files) {
     const handle = await target.dir.getFileHandle(f.name, { create: true })
     const w = await (handle as any).createWritable()
     await w.write(new Blob([f.text], { type: 'application/json' }))
     await w.close()
+    saved.push(f.name)
   }
-}
-
-function download(f: ScriptFileOut) {
-  const url = URL.createObjectURL(new Blob([f.text], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = f.name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return saved
 }

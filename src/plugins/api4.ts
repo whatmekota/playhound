@@ -9,6 +9,7 @@ import type { ScriptMatch } from '~/stores/libraryStore'
 import { extractSuffix } from '~/lib/axisMap'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { barConfidenceOf, musicSections } from '~/lib/musicSections'
+import { saveFile } from '~/lib/saveFile'
 
 /** Every axis of every script file paired with a video, positions 0–100. Files that don't parse are left out. */
 export async function readLibraryScripts(videoName: string, matches: ScriptMatch[]): Promise<LibraryScript[]> {
@@ -100,42 +101,12 @@ export function blobOf(data: Blob | string | Uint8Array, mime?: string): Blob {
   throw new TypeError('files.save takes a Blob, a string or a Uint8Array')
 }
 
-function download(blob: Blob, name: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
-}
-
 /**
- * The system's save dialog, a download where there is none. Must come from a
- * click. False when the user cancelled.
+ * files.save: the system's save dialog, a download where there is none,
+ * Android's Save as screen in the app (the share sheet where that is
+ * missing). Must come from a click. False when the user cancelled.
  */
 export async function saveWithDialog(blob: Blob, name: string): Promise<boolean> {
-  const pick = (window as any).showSaveFilePicker
-  if (typeof pick !== 'function') {
-    download(blob, name)
-    return true
-  }
-  const ext = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]
-  let handle: FileSystemFileHandle
-  try {
-    handle = await pick({
-      suggestedName: name,
-      id: 'playhound-plugin-save',
-      ...(ext ? { types: [{ description: ext.toUpperCase(), accept: { [blob.type || 'application/octet-stream']: [`.${ext}`] } }] } : {}),
-    })
-  }
-  catch (err) {
-    if ((err as DOMException)?.name === 'AbortError')
-      return false
-    // No dialog without a click, or a type it won't take: a download instead.
-    download(blob, name)
-    return true
-  }
-  const w = await (handle as any).createWritable()
-  await w.write(blob)
-  await w.close()
-  return true
+  const r = await saveFile(blob, name, { id: 'playhound-plugin-save' })
+  return r.kind !== 'cancelled'
 }
