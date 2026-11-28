@@ -67,11 +67,14 @@ const PREV_RESTART_AFTER = 3
  * Something that, for a while, decides what "next" means instead of the
  * queue: a programme's highlight reel moves on to its next clip when the
  * user presses Next or a video ends, rather than to the next queued video.
+ * A run of clips (clipRunStore) takes Previous too.
  */
 export interface PlaybackTakeover {
   /** Shown where it helps to say who is choosing ("Programme"). */
   label: string
   next: () => Promise<boolean> | boolean
+  /** Previous, when it has its own idea of it; without, Previous goes back in the queue as usual. */
+  prev?: () => Promise<boolean> | boolean
 }
 
 /** What playhound's own controls ask of a video playing in another app. */
@@ -689,6 +692,8 @@ export const usePlaybackStore = defineStore('playback', () => {
    * the current video; at the start, it goes back one.
    */
   async function prev(): Promise<boolean> {
+    if (takeover.value?.prev)
+      return takeover.value.prev()
     if (player.currentTime > PREV_RESTART_AFTER || !queue.hasPrev) {
       ctl()?.seek(0)
       return !!player.videoUrl

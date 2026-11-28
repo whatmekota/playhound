@@ -15,7 +15,7 @@
  */
 
 export type ViewId
-  = | 'player' | 'library' | 'playlists'
+  = | 'player' | 'library' | 'playlists' | 'clips'
     | 'wall' | 'slideshow'
     | 'eroscripts' | 'organizer' | 'stats'
     | 'plugin'
@@ -60,6 +60,7 @@ export const VIEW_GROUPS: ViewGroup<ViewId>[] = [
       { id: 'player', kind: 'view', label: 'Player', icon: 'i-carbon-play-filled-alt', hint: 'The video and its script', kbd: '1' },
       { id: 'library', kind: 'view', label: 'Library', icon: 'i-carbon-video-chat', hint: 'Browse videos and matched scripts', kbd: '2' },
       { id: 'playlists', kind: 'view', label: 'Playlists', icon: 'i-carbon-list', hint: 'Saved and smart playlists', kbd: '3' },
+      { id: 'clips', kind: 'view', label: 'Clips', icon: 'i-carbon-cut', hint: 'Saved A–B loops, and lists of them to play back to back' },
     ],
   },
   {

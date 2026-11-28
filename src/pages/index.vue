@@ -34,6 +34,7 @@ import UpdateBanner from '~/components/shell/UpdateBanner.vue'
 import WelcomeScreen from '~/components/shell/WelcomeScreen.vue'
 import { playerChrome } from '~/composables/playerChrome'
 import { startAchievements } from '~/composables/useAchievements'
+import { saveLoopAsClip } from '~/composables/useClips'
 import { useCompactLayout, useRailLayout } from '~/composables/useCompactLayout'
 import { useDiscordPresence } from '~/composables/useDiscordPresence'
 import { useEmulatorPhone } from '~/composables/useEmulatorPhone'
@@ -438,6 +439,7 @@ function runShellAction(action: ShellAction) {
       toast('Bookmark added', { icon: 'i-carbon-bookmark', key: 'bookmark' })
       break
     }
+    case 'save-clip': saveLoopAsClip(); break
     case 'star': {
       const entry = playback.currentEntry
       if (!entry)

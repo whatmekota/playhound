@@ -117,6 +117,7 @@ export async function idbSet(store: string, key: string, value: unknown): Promis
 export const thumbDb = {
   get: (key: string) => idbGet<string>('thumbs', key),
   set: (key: string, dataUrl: string) => idbSet('thumbs', key, dataUrl),
+  del: (key: string) => idbDel('thumbs', key),
 }
 
 export const metaDb = {

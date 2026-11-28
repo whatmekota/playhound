@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AchievementsGallery: typeof import('./src/components/views/AchievementsGallery.vue')['default']
+    AddClipsModal: typeof import('./src/components/clips/AddClipsModal.vue')['default']
     AddYoutubeModal: typeof import('./src/components/views/AddYoutubeModal.vue')['default']
     AndroidDevices: typeof import('./src/components/shell/AndroidDevices.vue')['default']
     AndroidStatus: typeof import('./src/components/shell/AndroidStatus.vue')['default']
@@ -25,6 +26,8 @@ declare module 'vue' {
     BrandMark: typeof import('./src/components/shell/BrandMark.vue')['default']
     CardScrub: typeof import('./src/components/library/CardScrub.vue')['default']
     CardTimeline: typeof import('./src/components/share/CardTimeline.vue')['default']
+    ClipsView: typeof import('./src/components/views/ClipsView.vue')['default']
+    ClipThumb: typeof import('./src/components/clips/ClipThumb.vue')['default']
     CommandPalette: typeof import('./src/components/shell/CommandPalette.vue')['default']
     CompactDock: typeof import('./src/components/player/CompactDock.vue')['default']
     CrashBanner: typeof import('./src/components/shell/CrashBanner.vue')['default']
