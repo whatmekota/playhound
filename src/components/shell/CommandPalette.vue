@@ -7,6 +7,7 @@ import { showInFolder } from '~/components/library/useEntryActions'
 import { filterLibraryByTag, useLibraryTags } from '~/components/library/useLibraryTags'
 import UiKbd from '~/components/ui/UiKbd.vue'
 import { AUDIO_VISUALS, useAudioVisual } from '~/composables/useAudioVisual'
+import { saveLoopAsClip } from '~/composables/useClips'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { openFaceWindow } from '~/composables/useFaceScreen'
 import { useSessionActions } from '~/composables/useSessionActions'
@@ -19,6 +20,8 @@ import { formatTime } from '~/lib/time'
 import { ALL_VIEWS } from '~/lib/views'
 import { kbdKeys } from '~/plugins/shortcuts'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useClipRunStore } from '~/stores/clipRunStore'
+import { useClipStore } from '~/stores/clipStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -53,6 +56,8 @@ const playback = usePlaybackStore()
 const queue = useQueueStore()
 const library = useLibraryStore()
 const bookmarks = useBookmarkStore()
+const clipStore = useClipStore()
+const clipRun = useClipRunStore()
 const stats = useStatsStore()
 const theme = useThemeStore()
 const recorder = useRecordingStore()
@@ -163,6 +168,16 @@ const commands = computed<Item[]>(() => {
         } }))
       : []),
     loaded && { id: 'cmd:bookmark', kind: 'command', label: 'Add bookmark here', icon: 'i-carbon-bookmark-add', keywords: 'mark position', kbd: ['B'], run: addBookmark },
+    loaded && player.hasLoop && { id: 'cmd:save-clip', kind: 'command', label: 'Save the A–B loop as a clip', icon: 'i-carbon-cut', keywords: 'clip loop ab a-b keep compilation', kbd: ['Shift', 'B'], run: () => void saveLoopAsClip() },
+    clipRun.active && { id: 'cmd:clips-stop', kind: 'command', label: 'Stop playing clips', hint: `Clip ${clipRun.position.at} of ${clipRun.position.of}`, icon: 'i-carbon-stop-filled-alt', keywords: 'clips end compilation', run: () => clipRun.stop() },
+    clipStore.clips.length > 0 && { id: 'cmd:clips-play-all', kind: 'command', label: 'Play all clips', hint: 'One after another', icon: 'i-carbon-cut', keywords: 'clips compilation loops back to back', run: () => {
+      ui.openView('player')
+      void clipRun.start(clipStore.newestFirst.map(c => c.id), { label: 'All clips' })
+    } },
+    ...clipStore.lists.filter(l => l.clipIds.length).map<Item>(l => ({ id: `cmd:clips-list:${l.id}`, kind: 'command', label: `Play clip list: ${l.name}`, hint: plural(l.clipIds.length, 'clip'), icon: 'i-carbon-cut', keywords: 'clips compilation list', run: () => {
+      ui.openView('player')
+      void clipRun.start(l.clipIds, { label: l.name, listId: l.id })
+    } })),
     queue.upcoming.length > 0 && { id: 'cmd:clear-next', kind: 'command', label: 'Clear up next', hint: `${queue.upcoming.length} queued`, icon: 'i-carbon-clean', keywords: 'queue empty', run: () => queue.clearUpcoming() },
     { id: 'cmd:open-folder', kind: 'command', label: has ? 'Switch folder…' : 'Open folder…', icon: 'i-carbon-folder-add', keywords: 'library directory open browse', run: () => void openFolder() },
     { id: 'cmd:open-file', kind: 'command', label: 'Open video or audio file…', icon: 'i-carbon-document-video', keywords: 'file open single audio mp3', run: () => emit('openFile') },

@@ -17,6 +17,7 @@ import QueueInspector from '~/components/inspectors/QueueInspector.vue'
 import RemoteInspector from '~/components/inspectors/RemoteInspector.vue'
 import RulesInspector from '~/components/inspectors/RulesInspector.vue'
 import ScriptsInspector from '~/components/inspectors/ScriptsInspector.vue'
+import ClipsView from '~/components/views/ClipsView.vue'
 import EroScriptsView from '~/components/views/EroScriptsView.vue'
 import LibraryView from '~/components/views/LibraryView.vue'
 import MediaWallView from '~/components/views/MediaWallView.vue'
@@ -35,6 +36,7 @@ import StatsView from '~/components/views/StatsView.vue'
 export const VIEW_COMPONENTS: Record<Exclude<ViewId, 'player'>, Component> = {
   library: LibraryView,
   playlists: PlaylistsView,
+  clips: ClipsView,
   wall: MediaWallView,
   slideshow: SlideshowView,
   eroscripts: EroScriptsView,

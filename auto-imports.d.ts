@@ -37,6 +37,7 @@ declare global {
   const axisOutputAt: typeof import('./src/composables/useTCode').axisOutputAt
   const axisPosition: typeof import('./src/composables/useTCode').axisPosition
   const bestMoment: typeof import('./src/composables/achievementEvents').bestMoment
+  const chapterNameAt: typeof import('./src/composables/useClips').chapterNameAt
   const clearTapTempo: typeof import('./src/composables/useVideoBeat').clearTapTempo
   const closeFaceWindow: typeof import('./src/composables/useFaceScreen').closeFaceWindow
   const computed: typeof import('vue').computed
@@ -65,6 +66,7 @@ declare global {
   const defineComponent: typeof import('vue').defineComponent
   const definePage: typeof import('vue-router/experimental').definePage
   const defineStore: typeof import('pinia').defineStore
+  const deleteClip: typeof import('./src/composables/useClips').deleteClip
   const dismissToast: typeof import('./src/composables/useToast').dismissToast
   const downloadPost: typeof import('./src/composables/usePostDownload').downloadPost
   const downloads: typeof import('./src/composables/usePostDownload').downloads
@@ -99,6 +101,7 @@ declare global {
   const isBeatReady: typeof import('./src/composables/useVideoBeat').isBeatReady
   const isDark: typeof import('./src/composables/dark').isDark
   const isDefined: typeof import('@vueuse/core').isDefined
+  const isLoopingClip: typeof import('./src/composables/useClips').isLoopingClip
   const isPageBeatReady: typeof import('./src/composables/useVideoBeat').isPageBeatReady
   const isProxy: typeof import('vue').isProxy
   const isReactive: typeof import('vue').isReactive
@@ -108,6 +111,7 @@ declare global {
   const isShallow: typeof import('vue').isShallow
   const isStrengthToy: typeof import('./src/composables/useButtplug').isStrengthToy
   const listeningToPage: typeof import('./src/composables/useVideoBeat').listeningToPage
+  const loadedVideoName: typeof import('./src/composables/useClips').loadedVideoName
   const makeDestructurable: typeof import('@vueuse/core').makeDestructurable
   const markMoment: typeof import('./src/composables/achievementEvents').markMoment
   const markRaw: typeof import('vue').markRaw
@@ -144,6 +148,7 @@ declare global {
   const onUnmounted: typeof import('vue').onUnmounted
   const onUpdated: typeof import('vue').onUpdated
   const onWatcherCleanup: typeof import('vue').onWatcherCleanup
+  const openClips: typeof import('./src/composables/useClips').openClips
   const openFaceWindow: typeof import('./src/composables/useFaceScreen').openFaceWindow
   const outputsOf: typeof import('./src/composables/useButtplug').outputsOf
   const pausableWatch: typeof import('@vueuse/core').pausableWatch
@@ -182,6 +187,7 @@ declare global {
   const resolveRef: typeof import('@vueuse/core').resolveRef
   const resolveStream: typeof import('./src/composables/useStreams').resolveStream
   const routesAudio: typeof import('./src/composables/useVideoBeat').routesAudio
+  const saveLoopAsClip: typeof import('./src/composables/useClips').saveLoopAsClip
   const saveScriptBeside: typeof import('./src/composables/useScriptSave').saveScriptBeside
   const savedPosts: typeof import('./src/composables/useSavedPosts').savedPosts
   const sayOnFaceScreen: typeof import('./src/composables/useFaceScreen').sayOnFaceScreen
@@ -386,6 +392,7 @@ declare global {
   const useRules: typeof import('./src/composables/useRules').useRules
   const useSSRWidth: typeof import('@vueuse/core').useSSRWidth
   const useSafety: typeof import('./src/composables/useSafety').useSafety
+  const useSavedLoop: typeof import('./src/composables/useClips').useSavedLoop
   const useScreenOrientation: typeof import('@vueuse/core').useScreenOrientation
   const useScreenSafeArea: typeof import('@vueuse/core').useScreenSafeArea
   const useScriptAnalysis: typeof import('./src/composables/useScriptAnalysis').useScriptAnalysis
@@ -597,6 +604,7 @@ declare module 'vue' {
     readonly axisOutputAt: UnwrapRef<typeof import('./src/composables/useTCode')['axisOutputAt']>
     readonly axisPosition: UnwrapRef<typeof import('./src/composables/useTCode')['axisPosition']>
     readonly bestMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['bestMoment']>
+    readonly chapterNameAt: UnwrapRef<typeof import('./src/composables/useClips')['chapterNameAt']>
     readonly clearTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['clearTapTempo']>
     readonly closeFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['closeFaceWindow']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
@@ -625,6 +633,7 @@ declare module 'vue' {
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly definePage: UnwrapRef<typeof import('vue-router/experimental')['definePage']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
+    readonly deleteClip: UnwrapRef<typeof import('./src/composables/useClips')['deleteClip']>
     readonly dismissToast: UnwrapRef<typeof import('./src/composables/useToast')['dismissToast']>
     readonly downloadPost: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloadPost']>
     readonly downloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloads']>
@@ -659,6 +668,7 @@ declare module 'vue' {
     readonly isBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isBeatReady']>
     readonly isDark: UnwrapRef<typeof import('./src/composables/dark')['isDark']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
+    readonly isLoopingClip: UnwrapRef<typeof import('./src/composables/useClips')['isLoopingClip']>
     readonly isPageBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isPageBeatReady']>
     readonly isProxy: UnwrapRef<typeof import('vue')['isProxy']>
     readonly isReactive: UnwrapRef<typeof import('vue')['isReactive']>
@@ -668,6 +678,7 @@ declare module 'vue' {
     readonly isShallow: UnwrapRef<typeof import('vue')['isShallow']>
     readonly isStrengthToy: UnwrapRef<typeof import('./src/composables/useButtplug')['isStrengthToy']>
     readonly listeningToPage: UnwrapRef<typeof import('./src/composables/useVideoBeat')['listeningToPage']>
+    readonly loadedVideoName: UnwrapRef<typeof import('./src/composables/useClips')['loadedVideoName']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly markMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['markMoment']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
@@ -704,6 +715,7 @@ declare module 'vue' {
     readonly onUnmounted: UnwrapRef<typeof import('vue')['onUnmounted']>
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
+    readonly openClips: UnwrapRef<typeof import('./src/composables/useClips')['openClips']>
     readonly openFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['openFaceWindow']>
     readonly outputsOf: UnwrapRef<typeof import('./src/composables/useButtplug')['outputsOf']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
@@ -742,6 +754,7 @@ declare module 'vue' {
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveStream: UnwrapRef<typeof import('./src/composables/useStreams')['resolveStream']>
     readonly routesAudio: UnwrapRef<typeof import('./src/composables/useVideoBeat')['routesAudio']>
+    readonly saveLoopAsClip: UnwrapRef<typeof import('./src/composables/useClips')['saveLoopAsClip']>
     readonly saveScriptBeside: UnwrapRef<typeof import('./src/composables/useScriptSave')['saveScriptBeside']>
     readonly savedPosts: UnwrapRef<typeof import('./src/composables/useSavedPosts')['savedPosts']>
     readonly sayOnFaceScreen: UnwrapRef<typeof import('./src/composables/useFaceScreen')['sayOnFaceScreen']>
@@ -946,6 +959,7 @@ declare module 'vue' {
     readonly useRules: UnwrapRef<typeof import('./src/composables/useRules')['useRules']>
     readonly useSSRWidth: UnwrapRef<typeof import('@vueuse/core')['useSSRWidth']>
     readonly useSafety: UnwrapRef<typeof import('./src/composables/useSafety')['useSafety']>
+    readonly useSavedLoop: UnwrapRef<typeof import('./src/composables/useClips')['useSavedLoop']>
     readonly useScreenOrientation: UnwrapRef<typeof import('@vueuse/core')['useScreenOrientation']>
     readonly useScreenSafeArea: UnwrapRef<typeof import('@vueuse/core')['useScreenSafeArea']>
     readonly useScriptAnalysis: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['useScriptAnalysis']>

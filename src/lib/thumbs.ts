@@ -85,8 +85,11 @@ export function whenIdle(timeout = 500): Promise<void> {
 // ─── Thumbnails ────────────────────────────────────────────────────────────────
 
 interface Job {
+  /** The entry's name for its thumbnail; clipFrameKey for a clip's frame. */
+  key: string
   entry: VideoEntry
   lazy: boolean
+  run: () => Promise<void>
   resolve: () => void
 }
 
@@ -99,13 +102,12 @@ function pump() {
     // LIFO: the most recent request is the one the user is looking at.
     const job = waiting.pop()!
     active++
-    thumbBusy.add(job.entry.name)
-    ;(job.entry.kind === 'audio' ? audioThumb(job.entry) : decodeFrame(job.entry))
-      .catch(() => thumbFailed.add(job.entry.name))
+    thumbBusy.add(job.key)
+    job.run()
       .finally(() => {
         active--
-        thumbBusy.delete(job.entry.name)
-        inflight.delete(job.entry.name)
+        thumbBusy.delete(job.key)
+        inflight.delete(job.key)
         job.resolve()
         pump()
       })
@@ -152,17 +154,45 @@ async function decodeFrame(entry: VideoEntry): Promise<void> {
   return decodeFrameAt(entry, await hotSecondsOf(entry))
 }
 
-function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> {
+async function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> {
+  // The script's hottest moment; otherwise skip cold opens and title cards,
+  // but stay early enough to be representative.
+  const g = await grabFrame(entry, d => (hotSec !== null && hotSec < d - 1 ? hotSec : Math.min(d * 0.12, 60)))
+  entry.thumbnailUrl = g.dataUrl
+  stale.delete(entry.name)
+  void thumbDb.set(entry.name, g.dataUrl).catch(() => {})
+  if (scriptedVideo(entry))
+    void metaDb.set(fromKey(entry), wantFrom(entry)).catch(() => {})
+  if (g.oneEye)
+    void metaDb.set(oneEyeKey(entry), 1).catch(() => {})
+  if (g.topEye)
+    void metaDb.set(topEyeKey(entry), 1).catch(() => {})
+}
+
+interface Grab {
+  dataUrl: string
+  /** Drawn from one eye of a VR frame. */
+  oneEye: boolean
+  /** …the top one of a top-bottom frame. */
+  topEye: boolean
+}
+
+/**
+ * One frame of a video as a small 16:9 JPEG (one eye of a VR video), from
+ * the moment `at` picks once the video's length is known (`fallback` when it
+ * never is). Learns the length on the way.
+ */
+function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback = 1): Promise<Grab> {
   const url = URL.createObjectURL(entry.file)
   const video = document.createElement('video')
   video.preload = 'auto'
   video.muted = true
   video.playsInline = true
 
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<Grab>((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const done = (err?: unknown) => {
+    const done = (err?: unknown, grab?: Grab) => {
       if (settled)
         return
       settled = true
@@ -171,10 +201,10 @@ function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> 
       video.removeAttribute('src')
       video.load()
       URL.revokeObjectURL(url)
-      if (err)
-        reject(err)
+      if (err || !grab)
+        reject(err ?? new Error('no frame'))
       else
-        resolve()
+        resolve(grab)
     }
     timer = setTimeout(() => done(new Error('decode timeout')), DECODE_TIMEOUT_MS)
     // The Android app streams library files from another origin (its media
@@ -185,14 +215,10 @@ function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> 
     video.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(video.duration)) {
         setDuration(entry, video.duration)
-        // The script's hottest moment; otherwise skip cold opens and title
-        // cards, but stay early enough to be representative.
-        video.currentTime = hotSec !== null && hotSec < video.duration - 1
-          ? hotSec
-          : Math.min(video.duration * 0.12, 60)
+        video.currentTime = at(video.duration)
       }
       else {
-        video.currentTime = 1
+        video.currentTime = fallback
       }
     }, { once: true })
     // `seeked` can fire before the new frame is actually decoded, and a detached
@@ -226,17 +252,7 @@ function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> 
         const eye = oneEye ? oneEyeRect(entry.name, vw, vh, true) : null
         const r = coverRect(vw, vh, eye)
         c.getContext('2d')!.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, THUMB_W, THUMB_H)
-        const dataUrl = c.toDataURL('image/jpeg', 0.72)
-        entry.thumbnailUrl = dataUrl
-        stale.delete(entry.name)
-        void thumbDb.set(entry.name, dataUrl).catch(() => {})
-        if (scriptedVideo(entry))
-          void metaDb.set(fromKey(entry), wantFrom(entry)).catch(() => {})
-        if (oneEye)
-          void metaDb.set(oneEyeKey(entry), 1).catch(() => {})
-        if (oneEye && eye!.sh < vh)
-          void metaDb.set(topEyeKey(entry), 1).catch(() => {})
-        done()
+        done(undefined, { dataUrl: c.toDataURL('image/jpeg', 0.72), oneEye, topEye: oneEye && eye!.sh < vh })
       }
       catch (err) {
         done(err)
@@ -369,6 +385,12 @@ async function fromCache(entry: VideoEntry): Promise<boolean> {
   return false
 }
 
+/** Take an entry's picture: a frame, or for sound a cover or a tile. */
+function takeThumb(entry: VideoEntry): Promise<void> {
+  return (entry.kind === 'audio' ? audioThumb(entry) : decodeFrame(entry))
+    .catch(() => void thumbFailed.add(entry.name))
+}
+
 /**
  * Make sure `entry.thumbnailUrl` is set: from the cache if possible, otherwise
  * by decoding a frame. Safe to call repeatedly; concurrent calls share one job.
@@ -384,7 +406,7 @@ export function ensureThumb(entry: VideoEntry, opts: { lazy?: boolean } = {}): P
   if (running) {
     // An eager request upgrades a lazy one that is still waiting, so it survives scrolling.
     if (!opts.lazy) {
-      const job = waiting.find(j => j.entry.name === entry.name)
+      const job = waiting.find(j => j.key === entry.name)
       if (job)
         job.lazy = false
     }
@@ -397,7 +419,7 @@ export function ensureThumb(entry: VideoEntry, opts: { lazy?: boolean } = {}): P
       return
     }
     await new Promise<void>((resolve) => {
-      waiting.push({ entry, lazy: !!opts.lazy, resolve })
+      waiting.push({ key: entry.name, entry, lazy: !!opts.lazy, run: () => takeThumb(entry), resolve })
       pump()
     })
   })()
@@ -432,7 +454,7 @@ export function thumbsFor(entries: VideoEntry[], source = 'library') {
     const job = waiting[i]
     if (job.lazy && !keep.has(job.entry.name)) {
       waiting.splice(i, 1)
-      inflight.delete(job.entry.name)
+      inflight.delete(job.key)
       job.resolve()
     }
   }
@@ -493,6 +515,61 @@ export async function warmCachedThumbs(entries: VideoEntry[]) {
     await Promise.all(todo.slice(i, i + BATCH).map(fromCache))
     await whenIdle(300)
   }
+}
+
+// ─── Clips ─────────────────────────────────────────────────────────────────────
+// A frame at each clip's start (stores/clipStore.ts), through the same pool
+// as thumbnails and cached beside them, by clip.
+
+/** Frames at clips' starts, by clipFrameKey, once taken or read back. */
+export const clipFrames = shallowReactive(new Map<string, string>())
+const clipFrameFailed = new Set<string>()
+
+/** A clip's frame changes with its start, should that ever move. */
+export const clipFrameKey = (clip: { id: string, start: number }) => `clip:${clip.id}@${Math.round(clip.start * 1000)}`
+
+/**
+ * Make sure there is a frame for a clip in `clipFrames`: from the cache, or
+ * taken from its video. Sound and videos from other apps have none (show
+ * the video's own picture instead).
+ */
+export function ensureClipFrame(entry: VideoEntry, clip: { id: string, start: number }): Promise<void> {
+  const key = clipFrameKey(clip)
+  if (clipFrames.has(key) || clipFrameFailed.has(key) || entry.remote || entry.kind === 'audio')
+    return Promise.resolve()
+  const running = inflight.get(key)
+  if (running)
+    return running
+  const p = (async () => {
+    try {
+      const cached = await thumbDb.get(key)
+      if (cached) {
+        clipFrames.set(key, cached)
+        inflight.delete(key)
+        return
+      }
+    }
+    catch {}
+    const run = () => grabFrame(entry, d => Math.min(clip.start, Math.max(0, d - 0.1)), clip.start)
+      .then((g) => {
+        clipFrames.set(key, g.dataUrl)
+        void thumbDb.set(key, g.dataUrl).catch(() => {})
+      })
+      .catch(() => void clipFrameFailed.add(key))
+    await new Promise<void>((resolve) => {
+      waiting.push({ key, entry, lazy: false, run, resolve })
+      pump()
+    })
+  })()
+  inflight.set(key, p)
+  return p
+}
+
+/** A clip was deleted: its frame goes too. */
+export function forgetClipFrame(clip: { id: string, start: number }) {
+  const key = clipFrameKey(clip)
+  clipFrames.delete(key)
+  void thumbDb.del(key).catch(() => {})
 }
 
 // ─── Bulk generation ───────────────────────────────────────────────────────────

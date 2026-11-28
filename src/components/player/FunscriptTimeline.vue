@@ -4,6 +4,7 @@ import type { Chapter } from '~/lib/chapters'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
+import { saveLoopAsClip } from '~/composables/useClips'
 import { useLoopSection } from '~/composables/useLoopSection'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
@@ -628,6 +629,7 @@ function onContextMenu(e: MouseEvent) {
         run: () => loop.toggleLoop(),
       },
       { label: 'Clear loop', icon: 'i-carbon-close', disabled: player.loopStart === null, run: () => loop.clearLoop() },
+      { label: 'Save loop as clip', icon: 'i-carbon-cut', kbd: 'Shift B', disabled: !player.hasLoop || !videoName.value, run: () => void saveLoopAsClip() },
       ...chapterItems,
       { separator: true },
       {

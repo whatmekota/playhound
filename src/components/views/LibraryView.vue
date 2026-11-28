@@ -13,7 +13,7 @@ import TagPill from '~/components/library/TagPill.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
 import { useEntryActions } from '~/components/library/useEntryActions'
 import { useLibraryQueryState } from '~/components/library/useLibraryQuery'
-import { tagFilterRequest, useLibraryTags } from '~/components/library/useLibraryTags'
+import { revealRequest, tagFilterRequest, useLibraryTags } from '~/components/library/useLibraryTags'
 import { useWindowedRows } from '~/components/library/useWindowedRows'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -227,6 +227,24 @@ const { rows, totalH, cols, onScroll } = win
 watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.sort], () => win.scrollToTop(), { deep: true })
 
 const currentIndex = computed(() => currentName.value ? lq.results.findIndex(v => v.name === currentName.value) : -1)
+
+// "Show in library" from a clip: that video, picked and scrolled to, with
+// nothing filtering it out. After the search settles (it is debounced), and
+// after a new search has scrolled back to the top.
+watch(revealRequest, (name) => {
+  if (!name)
+    return
+  revealRequest.value = null
+  if (!library.videos.some(v => v.name === name))
+    return
+  lq.clearFilters()
+  // Later, too, for a view just opening: it clears the selection as it sets up.
+  setTimeout(() => {
+    selected.value = new Set([name])
+    anchor = name
+    win.scrollToIndex(lq.results.findIndex(v => v.name === name))
+  }, 260)
+}, { immediate: true })
 
 // ─── Background work ──────────────────────────────────────────────────────────
 const active = ref(true)

@@ -31,6 +31,17 @@ export function filterLibraryByTag(tag: string) {
   useUiStore().openView('library')
 }
 
+/**
+ * A video something outside the library (a clip) wants shown: the Library
+ * view clears its search and filters, scrolls to it and selects it.
+ */
+export const revealRequest = ref<string | null>(null)
+
+export function showInLibrary(videoName: string) {
+  revealRequest.value = videoName
+  useUiStore().openView('library')
+}
+
 /** Tags across the library, and the ones to show for one video. */
 export function useLibraryTags() {
   const library = useLibraryStore()

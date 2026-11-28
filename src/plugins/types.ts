@@ -196,7 +196,7 @@ export type PageDef = PanelDef
  * as `plugin:<id>`.
  */
 export type StageView
-  = | 'player' | 'library' | 'playlists'
+  = | 'player' | 'library' | 'playlists' | 'clips'
     | 'wall' | 'slideshow'
     | 'eroscripts' | 'organizer' | 'stats'
     | `plugin:${string}`

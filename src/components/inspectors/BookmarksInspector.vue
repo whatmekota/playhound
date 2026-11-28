@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Directive } from 'vue'
+import type { Clip } from '~/lib/clips'
 import type { Bookmark } from '~/stores/bookmarkStore'
 import { computed, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -7,10 +8,15 @@ import UiEmpty from '~/components/ui/UiEmpty.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiKbd from '~/components/ui/UiKbd.vue'
 import UiPanel from '~/components/ui/UiPanel.vue'
+import { deleteClip, isLoopingClip, loadedVideoName, openClips, saveLoopAsClip, useSavedLoop } from '~/composables/useClips'
+import { useCompactLayout } from '~/composables/useCompactLayout'
 import { toast } from '~/composables/useToast'
+import { clipLength, rangeLabel } from '~/lib/clips'
 import { isTouchOnly } from '~/lib/platform'
 import { formatTime } from '~/lib/time'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useClipRunStore } from '~/stores/clipRunStore'
+import { useClipStore } from '~/stores/clipStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -83,6 +89,40 @@ function seek(b: Bookmark) {
 }
 
 const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.value) * 100) : 0}%`
+
+// ─── Clips ────────────────────────────────────────────────────────────────────
+// This video's saved A–B loops, under its bookmarks: tap one to loop it.
+const clipStore = useClipStore()
+const clipRun = useClipRunStore()
+const compact = useCompactLayout()
+const clips = computed(() => (videoName.value ? clipStore.forVideo(videoName.value) : []))
+const savedLoop = useSavedLoop()
+const canSaveLoop = computed(() => player.hasLoop && !!loadedVideoName() && !savedLoop.value)
+
+const editingClipId = ref<string | null>(null)
+const editClipLabel = ref('')
+
+function startClipEdit(c: Clip) {
+  editingClipId.value = c.id
+  editClipLabel.value = c.label
+}
+
+function commitClipEdit() {
+  const id = editingClipId.value
+  if (!id)
+    return
+  if (editClipLabel.value.trim())
+    clipStore.rename(id, editClipLabel.value.trim())
+  editingClipId.value = null
+}
+
+/** Loop it; tapped again while it loops, the loop goes off. */
+function loopClip(c: Clip) {
+  if (isLoopingClip(c))
+    player.loopEnabled = false
+  else
+    clipRun.loopHere(c)
+}
 </script>
 
 <template>
@@ -94,7 +134,7 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
             {{ title || 'Nothing playing' }}
           </p>
           <p class="text-[11.5px] text-fg-faint num">
-            {{ videoName ? `${list.length} bookmark${list.length === 1 ? '' : 's'}` : 'Open a video to bookmark it' }}
+            {{ videoName ? `${list.length} bookmark${list.length === 1 ? '' : 's'}${clips.length ? ` · ${clips.length} clip${clips.length === 1 ? '' : 's'}` : ''}` : 'Open a video to bookmark it' }}
           </p>
         </div>
         <UiButton
@@ -109,8 +149,14 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
       </div>
 
       <!-- Where they sit in the video -->
-      <div v-if="videoName && duration > 0 && list.length" class="py-1.5 h-5 relative">
+      <div v-if="videoName && duration > 0 && (list.length || clips.length)" class="py-1.5 h-5 relative">
         <div class="rounded-full bg-surface-700 h-1 inset-x-0 top-1/2 absolute -translate-y-1/2" />
+        <div
+          v-for="c in clips"
+          :key="c.id"
+          class="clip-span rounded-full h-1 pointer-events-none top-1/2 absolute -translate-y-1/2"
+          :style="{ left: pct(c.start), width: `calc(${pct(c.end)} - ${pct(c.start)})` }"
+        />
         <div class="rounded-full bg-fg/20 h-1 left-0 top-1/2 absolute -translate-y-1/2" :style="{ width: pct(player.currentTime) }" />
         <button
           v-for="b in list"
@@ -139,7 +185,7 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
     </UiEmpty>
 
     <UiEmpty
-      v-else-if="!list.length"
+      v-else-if="!list.length && !clips.length && !canSaveLoop"
       icon="i-carbon-bookmark-add"
       title="No bookmarks yet"
     >
@@ -153,7 +199,11 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
       </template>
     </UiEmpty>
 
-    <TransitionGroup v-else name="t-list" tag="div" class="p-2 flex flex-col relative">
+    <p v-else-if="!list.length" class="hint px-4 pt-3">
+      No bookmarks yet. {{ isTouchOnly ? 'Tap Add to mark a moment.' : 'Press B to mark a moment.' }}
+    </p>
+
+    <TransitionGroup v-if="videoName && list.length" name="t-list" tag="div" class="p-2 flex flex-col relative">
       <div
         v-for="b in list"
         :key="b.id"
@@ -183,6 +233,55 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
         </span>
       </div>
     </TransitionGroup>
+
+    <!-- This video's clips: tap one to loop it -->
+    <section v-if="videoName && (clips.length || canSaveLoop)" class="px-2 pb-3">
+      <div class="pl-1.5 pr-0.5 pt-2 flex h-9 items-center justify-between">
+        <span class="eyebrow">Clips</span>
+        <UiButton v-if="canSaveLoop" variant="ghost" size="xs" icon="i-carbon-cut" @click="saveLoopAsClip()">
+          Save the A–B loop
+        </UiButton>
+        <UiButton v-else variant="ghost" size="xs" icon-right="i-carbon-arrow-right" @click="openClips()">
+          All clips
+        </UiButton>
+      </div>
+      <p v-if="!clips.length" class="hint px-1.5 pb-1">
+        A clip is an A–B loop kept for later. Saved, it is here and in Clips.
+      </p>
+      <TransitionGroup name="t-list" tag="div" class="flex flex-col relative">
+        <div
+          v-for="c in clips"
+          :key="c.id"
+          class="bm-row group focusable"
+          :class="[isLoopingClip(c) ? 'is-here' : '', compact ? 'is-tall' : '']"
+          tabindex="0"
+          role="button"
+          :aria-label="`Loop ${c.label}`"
+          @click="editingClipId !== c.id && loopClip(c)"
+          @keydown.enter="editingClipId !== c.id && loopClip(c)"
+        >
+          <span v-tip="rangeLabel(c.start, c.end)" class="time is-clip num">{{ formatTime(c.start) }}</span>
+          <input
+            v-if="editingClipId === c.id"
+            v-model="editClipLabel"
+            v-focus
+            class="text-[12.5px] text-fg px-2 outline-none border border-accent/60 rounded-[var(--radius-xs)] bg-surface-900 flex-1 h-6 min-w-0 ring-2 ring-accent-soft"
+            aria-label="Clip name"
+            @click.stop
+            @keydown.enter.stop="commitClipEdit"
+            @keydown.esc.stop="editingClipId = null"
+            @blur="commitClipEdit"
+          >
+          <span v-else class="text-[12.5px] text-fg flex-1 min-w-0 truncate" @dblclick.stop="startClipEdit(c)">{{ c.label }}</span>
+          <span v-if="editingClipId !== c.id" class="text-[11.5px] text-fg-faint num shrink-0">{{ formatTime(clipLength(c)) }}</span>
+          <span v-if="isLoopingClip(c) && editingClipId !== c.id" class="i-carbon-repeat text-[13px] text-accent-300 shrink-0" />
+          <span v-if="editingClipId !== c.id" class="flex shrink-0 gap-0.5 transition-opacity" :class="isTouchOnly ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'">
+            <UiIconButton icon="i-carbon-edit" label="Rename" :size="compact ? 'lg' : 'xs'" @click.stop="startClipEdit(c)" />
+            <UiIconButton icon="i-carbon-trash-can" label="Delete" :size="compact ? 'lg' : 'xs'" @click.stop="deleteClip(c)" />
+          </span>
+        </div>
+      </TransitionGroup>
+    </section>
   </UiPanel>
 </template>
 
@@ -228,5 +327,20 @@ const pct = (t: number) => `${duration.value > 0 ? Math.min(100, (t / duration.v
 }
 .tick.is-here {
   background: var(--accent);
+}
+/* A phone's finger needs more than a mouse. */
+.bm-row.is-tall {
+  height: 50px;
+}
+.bm-row .time.is-clip {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 13%, transparent);
+}
+.bm-row.is-here .time.is-clip {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+.clip-span {
+  background: color-mix(in srgb, var(--info) 70%, transparent);
 }
 </style>
