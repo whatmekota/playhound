@@ -1,3 +1,4 @@
+import type { NoPicture } from '~/lib/noPicture'
 import type { VrEye, VrLayout } from '~/lib/vrFormat'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -45,6 +46,13 @@ export const usePlayerStore = defineStore('player', () => {
    * no video track. The stage then shows the visual picked for audio.
    */
   const audioOnly = ref(false)
+  /**
+   * A video file with no picture here, and why: a codec this app can't
+   * decode (HEVC without the graphics card's decoder, WMV, Xvid…), or a file
+   * that won't open at all. Set by VideoPlayer (composables/useNoPicture);
+   * the stage then says so instead of showing black or the audio visual.
+   */
+  const noPicture = ref<NoPicture | null>(null)
   /** The picture's own size in pixels, once the media says (0 before, and for sound alone). */
   const videoWidth = ref(0)
   const videoHeight = ref(0)
@@ -232,6 +240,7 @@ export const usePlayerStore = defineStore('player', () => {
     videoKind.value = kind
     // By name until the media says (VideoPlayer, on loadedmetadata).
     audioOnly.value = isAudioName(path)
+    noPicture.value = null
     videoWidth.value = 0
     videoHeight.value = 0
     currentTime.value = 0
@@ -268,6 +277,7 @@ export const usePlayerStore = defineStore('player', () => {
   return {
     videoKind,
     audioOnly,
+    noPicture,
     videoWidth,
     videoHeight,
     pictureRect,

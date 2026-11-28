@@ -222,6 +222,14 @@ function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> 
         c.height = THUMB_H
         const vw = video.videoWidth
         const vh = video.videoHeight
+        // Sound but no picture: a codec this browser can't decode (HEVC
+        // without the graphics card's decoder, MPEG-4 Part 2, ProRes). A
+        // failure, so the card shows the crossed-out camera and its codec,
+        // not a black frame.
+        if (!vw || !vh) {
+          done(new Error('no picture'))
+          return
+        }
         const oneEye = isVrVideo(entry) || looksVrFrame(entry.name, vw, vh)
         const eye = oneEye ? oneEyeRect(entry.name, vw, vh, true) : null
         const r = coverRect(vw, vh, eye)

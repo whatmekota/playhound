@@ -55,7 +55,7 @@ const KIND_TONE: Record<Toast['kind'], string> = {
           <p class="text-[13px] text-fg font-medium truncate">
             {{ t.message }}
           </p>
-          <p v-if="t.detail" class="text-[12px] text-fg-muted truncate">
+          <p v-if="t.detail" class="text-[12px] text-fg-muted" :class="t.wrap ? 'line-clamp-4' : 'truncate'">
             {{ t.detail }}
           </p>
         </div>
