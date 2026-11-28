@@ -62,8 +62,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 
 - **Plays scripts properly.** Multi-axis funscripts (`.pitch`, `.roll`, `.twist`,
   `.surge`, `.sway`, …) are matched to videos automatically. You get latency
-  calibration, a per-video script offset, A–B loops and speed control, and a
-  timeline that shows the script's intensity, chapters, bookmarks and your past
+  calibration, a per-video script offset, A–B loops (kept as clips, played
+  back to back from a clip list) and speed control, and a timeline that shows the script's intensity, chapters, bookmarks and your past
   edges and finishes. A one-axis script can still fill a multi-axis device:
   linked axes follow the stroke, or another axis, with their own delay, invert
   and travel (a few setups built in, and your own saved), and the Motion panel
@@ -390,6 +390,7 @@ The ones you'll use most:
 | **T** · Shift+T  | tap tempo for the Music source · forget it          |
 | **V** · Shift+V  | subtitles on/off · next subtitle track              |
 | B · S            | bookmark here · star the video                      |
+| **H** · Shift+A  | hide the controls · save the A–B loop as a clip     |
 | **Esc** or **`** | **panic**: stop everything and cover the screen     |
 
 ### The EroScripts browser
@@ -483,7 +484,7 @@ it full screen on your second display, and it needs no relay or setup.
 
 ### Around the app
 
-- **Left nav:** Player, Library, Playlists, Media Wall, Slideshow,
+- **Left nav:** Player, Library, Playlists, Clips, Media Wall, Slideshow,
   EroScripts, Organizer, Stats, and a button for each plugin that has a page.
 - **Right rail:** Queue, Scripts, Bookmarks, Device, Motion, Programme, Rules,
   Remote, Face, Binaural, Hypno, Director, Backup, and a button for each plugin
@@ -499,7 +500,8 @@ it full screen on your second display, and it needs no relay or setup.
   official plugins (by whatmekota) carry a check mark. A plugin still runs
   inside playhound, so install only ones you trust.
 - **Library:** one folder or several (a collection split across drives),
-  search (`tag:name` and `type:audio` too), filter chips and tags, sort by folder, script intensity and speed sparklines,
+  search (`tag:name`, `creator:name` and `type:audio` too), filter chips, tags and
+  creators, rename or delete a video (its scripts and subtitles go with it), sort by folder, script intensity and speed sparklines,
   hover-scrub previews, a scripted video's picture taken where its script is
   hottest (a switch in Settings → Library), a **Your type** sort that puts first
   the videos most like the ones you finish to and star (their tags, creators,
