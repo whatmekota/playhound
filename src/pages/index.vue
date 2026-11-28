@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ShellAction } from '~/lib/hotkeys'
+import { useWindowSize } from '@vueuse/core'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import OsrEmulator from '~/components/device/OsrEmulator.vue'
 import ScriptEditor from '~/components/editor/ScriptEditor.vue'
@@ -8,6 +9,7 @@ import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
 import NowPlayingBar from '~/components/player/NowPlayingBar.vue'
+import PhoneControls from '~/components/player/PhoneControls.vue'
 import PopoutCard from '~/components/player/PopoutCard.vue'
 import VideoPlayer from '~/components/player/VideoPlayer.vue'
 import PluginOverlays from '~/components/plugins/PluginOverlays.vue'
@@ -30,6 +32,7 @@ import TitleBar from '~/components/shell/TitleBar.vue'
 import ToastHost from '~/components/shell/ToastHost.vue'
 import UpdateBanner from '~/components/shell/UpdateBanner.vue'
 import WelcomeScreen from '~/components/shell/WelcomeScreen.vue'
+import { playerChrome } from '~/composables/playerChrome'
 import { startAchievements } from '~/composables/useAchievements'
 import { useCompactLayout, useRailLayout } from '~/composables/useCompactLayout'
 import { useDiscordPresence } from '~/composables/useDiscordPresence'
@@ -38,6 +41,7 @@ import { useGamepad } from '~/composables/useGamepad'
 import { useHeartRate } from '~/composables/useHeartRate'
 import { useMotionEngine } from '~/composables/useMotionEngine'
 import { startNetProxySync } from '~/composables/useNetProxy'
+import { usePhonePanel } from '~/composables/usePhonePanel'
 import { usePopout } from '~/composables/usePopout'
 import { startPrivacyLock } from '~/composables/usePrivacyLock'
 import { useRemoteHost } from '~/composables/useRemoteHost'
@@ -58,6 +62,7 @@ import { cancelFrame, requestFrame } from '~/lib/frames'
 import { SHELL_HOTKEYS } from '~/lib/hotkeys'
 import { isMediaName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
+import { videoStripHeight } from '~/lib/phonePanel'
 import { isAndroidApp } from '~/lib/platform'
 import { setupPending } from '~/lib/setup'
 import { isSubtitleName } from '~/lib/subtitles'
@@ -120,6 +125,18 @@ watchEffect(() => {
   if (compact.value)
     document.documentElement.classList.toggle('ph-phone-fs', phoneFs.value)
 })
+/**
+ * On a phone, on the player with something loaded, a tool panel or the "…"
+ * controls sit beside the video rather than over it (lib/phonePanel.ts):
+ * upright the video keeps a strip at the top, its own shape at full width,
+ * and the panel fills the room down to the player bar; sideways the panel is
+ * a column on the right and the video re-centres in what is left.
+ */
+const phonePanel = usePhonePanel()
+const besideUpright = computed(() => phonePanel.open.value && !rail.value)
+const win = useWindowSize()
+const videoAspect = computed(() => (player.sbs180 || !player.videoWidth || !player.videoHeight ? 16 / 9 : player.videoWidth / player.videoHeight))
+const videoStripH = computed(() => videoStripHeight(win.width.value, win.height.value, videoAspect.value))
 startUiScale()
 startUpdates()
 // Switched-on plugins load once the page is up, so a slow one can't hold it back.
@@ -548,11 +565,16 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <!-- The Android app: a newer release is out. -->
     <UpdateBanner v-if="isAndroidApp && !phoneFs" />
 
-    <div class="flex flex-1 min-h-0">
+    <div class="flex flex-1 min-h-0" :class="besideUpright ? 'flex-col' : ''">
       <AppNav v-if="!compact" @open="openSingleVideo" />
 
       <!-- Stage -->
-      <main ref="stageEl" class="flex-1 min-w-0 relative overflow-hidden">
+      <main
+        ref="stageEl"
+        class="min-w-0 relative overflow-hidden"
+        :class="besideUpright ? 'shrink-0' : 'flex-1'"
+        :style="besideUpright ? { height: `${videoStripH}px` } : undefined"
+      >
         <Transition name="t-view" mode="out-in">
           <KeepAlive :max="4" :include="['LibraryView', 'PlaylistsView', 'EroScriptsView', 'OrganizerView']">
             <component :is="stageView" v-if="stageView" :key="ui.view === 'plugin' ? `plugin:${ui.pluginView}` : ui.view" class="h-full w-full inset-0 absolute" />
@@ -605,6 +627,9 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
       <div v-if="emuDocked && rail" id="ph-emu-dock-side" class="emu-dock-side border-l border-edge shrink-0" />
 
       <InspectorDrawer />
+      <!-- The phone's "…" player controls, beside the video (phone fullscreen
+           has them in a sheet over it: CompactDock) -->
+      <PhoneControls v-if="phonePanel.open.value && playerChrome.controls" docked class="ph-beside" />
       <InspectorRail v-if="!compact" />
     </div>
 

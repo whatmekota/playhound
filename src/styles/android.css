@@ -38,6 +38,8 @@
 
 .ph-compact {
   --mobile-nav-h: 58px;
+  /* Sideways, a panel or the player's controls beside the video: one column. */
+  --ph-side-w: min(420px, 45vw);
 }
 /* Held sideways: the nav is a rail on the left, nothing along the bottom. */
 .ph-rail {
@@ -113,6 +115,33 @@
 }
 .ph-rail .mobile-sheet-handle {
   display: none;
+}
+/* The player's controls in phone fullscreen: one column, with the video
+   showing beside it. */
+.ph-rail .mobile-sheet.is-over-video {
+  width: var(--ph-side-w);
+}
+
+/*
+ * On the player with something loaded, a tool panel or the player's "…"
+ * controls sit beside the video (index.vue, lib/phonePanel.ts) instead of
+ * over it: upright, under the video, filling the room down to the player
+ * bar; sideways, one column on the right, with the player bar under both.
+ */
+.ph-beside {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  background: var(--bg-900);
+}
+.ph-rail .ph-beside {
+  flex: 0 0 auto;
+  width: var(--ph-side-w);
+  border-top: none;
+  border-left: 1px solid var(--border);
 }
 
 /* The emulator docked (OsrEmulator.vue): a strip upright, a panel sideways. */

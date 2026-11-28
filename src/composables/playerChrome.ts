@@ -11,4 +11,9 @@ export const playerChrome = reactive({
   shown: true,
   /** Wake them, as moving the pointer over the video does. Set by VideoPlayer. */
   poke: () => {},
+  /**
+   * The phone layout's "…" player controls are open (PhoneControls): beside
+   * the video on the player, in a sheet over it in phone fullscreen.
+   */
+  controls: false,
 })

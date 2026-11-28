@@ -2,6 +2,7 @@
 import type { InspectorId } from '~/lib/views'
 import { computed, ref } from 'vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { usePhonePanel } from '~/composables/usePhonePanel'
 import { useAndroidBack } from '~/lib/android/back'
 import { INSPECTOR_COMPONENTS } from '~/lib/viewComponents'
 import { findView } from '~/lib/views'
@@ -10,8 +11,13 @@ import { DRAWER_MAX, DRAWER_MIN, useUiStore } from '~/stores/uiStore'
 
 const ui = useUiStore()
 const pluginStore = usePluginStore()
-/** On a phone the drawer is a full-screen page with one panel: no width, no split, no pin. */
+/**
+ * On a phone the drawer holds one panel: no width, no split, no pin. It is
+ * a full-screen page, except on the player with something loaded, where it
+ * sits beside the video (usePhonePanel, styles/android.css .ph-beside).
+ */
 const compact = useCompactLayout()
+const beside = usePhonePanel().beside
 
 /** The Plugins drawer is titled after the plugin it shows. */
 function titleOf(id: InspectorId) {
@@ -33,7 +39,7 @@ const slots = computed(() => {
   return out
 })
 
-// On a phone the panel covers the page: the phone's Back closes it, like its X.
+// On a phone the phone's Back closes the panel, like its X.
 useAndroidBack(() => compact.value && slots.value.length > 0, () => {
   const shown = slots.value[0]
   if (shown)
@@ -80,11 +86,13 @@ function onSplitDown(e: PointerEvent) {
 </script>
 
 <template>
-  <Transition name="drawer">
+  <!-- Beside the video it comes and goes at once: the video takes its room
+       back straight away, with nothing left fading beside it. -->
+  <Transition name="drawer" :css="!(compact && beside)">
     <aside
       v-if="ui.drawerOpen"
-      class="border-l border-edge bg-surface-900 flex shrink-0 overflow-hidden"
-      :class="compact ? 'fixed right-0 top-0 left-[var(--phone-rail-w,0px)] bottom-[var(--mobile-nav-h)] z-[600]' : 'relative'"
+      class="bg-surface-900 flex shrink-0 overflow-hidden"
+      :class="!compact ? 'border-l border-edge relative' : beside ? 'ph-beside' : 'border-l border-edge fixed right-0 top-0 left-[var(--phone-rail-w,0px)] bottom-[var(--mobile-nav-h)] z-[600]'"
       :style="compact ? undefined : { width: `${ui.drawerWidth}px` }"
     >
       <div

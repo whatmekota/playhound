@@ -2,6 +2,7 @@
 import type { FloatingId, InspectorId, ViewId } from '~/lib/views'
 import { computed, ref, watch } from 'vue'
 import MobileSheet from '~/components/shell/MobileSheet.vue'
+import { usePhonePanel } from '~/composables/usePhonePanel'
 import { offeredHere } from '~/lib/android/features'
 import { INSPECTOR_GROUPS, VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -65,7 +66,9 @@ function openPluginPage(id: string) {
 }
 
 const panelOpen = computed(() => ui.drawerOpen)
-const viewOn = (id: ViewId) => !panelOpen.value && ui.view === id
+/** A panel over the page hides the view; one beside the video leaves the player showing. */
+const beside = usePhonePanel().beside
+const viewOn = (id: ViewId) => (!panelOpen.value || beside.value) && ui.view === id
 
 const TABS: { id: ViewId, label: string, icon: string }[] = [
   { id: 'player', label: 'Player', icon: 'i-carbon-play-filled-alt' },
