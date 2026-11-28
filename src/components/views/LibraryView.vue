@@ -4,11 +4,13 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage, watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import CardScrub from '~/components/library/CardScrub.vue'
+import DeleteEntriesModal from '~/components/library/DeleteEntriesModal.vue'
 import EntryInfoModal from '~/components/library/EntryInfoModal.vue'
 import Equaliser from '~/components/library/Equaliser.vue'
 import FilterChips from '~/components/library/FilterChips.vue'
 import IntensityMeter from '~/components/library/IntensityMeter.vue'
 import NewPlaylistModal from '~/components/library/NewPlaylistModal.vue'
+import RenameEntryModal from '~/components/library/RenameEntryModal.vue'
 import TagPill from '~/components/library/TagPill.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
 import { useEntryActions } from '~/components/library/useEntryActions'
@@ -155,8 +157,8 @@ function onItemClick(e: MouseEvent, entry: VideoEntry) {
 }
 
 // ─── Actions, context menu, dialogs ───────────────────────────────────────────
-const actions = useEntryActions({ play: e => lq.playEntry(e), playMany: list => playList(list), showCreator: name => lq.showCreator(name) })
-const { ctx, infoEntry, newPlaylistFor, tagsFor } = actions
+const actions = useEntryActions({ play: e => lq.playEntry(e), playMany: list => playList(list), showCreator: name => lq.showCreator(name), files: true })
+const { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor } = actions
 
 function openCtx(e: MouseEvent, entry: VideoEntry) {
   // Right-clicking inside the selection acts on all of it; outside, on that one video.
@@ -252,7 +254,7 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
     return
-  if (ui.paletteOpen || ui.settingsOpen || infoEntry.value || newPlaylistFor.value || tagsFor.value)
+  if (ui.paletteOpen || ui.settingsOpen || infoEntry.value || newPlaylistFor.value || tagsFor.value || renameFor.value || deleteFor.value)
     return
   if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault()
@@ -916,6 +918,8 @@ function onBackgroundClick(e: MouseEvent) {
     <NewPlaylistModal v-model="newPlaylistFor" />
     <EntryInfoModal v-model="infoEntry" />
     <TagsModal v-model="tagsFor" />
+    <RenameEntryModal v-model="renameFor" />
+    <DeleteEntriesModal v-model="deleteFor" />
   </div>
 </template>
 

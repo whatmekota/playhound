@@ -52,6 +52,14 @@ export interface PlayerControls {
   video?: () => HTMLVideoElement | null
 }
 
+/** A video let go of while its file is renamed or deleted (releaseCurrent), and how to pick it up again. */
+export interface ReleasedVideo {
+  entry: VideoEntry
+  /** Seconds in. */
+  at: number
+  playing: boolean
+}
+
 /** "Previous" restarts the current video when you are this far into it. */
 const PREV_RESTART_AFTER = 3
 
@@ -518,6 +526,44 @@ export const usePlaybackStore = defineStore('playback', () => {
     await loadEntry(entry, { autoplay: true, startAt })
   }
 
+  /**
+   * Let go of the video that plays, as its file is about to be renamed or
+   * deleted (a file in use may refuse both): stopped, nothing loaded, its
+   * scripts unloaded. Says where it was, for reopen(); null when no library
+   * video plays.
+   */
+  function releaseCurrent(): ReleasedVideo | null {
+    const entry = currentEntry.value
+    if (!entry || external.value)
+      return null
+    const was = { entry, at: player.currentTime, playing: player.isPlaying }
+    ++loadToken
+    loading.value = false
+    pendingPlay = false
+    pendingSeek = 0
+    controls.value?.pause()
+    if (player.videoUrl?.startsWith('blob:'))
+      URL.revokeObjectURL(player.videoUrl)
+    player.setVideo('', '')
+    player.clearLoop()
+    currentEntry.value = null
+    currentFile.value = null
+    subtitles.clear()
+    scripts.clearScripts()
+    trackSeq.value++
+    return was
+  }
+
+  /** Open a video let go of by releaseCurrent() again, where it was (renamed: from its new file). */
+  function reopen(was: ReleasedVideo) {
+    return loadEntry(was.entry, { autoplay: was.playing, startAt: was.at })
+  }
+
+  /** Videos that are gone (deleted): out of the queue. */
+  function forget(names: readonly string[]) {
+    queue.drop(names)
+  }
+
   function setTakeover(t: PlaybackTakeover | null) {
     takeover.value = t
   }
@@ -763,6 +809,9 @@ export const usePlaybackStore = defineStore('playback', () => {
     playExternal,
     endExternal,
     playAt,
+    releaseCurrent,
+    reopen,
+    forget,
     setTakeover,
     play,
     playFile,

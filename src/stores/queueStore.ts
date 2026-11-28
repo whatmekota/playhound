@@ -190,6 +190,26 @@ export const useQueueStore = defineStore('queue', () => {
     pos.value = 0
   }
 
+  /**
+   * Take videos that are gone (deleted) out of the queue, the current one
+   * too: the position stays just before whatever came after it.
+   */
+  function drop(names: readonly string[]) {
+    const gone = new Set(names)
+    if (!order.value.some(q => gone.has(q.entry.name)))
+      return
+    let p = pos.value
+    order.value = order.value.filter((q, i) => {
+      if (!gone.has(q.entry.name))
+        return true
+      if (i <= pos.value)
+        p--
+      return false
+    })
+    pos.value = Math.max(-1, Math.min(p, order.value.length - 1))
+    source.value = source.value.filter(e => !gone.has(e.name))
+  }
+
   function clear() {
     order.value = []
     pos.value = -1
@@ -390,6 +410,7 @@ export const useQueueStore = defineStore('queue', () => {
     playNext,
     enqueue,
     remove,
+    drop,
     moveUpcoming,
     clearUpcoming,
     clearHistory,
