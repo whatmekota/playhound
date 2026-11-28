@@ -635,6 +635,37 @@ export interface PictureEffects {
   opacity?: number
 }
 
+/**
+ * A saved clip (library.clips, API 9): a stretch of one library video, as
+ * the Clips view keeps it.
+ */
+export interface LibraryClip {
+  id: string
+  /**
+   * The library video it is a stretch of: its id in library.list(), to pass
+   * to library.scripts, open, strokes… A clip can outlive its video (moved
+   * out of the library folder); then no video in the list has this id.
+   */
+  videoId: string
+  /** What the user called it (the script's chapter, or its range, by default). */
+  label: string
+  /** Video seconds; end after start. */
+  start: number
+  end: number
+  /** ms since epoch. */
+  createdAt: number
+}
+
+/** A list of clips (library.clipLists, API 9). */
+export interface LibraryClipList {
+  id: string
+  name: string
+  /** Its clips' ids (LibraryClip.id), in play order. */
+  clipIds: string[]
+  /** ms since epoch. */
+  createdAt: number
+}
+
 /** One axis of a library video's scripts (library.scripts). */
 export interface LibraryScript {
   /** The TCode channel it drives: L0 (stroke), R0 (twist), V0 (vibrate)… */
@@ -935,6 +966,16 @@ export interface PluginContext {
      * stroke script.
      */
     strokes: (videoId: string) => Promise<StrokeProfile | null>
+    /**
+     * The user's clips, newest first (API 9): stretches of library videos
+     * saved from the player's A–B loop, as the Clips view lists them. Copies:
+     * read again after onClipsChange.
+     */
+    clips: () => Promise<LibraryClip[]>
+    /** The user's clip lists, in the Clips view's order, each its clips' ids in play order (API 9). */
+    clipLists: () => Promise<LibraryClipList[]>
+    /** When a clip or a clip list is added, changed or deleted (API 9). */
+    onClipsChange: (fn: () => void) => () => void
   }
   /** What plays. */
   playback: {

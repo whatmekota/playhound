@@ -34,6 +34,7 @@ import { manualTags, normalizeTags } from '~/lib/tags'
 import { ensureMediaInfo, ensureThumb, loadUserMeta } from '~/lib/thumbs'
 import { analysisForPlugin, analysisFromPlugin, blobOf, readLibraryScripts, safeFileName, saveWithDialog } from '~/plugins/api4'
 import { libraryStrokeProfile, musicPlan } from '~/plugins/api5'
+import { clipListsForPlugin, clipsForPlugin } from '~/plugins/api9'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
@@ -53,6 +54,7 @@ import { loadReleases, saveReleases } from '~/plugins/storeCache'
 import { createWebview } from '~/plugins/webview'
 import { stripCommonRoot, unzip } from '~/plugins/zip'
 import { useAchievementStore } from '~/stores/achievementStore'
+import { useClipStore } from '~/stores/clipStore'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -1941,6 +1943,16 @@ export const usePluginStore = defineStore('plugins', () => {
         scripts: gate('library', 'library.scripts', libraryScripts),
         open: gate('library', 'library.open', openMedia),
         strokes: gate('library', 'library.strokes', libraryStrokes),
+        clips: gate('library', 'library.clips', async () => clipsForPlugin(useClipStore().clips)),
+        clipLists: gate('library', 'library.clipLists', async () => {
+          const store = useClipStore()
+          return clipListsForPlugin(store.lists, store.clips)
+        }),
+        onClipsChange: gate('library', 'library.onClipsChange', (fn: () => void) => {
+          const store = useClipStore()
+          const stop = watch(() => [store.clips, store.lists], () => fn(), { deep: true })
+          return later(stop)
+        }),
       },
       music: {
         analyse: analyseMusic,

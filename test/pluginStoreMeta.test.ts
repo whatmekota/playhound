@@ -1,7 +1,7 @@
 import type { SourceError } from '~/plugins/sources'
 import type { PluginInfo, SourceState } from '~/stores/pluginStore'
 import { describe, expect, it } from 'vitest'
-import { readManifest } from '~/plugins/manifest'
+import { PLUGIN_API, readManifest } from '~/plugins/manifest'
 import { fetchRelease, listingManifest, readRelease } from '~/plugins/sources'
 import { buildEntries, iconRef, screenshotRefs } from '~/plugins/storeEntry'
 import { ago, APP_VERSION, checkImage, count, imageInfo, incompatibility, matchesQuery, monogram, readStoreFields, shortVersion, storeImages } from '~/plugins/storeMeta'
@@ -235,7 +235,8 @@ describe('reading a source', () => {
   })
 
   it('shows a manifest it can\'t install, with why', () => {
-    expect(listingManifest({ id: 'x', name: 'X', version: '1', api: 9, permissions: ['teleport', 'device'] })).toMatchObject({ manifest: { id: 'x', api: 9, permissions: ['device'] }, problem: 'Needs a newer playhound (plugin API 9)' })
+    const next = PLUGIN_API + 1
+    expect(listingManifest({ id: 'x', name: 'X', version: '1', api: next, permissions: ['teleport', 'device'] })).toMatchObject({ manifest: { id: 'x', api: next, permissions: ['device'] }, problem: `Needs a newer playhound (plugin API ${next})` })
     expect(listingManifest({ name: 'no id' })).toMatchObject({ manifest: null, problem: expect.stringContaining('"id"') })
     expect(listingManifest({ id: 'x', name: 'X', version: '1' }).problem).toBeNull()
   })

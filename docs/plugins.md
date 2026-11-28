@@ -80,7 +80,7 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 | `scripts`        | Read the loaded scripts and load its own                                                  | `scripts.*`                                                                                                                                                                             |
 | `player`         | See what is playing, where, the picture, and your edges and intensity                     | `player.state / onChange / script / frame / clock / picture / onPicture / video`, `playback.onEnded`, `session.edgeState / onEdge / onFinish`, `session.intensity.get / max / onChange` |
 | `playback`       | Play, pause, seek and change the speed of videos                                          | `playback.play / pause / resume / playFingerprint / next / previous`, `player.seek / setRate`                                                                                           |
-| `library`        | Read your library: videos, their scripts, stats and playlists                             | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes`, `music.analyse({ video })`                                                     |
+| `library`        | Read your library: videos, their scripts, stats, playlists and clips                      | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes / clips / clipLists / onClipsChange`, `music.analyse({ video })`                 |
 | `library-edit`   | Change your videos' tags, source links and creators                                       | `library.tag`, `library.setSource`, `library.setCreator`                                                                                                                                |
 | `network`        | Connect to servers through playhound                                                      | `net.fetch`                                                                                                                                                                             |
 | `stage`          | Show its own page, draw over the video and change how the picture looks                   | `ui.page / openPage / showStage / overlay`, `player.effects`                                                                                                                            |
@@ -179,6 +179,7 @@ The full contract, with comments, is in
 | `music.analyse / script` _(4)_                                                 | the beats of a song or a video's soundtrack, and a script that follows them, as playhound's own "Make a script from the music"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `music.plan` _(5)_                                                             | music.script's script with the strokes it is made of: each bottom, top, and the beat it's on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `library.strokes(id)` _(5)_                                                    | a library video's strokes and stroke rate through it, kept until its script changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `library.clips() / clipLists() / onClipsChange(fn)` _(9)_                      | the user's clips (stretches of library videos saved from the A–B loop) and clip lists; see [API 9](#api-9)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `files.save(name, data, { mime })` _(4)_                                       | save a file where the user picks: the save dialog, Android's Save as screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `asset(path)`                                                                  | a `blob:` URL for a file from the plugin's zip                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `log(...)`                                                                     | `console.log` with the plugin's name in front                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -706,6 +707,40 @@ clears it. `library.info(id).creator` now gives the one set this way (or by
 hand, or by a download from the EroScripts view) before the script's own.
 Write `"api": 8` and `"minPlayhound": "2.3.1"`, or keep an older `api` and
 call it only when it's there (`ctx.library.setCreator?.(…)`).
+
+## API 9
+
+API 9 (playhound 2.3.2) lets a plugin read the user's **clips**: the
+stretches of videos saved from the player's A–B loop, which the Clips view
+lists and gathers into clip lists. Permission `library`, as for the rest of
+the library.
+
+- `library.clips()` gives every clip, newest first, as
+  `{ id, videoId, label, start, end, createdAt }`: `videoId` is the library
+  video it is a stretch of (its id in `library.list()`, to pass to
+  `library.scripts`, `open`, `strokes`…), `start` and `end` are seconds of
+  that video. A clip can outlive its video (moved out of the library
+  folder): then no video in the list has its `videoId`.
+- `library.clipLists()` gives every clip list as
+  `{ id, name, clipIds, createdAt }`, `clipIds` in play order.
+- `library.onClipsChange(fn)` calls `fn` when a clip or a list is added,
+  renamed, reordered or deleted.
+
+They are copies: read them again after a change. Write `"api": 9` and
+`"minPlayhound": "2.3.2"`, or keep an older `api` and look for them first
+(`if (ctx.library.clips) …`).
+
+```js
+// The stretches of one clip list, with their videos' strokes
+const lists = await ctx.library.clipLists()
+const clips = new Map((await ctx.library.clips()).map(c => [c.id, c]))
+for (const id of lists[0]?.clipIds ?? []) {
+  const c = clips.get(id)
+  const p = c && await ctx.library.strokes(c.videoId)
+  const inside = p?.strokes.filter(s => s.at >= c.start * 1000 && s.end <= c.end * 1000) ?? []
+  ctx.log(c?.label, inside.length, 'strokes')
+}
+```
 
 ## An example
 
