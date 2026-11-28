@@ -5,7 +5,7 @@ import type { IntensityBand } from '~/lib/scriptIntensity'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { refDebounced, useLocalStorage } from '@vueuse/core'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { bandCounts, filterCounts, nextSort, queryLibrary, SCRIPT_SORTS, SORT_LABELS, TASTE_SORTS, toggleBand as toggleBandIn, toggleFilter as toggleFilterIn, toggleTag as toggleTagIn, usesSummaries } from '~/lib/libraryQuery'
+import { bandCounts, creatorCounts, creatorKey, filterCounts, nextSort, queryLibrary, SCRIPT_SORTS, SORT_LABELS, TASTE_SORTS, toggleBand as toggleBandIn, toggleCreator as toggleCreatorIn, toggleFilter as toggleFilterIn, toggleTag as toggleTagIn, usesSummaries } from '~/lib/libraryQuery'
 import { KEYS } from '~/lib/persist'
 import { summaryFor } from '~/lib/tags'
 import { TASTE_MIN, tasteFeatures, tasteProfile, tasteScore } from '~/lib/yourType'
@@ -66,6 +66,8 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   const bands = shallowRef(new Set<IntensityBand>())
   /** Tag chips; a video needs all of them. */
   const tags = shallowRef(new Set<string>())
+  /** Creator chips (creatorKey); a video by any of them. */
+  const creators = shallowRef(new Set<string>())
 
   function setSort(key: SortKey, asc?: boolean) {
     sort.value = nextSort(sort.value, key, asc)
@@ -79,10 +81,14 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   function toggleTag(tag: string) {
     tags.value = toggleTagIn(tags.value, tag)
   }
+  function toggleCreator(key: string) {
+    creators.value = toggleCreatorIn(creators.value, creatorKey(key))
+  }
   function clearFilters() {
     filters.value = new Set()
     bands.value = new Set()
     tags.value = new Set()
+    creators.value = new Set()
     search.value = ''
     folder.value = null
   }
@@ -91,8 +97,13 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
     clearFilters()
     tags.value = new Set([tag])
   }
+  /** Just this creator's videos ("More by…" on a video's menu). */
+  function showCreator(name: string) {
+    clearFilters()
+    creators.value = new Set([creatorKey(name)])
+  }
 
-  const filtering = computed(() => !!query.value.trim() || filters.value.size > 0 || bands.value.size > 0 || tags.value.size > 0 || !!folder.value)
+  const filtering = computed(() => !!query.value.trim() || filters.value.size > 0 || bands.value.size > 0 || tags.value.size > 0 || creators.value.size > 0 || !!folder.value)
   /** Sorting or filtering on script shape, where lazy analysis would shuffle rows under the pointer. */
   const scriptAware = computed(() => usesSummaries({ bands: bands.value, sort: sort.value, tags: tags.value, query: query.value }))
 
@@ -118,7 +129,7 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   const tasteReady = computed(() => !!taste.value)
 
   const results = computed(() => {
-    const q = { query: query.value, filters: filters.value, bands: bands.value, tags: tags.value, sort: sort.value, folder: folder.value }
+    const q = { query: query.value, filters: filters.value, bands: bands.value, tags: tags.value, creators: creators.value, sort: sort.value, folder: folder.value }
     // Only a script-aware query re-runs as analyses land, and then calmly.
     if (usesSummaries(q))
       void scripts.settledCount.value
@@ -127,6 +138,8 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   })
 
   const counts = computed(() => filterCounts(videos()))
+  /** Who made the scripts, with how many each: the creator filter's list. */
+  const creatorTally = computed(() => creatorCounts(videos()))
   const bandTally = computed(() => {
     void scripts.settledCount.value
     return bandCounts(videos(), scripts.peek)
@@ -188,18 +201,22 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
     filters,
     bands,
     tags,
+    creators,
     folder,
     sort,
     setSort,
     toggleFilter,
     toggleBand,
     toggleTag,
+    toggleCreator,
     showTag,
+    showCreator,
     clearFilters,
     filtering,
     scriptAware,
     results,
     counts,
+    creatorTally,
     bandTally,
     playEntry,
     playAll,

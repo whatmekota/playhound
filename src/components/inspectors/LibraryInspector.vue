@@ -43,7 +43,7 @@ const player = usePlayerStore()
 const ui = useUiStore()
 
 const lq = useLibraryQueryState(() => library.videos)
-const actions = useEntryActions({ play: e => lq.playEntry(e) })
+const actions = useEntryActions({ play: e => lq.playEntry(e), showCreator: name => lq.showCreator(name) })
 const { ctx, infoEntry, newPlaylistFor, tagsFor } = actions
 const tagView = useLibraryTags()
 
@@ -56,7 +56,7 @@ const ROW_H = 46
 const scroller = ref<HTMLElement | null>(null)
 const win = useWindowedRows({ scroller, items: () => lq.results, rowH: ROW_H, overscan: 4 })
 
-watch(() => [lq.query, lq.filters, lq.bands, lq.sort], () => win.scrollToTop(), { deep: true })
+watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
 
 const currentIndex = computed(() => currentName.value ? lq.results.findIndex(v => v.name === currentName.value) : -1)
 

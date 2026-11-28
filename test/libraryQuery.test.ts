@@ -3,13 +3,16 @@ import type { VideoEntry } from '../src/stores/libraryStore'
 import { describe, expect, it } from 'vitest'
 import {
   bandCounts,
+  creatorCounts,
   filterCounts,
   filterEntries,
   matchesQuery,
   nextSort,
+  parseCreatorSearch,
   queryLibrary,
   sortEntries,
   toggleBand,
+  toggleCreator,
   toggleFilter,
   usesSummaries,
 } from '../src/lib/libraryQuery'
@@ -194,5 +197,42 @@ describe('folders', () => {
   it('shows one folder, or all', () => {
     expect(names(filterEntries(lib, { ...q, folder: 'Archive' }, () => undefined))).toEqual(['d'])
     expect(filterEntries(lib, { ...q, folder: null }, () => undefined)).toHaveLength(5)
+  })
+})
+
+describe('creators', () => {
+  const lib = [
+    entry('a', { scriptMeta: { creator: 'HalfBaked' } }),
+    entry('b', { userMeta: { creator: 'halfbaked ' } }),
+    // Saved info wins over what the script says.
+    entry('c', { scriptMeta: { creator: 'HalfBaked' }, userMeta: { creator: 'Night Owl' } }),
+    entry('d', { userMeta: { creator: 'Night  Owl' } }),
+    entry('e', { userMeta: { creator: 'HalfBaked' } }),
+    entry('f'),
+  ]
+  const q = { query: '', filters: none, bands: none }
+  const run = (over: Partial<Parameters<typeof filterEntries>[1]>) => names(filterEntries(lib, { ...q, ...over }, () => undefined))
+
+  it('counts each creator once however they are spelled, most videos first', () => {
+    expect(creatorCounts(lib)).toEqual([
+      { key: 'halfbaked', name: 'HalfBaked', count: 3 },
+      { key: 'night owl', name: 'Night Owl', count: 2 },
+    ])
+  })
+
+  it('shows the videos of any picked creator', () => {
+    expect(run({ creators: new Set(['night owl']) })).toEqual(['c', 'd'])
+    expect(run({ creators: new Set(['night owl', 'halfbaked']) })).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(run({ creators: new Set() })).toHaveLength(6)
+    const t = toggleCreator(toggleCreator(new Set(), 'halfbaked'), 'night owl')
+    expect([...toggleCreator(t, 'halfbaked')]).toEqual(['night owl'])
+  })
+
+  it('takes creator: and -creator: in the search, quoted for a name with a space', () => {
+    expect(run({ query: 'creator:half' })).toEqual(['a', 'b', 'e'])
+    expect(run({ query: 'creator:"night owl"' })).toEqual(['c', 'd'])
+    expect(run({ query: '-creator:half' })).toEqual(['c', 'd', 'f'])
+    expect(run({ query: 'creator:night d' })).toEqual(['d'])
+    expect(parseCreatorSearch('x creator: y')).toEqual({ rest: 'x y', include: [], exclude: [] })
   })
 })

@@ -4,6 +4,7 @@ import type { Playlist } from '~/stores/playlistStore'
 import { ref } from 'vue'
 import { toast } from '~/composables/useToast'
 import { plural } from '~/lib/entryInfo'
+import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -36,6 +37,8 @@ export function useEntryActions(opts: {
   play: (entry: VideoEntry) => void
   /** Play several (a selection) as their own queue. */
   playMany?: (entries: VideoEntry[]) => void
+  /** Filter the list to one creator's videos: offered as "More by…" for a video that names one. */
+  showCreator?: (name: string) => void
 }) {
   const library = useLibraryStore()
   const playback = usePlaybackStore()
@@ -175,6 +178,9 @@ export function useEntryActions(opts: {
       )
       if (one.hasScript)
         items.push({ label: 'Share card…', icon: 'i-carbon-image', run: () => (ui.shareCard = { kind: 'entry', entry: one }) })
+      const by = opts.showCreator && creatorOf(one)
+      if (by)
+        items.push({ label: `More by ${by}`, icon: 'i-carbon-user', run: () => opts.showCreator!(by) })
     }
     if (extra.length)
       items.push({ separator: true }, ...extra)

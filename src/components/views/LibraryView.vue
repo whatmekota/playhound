@@ -155,7 +155,7 @@ function onItemClick(e: MouseEvent, entry: VideoEntry) {
 }
 
 // ─── Actions, context menu, dialogs ───────────────────────────────────────────
-const actions = useEntryActions({ play: e => lq.playEntry(e), playMany: list => playList(list) })
+const actions = useEntryActions({ play: e => lq.playEntry(e), playMany: list => playList(list), showCreator: name => lq.showCreator(name) })
 const { ctx, infoEntry, newPlaylistFor, tagsFor } = actions
 
 function openCtx(e: MouseEvent, entry: VideoEntry) {
@@ -224,7 +224,7 @@ const win = useWindowedRows({
 const { rows, totalH, cols, onScroll } = win
 
 // A new search or sort starts at the top.
-watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.sort], () => win.scrollToTop(), { deep: true })
+watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
 
 const currentIndex = computed(() => currentName.value ? lq.results.findIndex(v => v.name === currentName.value) : -1)
 
