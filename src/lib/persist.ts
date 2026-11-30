@@ -46,6 +46,7 @@ export const KEYS = {
   esSaved: def('ph:eroscripts.saved', 'data', 'Saved EroScripts posts'),
   esWishlist: def('ph:eroscripts.wishlist', 'data', 'Wishlist changes waiting for the forum'),
   esHideRules: def('ph:eroscripts.hideRules', 'data', 'EroScripts "always hide" rules'),
+  esDownloaded: def('ph:eroscripts.downloaded', 'data', 'EroScripts posts you have downloaded'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),
   statsDaily: def('ph:stats.daily', 'data', 'Watch time per day'),

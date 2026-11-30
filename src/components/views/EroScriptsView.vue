@@ -8,8 +8,9 @@ import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { isDownloaded } from '~/composables/useDownloaded'
 import { useFunscript } from '~/composables/useFunscript'
-import { hiddenTopics, hideTopic, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
+import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
@@ -1341,6 +1342,7 @@ async function download(topic: ESTopic, link: VideoLink) {
     tags: topic.tags,
     url: postUrl(topic),
     creator: topic.creator ?? undefined,
+    topicId: topic.id,
   })
   if (job.phase === 'done') {
     countMoment('download')
@@ -1671,14 +1673,14 @@ onBeforeUnmount(() => {
                   >
                     <span class="i-carbon-view-off text-[14px]" />
                   </span>
-                  <div v-if="isNew(t) || (onSaved && forumBookmarkIds.has(t.id))" class="flex gap-1 left-1.5 top-1.5 absolute">
-                    <UiBadge v-if="isNew(t)" v-tip="'Posted since you last opened EroScripts'" tone="accent" size="xs" solid>
-                      New
-                    </UiBadge>
-                    <UiBadge v-if="onSaved && forumBookmarkIds.has(t.id)" v-tip="'Bookmarked on the forum'" size="xs" solid icon="i-carbon-bookmark-filled">
-                      Forum
-                    </UiBadge>
-                  </div>
+                  <EroScriptsBadges
+                    :is-new="isNew(t)"
+                    :hidden="isHidden(t)"
+                    :forum="onSaved && forumBookmarkIds.has(t.id)"
+                    :downloaded="isDownloaded(t.id)"
+                    solid
+                    class="max-w-[calc(100%-3.5rem)] left-1.5 top-1.5 absolute"
+                  />
                   <span
                     v-tip="isSaved(t.id) ? 'Saved · click to unsave' : 'Save for later'"
                     role="button"
@@ -1754,12 +1756,13 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="flex flex-1 flex-col gap-1 min-w-0">
                   <p class="text-[13px] text-fg font-medium flex gap-1.5 min-w-0 items-center">
-                    <UiBadge v-if="isNew(t)" v-tip="'Posted since you last opened EroScripts'" tone="accent" size="xs">
-                      New
-                    </UiBadge>
-                    <UiBadge v-if="onSaved && forumBookmarkIds.has(t.id)" v-tip="'Bookmarked on the forum'" size="xs" icon="i-carbon-bookmark-filled">
-                      Forum
-                    </UiBadge>
+                    <EroScriptsBadges
+                      :is-new="isNew(t)"
+                      :hidden="isHidden(t)"
+                      :forum="onSaved && forumBookmarkIds.has(t.id)"
+                      :downloaded="isDownloaded(t.id)"
+                      class="shrink-0"
+                    />
                     <span class="truncate">{{ t.title }}</span>
                   </p>
                   <div class="text-[11.5px] text-fg-faint flex gap-3 items-center overflow-hidden">
@@ -1900,6 +1903,9 @@ onBeforeUnmount(() => {
                   {{ openTopic.title }}
                 </h2>
                 <div class="text-[12px] text-fg-muted flex flex-wrap gap-x-4 gap-y-1 items-center">
+                  <UiBadge v-if="isDownloaded(openTopic.id)" v-tip="'You downloaded this post'" size="xs" icon="i-carbon-checkmark-filled">
+                    Downloaded
+                  </UiBadge>
                   <button
                     v-if="openTopic.creator"
                     v-tip="`Script posts by ${openTopic.creator}`"

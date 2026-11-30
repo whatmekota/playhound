@@ -1,0 +1,28 @@
+<script setup lang="ts">
+/** The marks a topic carries in a list: Hidden, New, Forum and Downloaded. Draws nothing when it has none. */
+defineProps<{
+  isNew: boolean
+  hidden: boolean
+  forum: boolean
+  downloaded: boolean
+  /** Solid fills, for badges over a cover. */
+  solid?: boolean
+}>()
+</script>
+
+<template>
+  <div v-if="isNew || hidden || forum || downloaded" class="flex flex-wrap gap-1 items-center">
+    <UiBadge v-if="hidden" v-tip="'Hidden'" size="xs" :solid="solid" icon="i-carbon-view-off">
+      Hidden
+    </UiBadge>
+    <UiBadge v-if="isNew" v-tip="'Posted since you last opened EroScripts'" tone="accent" size="xs" :solid="solid">
+      New
+    </UiBadge>
+    <UiBadge v-if="forum" v-tip="'Bookmarked on the forum'" size="xs" :solid="solid" icon="i-carbon-bookmark-filled">
+      Forum
+    </UiBadge>
+    <UiBadge v-if="downloaded" v-tip="'You downloaded this post'" size="xs" :solid="solid" icon="i-carbon-checkmark-filled">
+      Downloaded
+    </UiBadge>
+  </div>
+</template>
