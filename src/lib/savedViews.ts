@@ -14,7 +14,7 @@ const MAX_VIEWS = 100
 const MAX_TAGS = 20
 const MAX_TEXT = 200
 
-const SORTS = ['latest', 'top', 'hot', 'saved'] as const
+const SORTS = ['latest', 'top', 'hot', 'saved', 'downloaded'] as const
 const PERIODS = ['daily', 'weekly', 'monthly', 'yearly', 'all'] as const
 
 export interface ViewTag { id: number, name: string, slug: string }

@@ -74,6 +74,7 @@ declare global {
   const dismissToast: typeof import('./src/composables/useToast').dismissToast
   const downloadPost: typeof import('./src/composables/usePostDownload').downloadPost
   const downloadedMarks: typeof import('./src/composables/useDownloaded').downloadedMarks
+  const downloadedTotal: typeof import('./src/composables/useDownloadedTopics').downloadedTotal
   const downloads: typeof import('./src/composables/usePostDownload').downloads
   const eagerComputed: typeof import('@vueuse/core').eagerComputed
   const effectScope: typeof import('vue').effectScope
@@ -319,6 +320,7 @@ declare global {
   const useDiscordPresence: typeof import('./src/composables/useDiscordPresence').useDiscordPresence
   const useDisplayMedia: typeof import('@vueuse/core').useDisplayMedia
   const useDocumentVisibility: typeof import('@vueuse/core').useDocumentVisibility
+  const useDownloadedTopics: typeof import('./src/composables/useDownloadedTopics').useDownloadedTopics
   const useDraggable: typeof import('@vueuse/core').useDraggable
   const useDropZone: typeof import('@vueuse/core').useDropZone
   const useElementBounding: typeof import('@vueuse/core').useElementBounding
@@ -677,6 +679,7 @@ declare module 'vue' {
     readonly dismissToast: UnwrapRef<typeof import('./src/composables/useToast')['dismissToast']>
     readonly downloadPost: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloadPost']>
     readonly downloadedMarks: UnwrapRef<typeof import('./src/composables/useDownloaded')['downloadedMarks']>
+    readonly downloadedTotal: UnwrapRef<typeof import('./src/composables/useDownloadedTopics')['downloadedTotal']>
     readonly downloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloads']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
@@ -922,6 +925,7 @@ declare module 'vue' {
     readonly useDiscordPresence: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['useDiscordPresence']>
     readonly useDisplayMedia: UnwrapRef<typeof import('@vueuse/core')['useDisplayMedia']>
     readonly useDocumentVisibility: UnwrapRef<typeof import('@vueuse/core')['useDocumentVisibility']>
+    readonly useDownloadedTopics: UnwrapRef<typeof import('./src/composables/useDownloadedTopics')['useDownloadedTopics']>
     readonly useDraggable: UnwrapRef<typeof import('@vueuse/core')['useDraggable']>
     readonly useDropZone: UnwrapRef<typeof import('@vueuse/core')['useDropZone']>
     readonly useElementBounding: UnwrapRef<typeof import('@vueuse/core')['useElementBounding']>

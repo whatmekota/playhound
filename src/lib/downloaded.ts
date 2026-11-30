@@ -11,6 +11,9 @@ export interface DownloadMark {
   at: number
   /** The saved file names (video and scripts), no paths. */
   files: string[]
+  /** The topic's title and cover when it was downloaded, so it can be listed without the index. Marks from before this have neither. */
+  title?: string
+  image?: string
 }
 
 /** By topic id as text (JSON keys). */
@@ -30,20 +33,27 @@ export function parseDownloaded(raw: unknown): DownloadedMap {
     out[id] = {
       at: v.at,
       files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === 'string') : [],
+      ...(typeof v.title === 'string' && v.title ? { title: v.title } : {}),
+      ...(typeof v.image === 'string' && v.image ? { image: v.image } : {}),
     }
   }
   return out
 }
 
-/** A finished download of `topicId`: marked, with the files it saved joined to those of earlier ones. */
-export function markDownloaded(map: DownloadedMap, topicId: number, files: readonly string[], at: number): DownloadedMap {
+/** What a download knows of its topic, kept on the mark. */
+export interface TopicInfo { title?: string, image?: string }
+
+/** A finished download of `topicId`: marked, with the files it saved joined to those of earlier ones (and its title and cover, the older kept when the new has none). */
+export function markDownloaded(map: DownloadedMap, topicId: number, files: readonly string[], at: number, info?: TopicInfo): DownloadedMap {
   const old = map[String(topicId)]
-  return { ...map, [String(topicId)]: { at, files: [...new Set([...(old?.files ?? []), ...files.map(baseName)])] } }
+  const title = info?.title || old?.title
+  const image = info?.image || old?.image
+  return { ...map, [String(topicId)]: { at, files: [...new Set([...(old?.files ?? []), ...files.map(baseName)])], ...(title ? { title } : {}), ...(image ? { image } : {}) } }
 }
 
 /** Only a job that finished marks its post: a failed or cancelled one leaves the map as it was. */
-export function markFromJob(map: DownloadedMap, topicId: number | undefined, job: { phase: string }, files: readonly string[], at: number): DownloadedMap {
-  return topicId !== undefined && job.phase === 'done' ? markDownloaded(map, topicId, files, at) : map
+export function markFromJob(map: DownloadedMap, topicId: number | undefined, job: { phase: string }, files: readonly string[], at: number, info?: TopicInfo): DownloadedMap {
+  return topicId !== undefined && job.phase === 'done' ? markDownloaded(map, topicId, files, at, info) : map
 }
 
 export const isDownloadedIn = (map: DownloadedMap, topicId: number) => String(topicId) in map

@@ -1,3 +1,4 @@
+import type { TopicInfo } from '~/lib/downloaded'
 import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
 import { isDownloadedIn, markFromJob, parseDownloaded } from '~/lib/downloaded'
@@ -16,8 +17,8 @@ export function isDownloaded(topicId: number) {
 }
 
 /** A download job ended: mark its post when it finished. */
-export function recordDownload(topicId: number | undefined, job: { phase: string }, files: readonly string[], at = Date.now()) {
-  const next = markFromJob(downloadedMarks.value, topicId, job, files, at)
+export function recordDownload(topicId: number | undefined, job: { phase: string }, files: readonly string[], at = Date.now(), info?: TopicInfo) {
+  const next = markFromJob(downloadedMarks.value, topicId, job, files, at, info)
   if (next !== downloadedMarks.value)
     stored.value = next
 }

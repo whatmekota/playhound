@@ -11,6 +11,7 @@ import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { isDownloaded } from '~/composables/useDownloaded'
+import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useLikes } from '~/composables/useLikes'
@@ -108,7 +109,7 @@ const compact = useCompactLayout()
 const topics = ref<ESTopic[]>([])
 const page = ref(0)
 const hasMore = ref(true)
-const sort = ref<'latest' | 'top' | 'hot' | 'saved'>('latest')
+const sort = ref<'latest' | 'top' | 'hot' | 'saved' | 'downloaded'>('latest')
 /** Top over which stretch of time. The forum's own default is all time. */
 const topPeriod = ref<TopPeriod>('all')
 const availableTags = ref<ESTag[]>([])
@@ -453,7 +454,7 @@ let loadedBase = ''
 
 async function loadTopics(reset = false) {
   // Saved posts are listed from storage; nothing to fetch.
-  if (sort.value === 'saved' || (!reset && (loading.value || !hasMore.value)))
+  if (sort.value === 'saved' || sort.value === 'downloaded' || (!reset && (loading.value || !hasMore.value)))
     return
   const seq = ++listSeq
   if (reset) {
@@ -488,7 +489,7 @@ async function loadTopics(reset = false) {
 }
 
 function reload() {
-  return creator.value ? byCreator.load(true) : searching.value ? doSearch() : sort.value === 'saved' ? loadBookmarks() : loadTopics(true)
+  return creator.value ? byCreator.load(true) : searching.value ? doSearch() : sort.value === 'saved' ? loadBookmarks() : sort.value === 'downloaded' ? loadFilterIndex() : loadTopics(true)
 }
 
 /** Add a tag to the filter, or take it off. */
@@ -797,14 +798,18 @@ const savedItems = computed(() => {
 /** Saved is showing, where forum bookmarks are marked as such. */
 const onSaved = computed(() => sort.value === 'saved' && !searching.value && !creator.value)
 
+/** Downloaded is showing: the posts downloaded here, newest first, from storage and the topic index. */
+const downloadedItems = useDownloadedTopics<ESTopic>()
+const onDownloaded = computed(() => sort.value === 'downloaded' && !searching.value && !creator.value)
+
 /** What the forum listed, hidden posts included. */
-const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : topics.value))
+const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : sort.value === 'downloaded' ? downloadedItems.value : topics.value))
 /** Saved: starred here or bookmarked on the forum. */
 const isWished = (id: number) => isSaved(id) || forumBookmarkIds.value.has(id)
 /** Saved lists everything you kept, the rest leaves out the hidden (the wishlisted stay while the Saved chip is on). */
-const unfiltered = computed(() => (onSaved.value ? listed.value : inChosenCategories(wishlistOn.value ? listed.value.filter(t => !isHidden(t) || isWished(t.id)) : visibleTopics(listed.value), categories.choice.value)))
+const unfiltered = computed(() => (onSaved.value || onDownloaded.value ? listed.value : inChosenCategories(wishlistOn.value ? listed.value.filter(t => !isHidden(t) || isWished(t.id)) : visibleTopics(listed.value), categories.choice.value)))
 /** Local filters narrow the list already loaded (no request). */
-const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value)
+const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value || onDownloaded.value)
 /** Why a topic opened before counts as updated, or null. */
 function updatedWhy(id: number) {
   const r = indexRecord(id)
@@ -849,11 +854,11 @@ async function pushStars() {
   if (!await pushExisting() && wishlistError.value)
     toast.error('Stopped bookmarking', { detail: `${wishlistError.value}. The rest waits for the next Sync.`, key: 'es-sync' })
 }
-const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : loading.value))
+const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : sort.value === 'downloaded' ? false : loading.value))
 
 // Infinite scroll: fetch the next page as the bottom comes into view.
 /** Whatever is listed has another page to fetch. */
-const canLoadMore = computed(() => (creator.value ? byCreator.state.more : searching.value ? search.state.more : sort.value !== 'saved' && hasMore.value))
+const canLoadMore = computed(() => (creator.value ? byCreator.state.more : searching.value ? search.state.more : sort.value !== 'saved' && sort.value !== 'downloaded' && hasMore.value))
 function loadMore() {
   if (proxyDown.value || !listed.value.length)
     return
@@ -861,7 +866,7 @@ function loadMore() {
     void byCreator.load(false)
   else if (searching.value)
     void search.load(false)
-  else if (sort.value !== 'saved')
+  else if (sort.value !== 'saved' && sort.value !== 'downloaded')
     void loadTopics(false)
 }
 const sentinel = ref<HTMLElement | null>(null)
@@ -1399,6 +1404,8 @@ async function download(topic: ESTopic, link: VideoLink) {
     url: postUrl(topic),
     creator: topic.creator ?? undefined,
     topicId: topic.id,
+    topicTitle: topic.title,
+    topicImage: topic.image_url ?? undefined,
   })
   if (job.phase === 'done') {
     countMoment('download')
@@ -1528,6 +1535,7 @@ onBeforeUnmount(() => {
                 { value: 'top', label: 'Top', icon: compact ? undefined : 'i-carbon-trophy' },
                 { value: 'hot', label: 'Hot', icon: compact ? undefined : 'i-carbon-fire' },
                 { value: 'saved', label: savedPosts.length ? `Saved · ${savedPosts.length}` : 'Saved', icon: compact ? undefined : 'i-carbon-star' },
+                { value: 'downloaded', label: downloadedTotal ? `Downloaded · ${downloadedTotal}` : 'Downloaded', icon: compact ? undefined : 'i-carbon-download' },
               ]"
             />
             <UiSelect v-if="sort === 'top'" v-model="topPeriod" v-tip="'Top over this time'" :size="compact ? 'sm' : 'md'" :options="PERIODS" />
@@ -1696,6 +1704,12 @@ onBeforeUnmount(() => {
               :description="signedIn
                 ? 'Star a post to keep it here: open it later to stream the video again, or download it with its scripts. Posts you bookmark on the forum show here too.'
                 : 'Star a post to keep it here: open it later to stream the video again, or download it with its scripts.'"
+            />
+            <UiEmpty
+              v-else-if="onDownloaded && !unfiltered.length"
+              icon="i-carbon-download"
+              title="Nothing downloaded yet"
+              description="Download a post's scripts and it will be listed here."
             />
             <UiEmpty
               v-else-if="!creator && !busy && !unfiltered.length && !error && !searching"
