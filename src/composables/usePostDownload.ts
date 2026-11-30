@@ -110,6 +110,9 @@ export interface DownloadRequest {
   creator?: string
   /** The forum topic this is from: a finished download marks it downloaded (kept after the job is gone). */
   topicId?: number
+  /** The forum topic's title and cover, kept on its downloaded mark so the Downloaded list can show it. */
+  topicTitle?: string
+  topicImage?: string
 }
 
 /** What the scripts' own metadata names: their tags and their creators, in either spelling. */
@@ -213,7 +216,7 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
     await res.body.pipeThrough(counter).pipeTo(out, { signal: abort.signal })
     job.received = received
     job.phase = 'done'
-    recordDownload(req.topicId, job, written)
+    recordDownload(req.topicId, job, written, undefined, { title: req.topicTitle, image: req.topicImage })
     // A failure here costs the tags, not the download.
     await tagSaved(names.video, req, files).catch(() => {})
     if (target.library)
