@@ -133,6 +133,23 @@ describe('the New toggle', () => {
     const again = await import('~/composables/useTopicFilters')
     expect(again.useTopicFilters(() => [n1, n2], SINCE).filters.value.onlyNew).toBe(true)
   })
+
+  it('opening a post marks it checked, and streamable only follows', async () => {
+    const { indexPost } = await import('~/lib/topicIndex')
+    const f = m.useTopicFilters(() => [t1, t2])
+    f.setStreamableOnly(true)
+    // Unchecked topics are included by default, so there is something to discover.
+    expect(f.shown.value.map(t => t.id)).toEqual([1, 2])
+    f.setIncludeUnchecked(false)
+    expect(f.shown.value).toEqual([])
+    expect(f.unchecked.value).toBe(2)
+    await indexPost(t1, 'text', undefined, ['https://gofile.io/d/abc'])
+    await m.loadFilterIndex()
+    expect(f.shown.value.map(t => t.id)).toEqual([1])
+    expect(f.unchecked.value).toBe(1)
+    f.setIncludeUnchecked(true)
+    expect(f.shown.value.map(t => t.id)).toEqual([1, 2])
+  })
 })
 
 describe('opening a topic', () => {

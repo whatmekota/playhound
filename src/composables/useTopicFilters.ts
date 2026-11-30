@@ -8,7 +8,7 @@ import { isSaved } from '~/composables/useSavedPosts'
 import { withDownloaded } from '~/lib/downloaded'
 import { topicDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
-import { activeFields, clearField, emptyReason, facetCounts, filterTopics, noFilters, parseFilters, PICK_FIELDS, toggleValue } from '~/lib/topicFilters'
+import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, noFilters, parseFilters, PICK_FIELDS, toggleValue, uncheckedCount } from '~/lib/topicFilters'
 import { markSeen, topicRecord } from '~/lib/topicIndex'
 
 /**
@@ -88,6 +88,9 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     return items().filter(t => keep.has(t.id))
   })
   const reason = computed(() => emptyReason(records.value, filters.value, since))
+  const unchecked = computed(() => uncheckedCount(records.value, filters.value, since))
+  /** What the streamable check would read now (see useStreamCheck.ts). */
+  const toCheck = computed(() => checkableTopics(records.value, filters.value, since))
   const set = (f: ReturnType<typeof noFilters>) => { stored.value = f }
   /** One count per field, worked out only when something reads it (a closed panel reads none). */
   const facets = Object.fromEntries(PICK_FIELDS.map(k => [k, computed(() => facetCounts(records.value, filters.value, k, since))])) as Record<PickField, ComputedRef<Facet[]>>
@@ -99,12 +102,16 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     active,
     shown,
     reason,
+    unchecked,
+    toCheck,
     facets: (field: PickField) => facets[field].value,
     toggle: (field: PickField, value: string) => set(toggleValue(filters.value, field, value)),
     setStatus: (s: Status[]) => set({ ...filters.value, status: s }),
     setDuration: (min: number | null, max: number | null) => set({ ...filters.value, minDuration: min, maxDuration: max }),
     setUnknown: (k: 'axes' | 'formats' | 'duration', on: boolean) => set({ ...filters.value, includeUnknown: { ...filters.value.includeUnknown, [k]: on } }),
     setNew: (on: boolean) => set({ ...filters.value, onlyNew: on }),
+    setStreamableOnly: (on: boolean) => set({ ...filters.value, streamableOnly: on }),
+    setIncludeUnchecked: (on: boolean) => set({ ...filters.value, includeUnchecked: on }),
     clearField: (k: FilterField) => set(clearField(filters.value, k)),
     clear: () => set(noFilters()),
   }

@@ -40,6 +40,7 @@ declare global {
   const axisPosition: typeof import('./src/composables/useTCode').axisPosition
   const bestMoment: typeof import('./src/composables/achievementEvents').bestMoment
   const chapterNameAt: typeof import('./src/composables/useClips').chapterNameAt
+  const checkSummary: typeof import('./src/composables/useStreamCheck').checkSummary
   const clearTapTempo: typeof import('./src/composables/useVideoBeat').clearTapTempo
   const closeFaceWindow: typeof import('./src/composables/useFaceScreen').closeFaceWindow
   const computed: typeof import('vue').computed
@@ -439,6 +440,7 @@ declare global {
   const useStepper: typeof import('@vueuse/core').useStepper
   const useStorage: typeof import('@vueuse/core').useStorage
   const useStorageAsync: typeof import('@vueuse/core').useStorageAsync
+  const useStreamCheck: typeof import('./src/composables/useStreamCheck').useStreamCheck
   const useStrokePad: typeof import('./src/composables/useStrokePad').useStrokePad
   const useStyleTag: typeof import('@vueuse/core').useStyleTag
   const useSupported: typeof import('@vueuse/core').useSupported
@@ -640,6 +642,7 @@ declare module 'vue' {
     readonly axisPosition: UnwrapRef<typeof import('./src/composables/useTCode')['axisPosition']>
     readonly bestMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['bestMoment']>
     readonly chapterNameAt: UnwrapRef<typeof import('./src/composables/useClips')['chapterNameAt']>
+    readonly checkSummary: UnwrapRef<typeof import('./src/composables/useStreamCheck')['checkSummary']>
     readonly clearTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['clearTapTempo']>
     readonly closeFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['closeFaceWindow']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
@@ -1039,6 +1042,7 @@ declare module 'vue' {
     readonly useStepper: UnwrapRef<typeof import('@vueuse/core')['useStepper']>
     readonly useStorage: UnwrapRef<typeof import('@vueuse/core')['useStorage']>
     readonly useStorageAsync: UnwrapRef<typeof import('@vueuse/core')['useStorageAsync']>
+    readonly useStreamCheck: UnwrapRef<typeof import('./src/composables/useStreamCheck')['useStreamCheck']>
     readonly useStrokePad: UnwrapRef<typeof import('./src/composables/useStrokePad')['useStrokePad']>
     readonly useStyleTag: UnwrapRef<typeof import('@vueuse/core')['useStyleTag']>
     readonly useSupported: UnwrapRef<typeof import('@vueuse/core')['useSupported']>

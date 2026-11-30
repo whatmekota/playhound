@@ -1,6 +1,6 @@
 import type { TopicRecord } from '~/lib/topicIndex'
 import { describe, expect, it } from 'vitest'
-import { activeFields, clearField, emptyReason, facetCounts, filterTopics, minutesToSeconds, noFilters, parseFilters, secondsToMinutes, toggleValue } from '~/lib/topicFilters'
+import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, minutesToSeconds, noFilters, parseFilters, secondsToMinutes, toggleValue, uncheckedCount } from '~/lib/topicFilters'
 
 const scored = (value: string | number, confidence = 0.9) => ({ value, confidence })
 function rec(id: number, o: Partial<TopicRecord> & { axes?: string, format?: string, duration?: number } = {}): TopicRecord {
@@ -164,11 +164,43 @@ describe('a hidden topic that is saved', () => {
     const f = pick({ status: ['wishlist'] })
     expect(ids(filterTopics(list, f))).toEqual([2])
     expect(count(f, 'tags')).toEqual({ a: 1 })
+    expect(uncheckedCount(list, f)).toBe(1)
   })
 })
 
-describe('new', () => {
+describe('streamable only and new', () => {
+  const stream = (value: 'yes' | 'no') => ({ props: { axes: scored('unknown'), format: scored('unknown'), duration: scored('unknown'), streamable: { value } } })
+  const list = [rec(1, stream('yes')), rec(2, stream('no')), rec(3), rec(4, { ...stream('yes'), hidden: true })]
   const SINCE = Date.parse('2026-11-01T00:00:00Z')
+
+  it('streamable only keeps topics whose first post has a streamable link', () => {
+    expect(ids(filterTopics(list, pick({ streamableOnly: true, includeUnchecked: false })))).toEqual([1])
+    expect(activeFields(pick({ streamableOnly: true }))).toEqual(['streamable'])
+    expect(ids(filterTopics(list, noFilters()))).toEqual([1, 2, 3])
+  })
+
+  it('unchecked topics are included by default and left out when switched off', () => {
+    const on = pick({ streamableOnly: true })
+    expect(noFilters().includeUnchecked).toBe(true)
+    expect(uncheckedCount(list, on)).toBe(1)
+    expect(ids(filterTopics(list, on))).toEqual([1, 3])
+    expect(ids(filterTopics(list, { ...on, includeUnchecked: false }))).toEqual([1])
+    // Only topics the other filters leave count as unchecked.
+    expect(uncheckedCount(list, { ...on, tags: ['nope'] })).toBe(0)
+  })
+
+  it('the checkable topics are the unchecked ones that know their first post', () => {
+    const topics = [rec(1, stream('yes')), rec(2, { firstPostId: 20 }), rec(3), rec(4, { firstPostId: 40, hidden: true })]
+    expect(ids(checkableTopics(topics, noFilters()))).toEqual([2])
+    expect(ids(checkableTopics(topics, pick({ tags: ['nope'] })))).toEqual([])
+  })
+
+  it('streamable only with nothing checked yet says what to press', () => {
+    const topics = [rec(1, { firstPostId: 10 }), rec(2, { firstPostId: 20 })]
+    const f = pick({ streamableOnly: true, includeUnchecked: false })
+    expect(emptyReason(topics, f)).toBe('None of the 2 listed topics have been checked yet. Press Check 2 topics.')
+    expect(emptyReason([rec(1, { firstPostId: 10 })], f)).toBe('None of the 1 listed topic has been checked yet. Press Check 1 topic.')
+  })
 
   it('new shows only unseen topics created since the last visit', () => {
     const fresh = '2026-11-20T10:00:00Z'
@@ -187,6 +219,6 @@ describe('new', () => {
     expect(activeFields(f)).toEqual([])
     const topics = [rec(1, { created: '2026-11-20T10:00:00Z' }), rec(2, { seenAt: 5 })]
     expect(ids(filterTopics(topics, f, SINCE))).toEqual([1, 2])
-    expect(parseFilters({ tags: ['x'] })).toMatchObject({ onlyNew: false })
+    expect(parseFilters({ tags: ['x'] })).toMatchObject({ onlyNew: false, streamableOnly: false, includeUnchecked: true })
   })
 })
