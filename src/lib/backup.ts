@@ -1,6 +1,6 @@
 import type { BackupStore, VideoMeta } from './idb'
 import type { SaveResult } from './saveFile'
-import { BACKUP_STORES, deleteDatabase, exportStore, importStore } from './idb'
+import { BACKUP_STORES, countStore, deleteDatabase, exportStore, importStore } from './idb'
 import { isOwnKey, NOT_BACKED_UP, runMigrations, SCHEMA_VERSION, storedSchema } from './persist'
 import { saveFile } from './saveFile'
 import { markSetupDone } from './setup'
@@ -184,10 +184,15 @@ export async function inventory(): Promise<StorageInventory> {
   let tagged = 0
   for (const name of BACKUP_STORES) {
     try {
-      const records = await exportStore(name)
-      idb.push({ store: name, records: records.length })
-      if (name === 'vidmeta')
+      // Only the videos' own records have to be read to count their tags; the rest are counted where they are stored.
+      if (name === 'vidmeta') {
+        const records = await exportStore(name)
+        idb.push({ store: name, records: records.length })
         tagged = countTagged(records)
+      }
+      else {
+        idb.push({ store: name, records: await countStore(name) })
+      }
     }
     catch {
       idb.push({ store: name, records: 0 })

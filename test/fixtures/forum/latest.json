@@ -1,0 +1,229 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "fixture_creator_a",
+      "name": "Fixture User 1",
+      "avatar_template": "/user_avatar/forum.example/fixture_creator_a/{size}/1_2.png"
+    },
+    {
+      "id": 2,
+      "username": "fixture_creator_b",
+      "name": "Fixture User 2",
+      "avatar_template": "/user_avatar/forum.example/fixture_creator_b/{size}/2_2.png"
+    },
+    {
+      "id": 3,
+      "username": "fixture_creator_c",
+      "name": "Fixture User 3",
+      "avatar_template": "/user_avatar/forum.example/fixture_creator_c/{size}/3_2.png"
+    },
+    {
+      "id": 4,
+      "username": "fixture_commenter_a",
+      "name": "Fixture User 4",
+      "avatar_template": "/user_avatar/forum.example/fixture_commenter_a/{size}/4_2.png"
+    },
+    {
+      "id": 5,
+      "username": "fixture_commenter_b",
+      "name": "Fixture User 5",
+      "avatar_template": "/user_avatar/forum.example/fixture_commenter_b/{size}/5_2.png"
+    }
+  ],
+  "primary_groups": [],
+  "flair_groups": [],
+  "topic_list": {
+    "can_create_topic": true,
+    "per_page": 30,
+    "top_tags": [],
+    "topics": [
+      {
+        "id": 903,
+        "title": "Fixture Script Delta - Request Thread",
+        "fancy_title": "Fixture Script Delta - Request Thread",
+        "slug": "fixture-script-delta-request-thread",
+        "posts_count": 2,
+        "reply_count": 1,
+        "highest_post_number": 2,
+        "image_url": null,
+        "created_at": "2026-10-04T08:00:00.000Z",
+        "last_posted_at": "2026-10-04T08:30:00.000Z",
+        "bumped": true,
+        "bumped_at": "2026-10-04T08:30:00.000Z",
+        "archetype": "regular",
+        "unseen": false,
+        "pinned": false,
+        "unpinned": null,
+        "visible": true,
+        "closed": false,
+        "archived": false,
+        "bookmarked": null,
+        "liked": null,
+        "tags": [],
+        "tags_descriptions": {},
+        "views": 30,
+        "like_count": 0,
+        "has_summary": false,
+        "last_poster_username": "fixture_commenter_b",
+        "category_id": 12,
+        "pinned_globally": false,
+        "featured_link": null,
+        "posters": [
+          {
+            "extras": null,
+            "description": "Original Poster",
+            "user_id": 4,
+            "primary_group_id": null,
+            "flair_group_id": null
+          },
+          {
+            "extras": "latest",
+            "description": "Most Recent Poster",
+            "user_id": 5,
+            "primary_group_id": null,
+            "flair_group_id": null
+          }
+        ]
+      },
+      {
+        "id": 902,
+        "title": "Fixture Script Gamma - Medium Pace Loop",
+        "fancy_title": "Fixture Script Gamma - Medium Pace Loop",
+        "slug": "fixture-script-gamma-medium-pace-loop",
+        "posts_count": 3,
+        "reply_count": 2,
+        "highest_post_number": 3,
+        "image_url": null,
+        "created_at": "2026-10-03T08:00:00.000Z",
+        "last_posted_at": "2026-10-03T12:00:00.000Z",
+        "bumped": true,
+        "bumped_at": "2026-10-03T12:00:00.000Z",
+        "archetype": "regular",
+        "unseen": false,
+        "pinned": false,
+        "unpinned": null,
+        "visible": true,
+        "closed": false,
+        "archived": false,
+        "bookmarked": null,
+        "liked": null,
+        "tags": [
+          "loop"
+        ],
+        "tags_descriptions": {},
+        "views": 60,
+        "like_count": 1,
+        "has_summary": false,
+        "last_poster_username": "fixture_commenter_a",
+        "category_id": 11,
+        "pinned_globally": false,
+        "featured_link": null,
+        "posters": [
+          {
+            "extras": null,
+            "description": "Original Poster",
+            "user_id": 3,
+            "primary_group_id": null,
+            "flair_group_id": null
+          },
+          {
+            "extras": "latest",
+            "description": "Most Recent Poster",
+            "user_id": 4,
+            "primary_group_id": null,
+            "flair_group_id": null
+          }
+        ]
+      },
+      {
+        "id": 901,
+        "title": "Fixture Script Beta - Fast Rhythm Pack",
+        "fancy_title": "Fixture Script Beta - Fast Rhythm Pack",
+        "slug": "fixture-script-beta-fast-rhythm-pack",
+        "posts_count": 1,
+        "reply_count": 0,
+        "highest_post_number": 1,
+        "image_url": "https://forum.example/uploads/default/optimized/3X/a/901/fixturehash901_2_690x388.jpeg",
+        "created_at": "2026-10-02T09:00:00.000Z",
+        "last_posted_at": "2026-10-02T09:00:00.000Z",
+        "bumped": true,
+        "bumped_at": "2026-10-02T09:00:00.000Z",
+        "archetype": "regular",
+        "unseen": false,
+        "pinned": false,
+        "unpinned": null,
+        "visible": true,
+        "closed": false,
+        "archived": false,
+        "bookmarked": null,
+        "liked": null,
+        "tags": [
+          "fast"
+        ],
+        "tags_descriptions": {},
+        "views": 80,
+        "like_count": 2,
+        "has_summary": false,
+        "last_poster_username": "fixture_creator_b",
+        "category_id": 10,
+        "pinned_globally": false,
+        "featured_link": null,
+        "posters": [
+          {
+            "extras": null,
+            "description": "Original Poster",
+            "user_id": 2,
+            "primary_group_id": null,
+            "flair_group_id": null
+          }
+        ]
+      },
+      {
+        "id": 900,
+        "title": "Fixture Script Alpha - Slow Teasing Edit",
+        "fancy_title": "Fixture Script Alpha - Slow Teasing Edit",
+        "slug": "fixture-script-alpha-slow-teasing-edit",
+        "posts_count": 1,
+        "reply_count": 0,
+        "highest_post_number": 1,
+        "image_url": "https://forum.example/uploads/default/optimized/3X/a/900/fixturehash900_2_690x388.jpeg",
+        "created_at": "2026-10-01T10:00:00.000Z",
+        "last_posted_at": "2026-10-01T10:00:00.000Z",
+        "bumped": true,
+        "bumped_at": "2026-10-01T10:00:00.000Z",
+        "archetype": "regular",
+        "unseen": false,
+        "pinned": false,
+        "unpinned": null,
+        "visible": true,
+        "closed": false,
+        "archived": false,
+        "bookmarked": null,
+        "liked": null,
+        "tags": [
+          "solo",
+          "slow"
+        ],
+        "tags_descriptions": {},
+        "views": 120,
+        "like_count": 4,
+        "has_summary": false,
+        "last_poster_username": "fixture_creator_a",
+        "category_id": 10,
+        "pinned_globally": false,
+        "featured_link": null,
+        "posters": [
+          {
+            "extras": null,
+            "description": "Original Poster",
+            "user_id": 1,
+            "primary_group_id": null,
+            "flair_group_id": null
+          }
+        ]
+      }
+    ],
+    "more_topics_url": "/latest?no_definitions=true&page=1"
+  }
+}
