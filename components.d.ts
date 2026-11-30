@@ -45,6 +45,7 @@ declare module 'vue' {
     ExternalPlaybackCard: typeof import('./src/components/player/ExternalPlaybackCard.vue')['default']
     FaceInspector: typeof import('./src/components/inspectors/FaceInspector.vue')['default']
     FilterChips: typeof import('./src/components/library/FilterChips.vue')['default']
+    ForumWriteBudget: typeof import('./src/components/shell/ForumWriteBudget.vue')['default']
     FunscriptTimeline: typeof import('./src/components/player/FunscriptTimeline.vue')['default']
     HeadsetInspector: typeof import('./src/components/inspectors/HeadsetInspector.vue')['default']
     HypnoInspector: typeof import('./src/components/inspectors/HypnoInspector.vue')['default']

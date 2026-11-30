@@ -1,7 +1,7 @@
 /**
  * The EroScripts forum (Discourse) as the EroScripts view reads it: the paths
- * it asks for and what it takes out of the answers. Read only: nothing here
- * writes to the forum or to anyone's account on it.
+ * it asks for and what it takes out of the answers. The one thing here that
+ * writes is forumWrite() (likes and bookmarks, one per user action).
  *
  * Checked against the live forum: topic lists take `tags[]` (with
  * `match_all_tags=true` for all of them) and, for Top, `period`; search pages
@@ -9,6 +9,8 @@
  * `/tags/filter/search.json`. Free Scripts itself only answers a signed-in
  * member; search and tag search answer anyone.
  */
+
+import { isAllowedWrite } from '../../server/forumWrite.mjs'
 
 export interface ForumTag { id: number, name: string, slug: string }
 
@@ -196,4 +198,129 @@ export function isNewSince(createdAt: string | null | undefined, since: number |
     return false
   const at = Date.parse(createdAt)
   return Number.isFinite(at) && at > since
+}
+
+// ─── Writes ──────────────────────────────────────────────────────────────────
+
+/** The write budget, in one place: the least time between two writes to the forum. */
+export const FORUM_WRITE_GAP_MS = 1500
+
+/** A request in whichever transport is in use (the local proxy, or the Android app's own). */
+export type ForumSend = (method: string, path: string, init: { headers: Record<string, string>, body?: string }) => Promise<Response>
+
+export type ForumWriteErrorKind = 'blocked' | 'signed-out' | 'rate-limited' | 'refused' | 'failed'
+
+export class ForumWriteError extends Error {
+  constructor(
+    readonly kind: ForumWriteErrorKind,
+    readonly status: number,
+    message: string,
+    /** Seconds until the forum (or the budget) allows another write. */
+    readonly retryAfter: number | null = null,
+  ) {
+    super(message)
+    this.name = 'ForumWriteError'
+  }
+}
+
+let lastWriteAt = 0
+let blockedUntil = 0
+
+export function resetForumWriteBudget() {
+  lastWriteAt = 0
+  blockedUntil = 0
+}
+
+/** The name=value pairs a response set: the proxy's X-ES-Set-Cookie, or the app's setCookies. */
+function cookiesSet(res: Response): string {
+  const fromProxy = res.headers.get('x-es-set-cookie')
+  if (fromProxy)
+    return fromProxy
+  return ((res as { setCookies?: string[] }).setCookies ?? []).map(c => c.split(';')[0]).join('; ')
+}
+
+/** `cookie` with the pairs of `fresh` on top: a cookie the forum just rotated replaces the old value of the same name. */
+function mergeCookies(cookie: string, fresh: string): string {
+  const pairs = new Map<string, string>()
+  for (const pair of `${cookie}; ${fresh}`.split(';')) {
+    const at = pair.indexOf('=')
+    if (at > 0)
+      pairs.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim())
+  }
+  return [...pairs].map(([name, value]) => `${name}=${value}`).join('; ')
+}
+
+async function failure(res: Response): Promise<ForumWriteError> {
+  // A write answered with a redirect (the session was lost) is never followed, so it arrives as a redirect or as status 0.
+  if (res.type === 'opaqueredirect' || res.status === 0 || (res.status >= 300 && res.status < 400))
+    return new ForumWriteError('signed-out', res.status, 'EroScripts redirected this write: you are probably signed out')
+  const data = await res.json().catch(() => null)
+  const said = Array.isArray(data?.errors) ? data.errors.join(' ') : (typeof data?.error === 'string' ? data.error : '')
+  if (res.status === 403)
+    return new ForumWriteError('signed-out', 403, 'EroScripts says you are signed out or not allowed to do this')
+  if (res.status === 429) {
+    const header = Number(res.headers.get('retry-after'))
+    const wait = header > 0 ? header : Number(data?.extras?.wait_seconds)
+    const retryAfter = wait > 0 ? Math.ceil(wait) : 60
+    blockedUntil = Date.now() + retryAfter * 1000
+    return new ForumWriteError('rate-limited', 429, `EroScripts is rate limiting you; try again in ${retryAfter}s`, retryAfter)
+  }
+  if (res.status === 422)
+    return new ForumWriteError('refused', 422, said || 'EroScripts refused this')
+  return new ForumWriteError('failed', res.status, said || `EroScripts answered ${res.status}`)
+}
+
+/**
+ * One forum write for one user action: a CSRF token (GET /session/csrf.json),
+ * then the write itself, never retried. Only the allow-listed likes and
+ * bookmarks go out; writes are spaced by FORUM_WRITE_GAP_MS and stop for as
+ * long as a 429 says. `cookie` is a pasted _t cookie; leave it out when the app
+ * has its own session. Resolves to the forum's JSON, or null for an empty answer.
+ */
+export async function forumWrite(
+  send: ForumSend,
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: Record<string, string | number | boolean>,
+  cookie = '',
+): Promise<any> {
+  if (!isAllowedWrite(method, path))
+    throw new ForumWriteError('blocked', 0, `${method} ${path} is not a write playhound makes`)
+  const now = Date.now()
+  if (now < blockedUntil)
+    throw new ForumWriteError('rate-limited', 429, 'EroScripts is still rate limiting you', Math.ceil((blockedUntil - now) / 1000))
+  if (now - lastWriteAt < FORUM_WRITE_GAP_MS)
+    throw new ForumWriteError('rate-limited', 0, 'Slow down a little', Math.ceil((lastWriteAt + FORUM_WRITE_GAP_MS - now) / 1000))
+  lastWriteAt = now
+
+  const cookieHeader = (c: string): Record<string, string> => (c ? { 'X-ES-Cookie': c } : {})
+  const tokenRes = await send('GET', '/session/csrf.json', { headers: { Accept: 'application/json', ...cookieHeader(cookie) } })
+  if (!tokenRes.ok)
+    throw await failure(tokenRes)
+  const token = (await tokenRes.json().catch(() => null))?.csrf
+  if (typeof token !== 'string' || !token)
+    throw new ForumWriteError('failed', tokenRes.status, 'EroScripts gave no CSRF token')
+  const session = cookiesSet(tokenRes)
+
+  const res = await send(method, path, {
+    headers: {
+      'Accept': 'application/json',
+      'X-CSRF-Token': token,
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } : {}),
+      ...cookieHeader(cookie && session ? mergeCookies(cookie, session) : cookie),
+    },
+    body: body ? new URLSearchParams(Object.entries(body).map(([k, v]) => [k, String(v)])).toString() : undefined,
+  })
+  if (!res.ok)
+    throw await failure(res)
+  const text = await res.text()
+  if (!text)
+    return null
+  try {
+    return JSON.parse(text)
+  }
+  catch {
+    throw new ForumWriteError('failed', res.status, 'EroScripts sent an unexpected answer')
+  }
 }

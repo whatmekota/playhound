@@ -1,9 +1,11 @@
+import type { ForumSend } from '~/lib/eroscripts'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blobPart } from '~/lib/android/folders'
 import { gofileWt, iwaraSources, megaDownloadRequest, pixeldrainFsFiles, pmvhavenVideo, resolvesOnAndroid, rule34Links, UA } from '~/lib/android/hosts'
 import { setMediaBase } from '~/lib/android/nativeFile'
 import { cookiesOf, forumProxyFetch, nativeFetch, proxyRequest } from '~/lib/android/net'
+import { forumWrite, resetForumWriteBudget } from '~/lib/eroscripts'
 
 const BASE = 'http://127.0.0.1:41234/tok/'
 
@@ -124,6 +126,85 @@ describe('nativeFetch', () => {
     // No pasted cookie: the app's own session.
     expect((seen[1].init.headers as Record<string, string>)['X-Ph-Jar']).toBe('1')
     expect(u(2)).toBe('https://pixeldrain.com/api/file/AbC123?download')
+  })
+
+  it('makes a forum write with its method, body and CSRF token, and no more than a like or a bookmark', async () => {
+    answer(new Response('{}'))
+    await forumProxyFetch('http://localhost:7071/bookmarks/7.json', { method: 'DELETE', headers: { 'X-CSRF-Token': 'tok', 'X-ES-Cookie': '_t=abc; _forum_session=s' } })
+    await forumProxyFetch('http://localhost:7071/bookmarks.json', { method: 'POST', body: 'bookmarkable_id=5', headers: { 'X-CSRF-Token': 'tok', 'Content-Type': 'application/x-www-form-urlencoded' } })
+    const own = (i: number) => seen[i].init.headers as Record<string, string>
+    const h = (i: number) => JSON.parse(decodeURIComponent(own(i)['X-Ph-Headers']))
+    expect(own(0)['X-Ph-Method']).toBe('DELETE')
+    expect(decodeURIComponent(new URL(seen[0].url).searchParams.get('u')!)).toBe('https://discuss.eroscripts.com/bookmarks/7.json')
+    expect(h(0)['X-CSRF-Token']).toBe('tok')
+    expect(h(0).Cookie).toBe('_t=abc; _forum_session=s')
+    expect(h(0).Origin).toBe('https://discuss.eroscripts.com')
+    expect(own(1)['X-Ph-Method']).toBe('POST')
+    expect(seen[1].init.method).toBe('POST')
+    expect(new TextDecoder().decode(seen[1].init.body as ArrayBuffer)).toBe('bookmarkable_id=5')
+    expect(own(1)['X-Ph-Jar']).toBe('1')
+    const calls = seen.length
+    await expect(forumProxyFetch('http://localhost:7071/posts.json', { method: 'POST', body: 'a=1' })).rejects.toThrow(TypeError)
+    await expect(forumProxyFetch('http://localhost:7071/pd/AbC123', { method: 'DELETE' })).rejects.toThrow(TypeError)
+    expect(seen).toHaveLength(calls)
+  })
+
+  const own = (i: number) => seen[i].init.headers as Record<string, string>
+  const sent = (i: number) => JSON.parse(decodeURIComponent(own(i)['X-Ph-Headers'])) as Record<string, string>
+
+  it('sends a like as a PUT with no body, as the forum\'s own page does', async () => {
+    answer(new Response('{}'))
+    await forumProxyFetch('http://localhost:7071/discourse-reactions/posts/1001/custom-reactions/heart/toggle.json', {
+      method: 'PUT',
+      headers: { 'X-CSRF-Token': 'tok', 'X-Requested-With': 'XMLHttpRequest' },
+    })
+    // The page asks the app's server with a GET (no body to carry); the real method rides in X-Ph-Method.
+    expect(seen[0].init.method).toBe('GET')
+    expect(seen[0].init.body).toBeUndefined()
+    expect(own(0)['X-Ph-Method']).toBe('PUT')
+    expect(decodeURIComponent(new URL(seen[0].url).searchParams.get('u')!)).toBe('https://discuss.eroscripts.com/discourse-reactions/posts/1001/custom-reactions/heart/toggle.json')
+    expect(sent(0)).toMatchObject({ 'Origin': 'https://discuss.eroscripts.com', 'Referer': 'https://discuss.eroscripts.com/', 'X-CSRF-Token': 'tok' })
+    expect(own(0)['X-Ph-Jar']).toBe('1')
+  })
+
+  it('hands the forum\'s 429 and its Retry-After back, so the write backs off', async () => {
+    answer(new Response('{"extras":{"wait_seconds":30}}', { status: 429, headers: { 'Retry-After': '30' } }))
+    const res = await forumProxyFetch('http://localhost:7071/bookmarks.json', { method: 'POST', body: 'bookmarkable_id=5', headers: { 'X-CSRF-Token': 'tok' } })
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('30')
+  })
+
+  describe('a like through forumWrite', () => {
+    const path = '/discourse-reactions/posts/1/custom-reactions/heart/toggle.json'
+    /** The app's server: the CSRF answer sets _forum_session (as X-Ph-Set-Cookie), then the like answers. */
+    function server() {
+      const csrf = new Response(JSON.stringify({ csrf: 'tok' }), { headers: { 'X-Ph-Set-Cookie': encodeURIComponent(JSON.stringify(['_forum_session=s1; path=/; HttpOnly'])) } })
+      let n = 0
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        seen.push({ url, init })
+        return n++ === 0 ? csrf : new Response('{"current_user_reaction":{"id":"heart"}}')
+      }))
+    }
+    const send: ForumSend = (method, p, init) => forumProxyFetch(`http://localhost:7071${p}`, { method, ...init })
+
+    it('uses the app\'s own session when no cookie was pasted', async () => {
+      resetForumWriteBudget()
+      server()
+      await forumWrite(send, 'PUT', path)
+      expect(seen.map((_, i) => own(i)['X-Ph-Method'])).toEqual(['GET', 'PUT'])
+      expect(seen.map((_, i) => own(i)['X-Ph-Jar'])).toEqual(['1', '1'])
+      expect(seen.map((_, i) => sent(i).Cookie)).toEqual([undefined, undefined])
+      expect(sent(1)['X-CSRF-Token']).toBe('tok')
+    })
+
+    it('uses the pasted cookie plus the session the CSRF answer set, and not the app\'s jar', async () => {
+      resetForumWriteBudget()
+      server()
+      await forumWrite(send, 'PUT', path, undefined, '_t=abc')
+      expect(seen.map((_, i) => own(i)['X-Ph-Jar'])).toEqual([undefined, undefined])
+      expect(sent(0).Cookie).toBe('_t=abc')
+      expect(sent(1).Cookie).toBe('_t=abc; _forum_session=s1')
+    })
   })
 })
 

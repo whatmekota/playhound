@@ -17,4 +17,10 @@ describe('plugin fetch in the Android app', () => {
     expect(nativeFetch).toHaveBeenCalledTimes(2)
     expect(forumProxyFetch).toHaveBeenCalledTimes(1)
   })
+
+  it('never lends a plugin the app\'s forum session', async () => {
+    nativeFetch.mockClear()
+    await pluginFetch('https://discuss.eroscripts.com/posts.json', { method: 'POST', body: 'x', jar: true } as RequestInit)
+    expect(nativeFetch).toHaveBeenCalledWith('https://discuss.eroscripts.com/posts.json', expect.objectContaining({ jar: false }))
+  })
 })
