@@ -1,0 +1,18 @@
+[
+  { "id": "n04", "kind": "title", "title": "Ep 3 at 7:30", "tags": [], "category": "Scripts", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n05", "kind": "title", "title": "Released 2021-05-04 at 10:15", "tags": [], "category": "Scripts", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n06", "kind": "post", "text": "Timing reference: example.invalid/watch?t=12:30 for the intro.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n07", "kind": "post", "text": "The big reveal happens at 7:30 in the video.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n09", "kind": "title", "title": "Sample Scene [Studio One] 2D", "tags": [], "category": "Scripts", "expected": { "axes": "unknown", "format": "2d", "duration": "unknown" } },
+  { "id": "n10", "kind": "post", "text": "Runtime 9:05, studio: Studio One\nnothing else", "expected": { "axes": "unknown", "format": "unknown", "duration": 545 } },
+  { "id": "n11", "kind": "post", "text": "Look at 7:45 long before the end, the pacing changes.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n12", "kind": "post", "text": "Dash - 14:22 is where the chorus starts, no length given.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n13", "kind": "post", "text": "Chapter 7:45 of the story is the best part.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n14", "kind": "post", "text": "Runs 12 minutes 90 seconds according to the broken player.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n15", "kind": "title", "title": "Sample Scene 7 min 75 s", "tags": [], "category": "Scripts", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n16", "kind": "title", "title": "Sample Scene 17 min 20 sec", "tags": [], "category": "Scripts", "expected": { "axes": "unknown", "format": "unknown", "duration": 1040 } },
+  { "id": "n17", "kind": "post", "text": "7:45 long wait before it starts.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n18", "kind": "post", "text": "8:20 min read, nice article.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n19", "kind": "post", "text": "Version 2:30 total rewrite of the script.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } },
+  { "id": "n20", "kind": "post", "text": "Time 12:30 long ago I made this.", "expected": { "axes": "unknown", "format": "unknown", "duration": "unknown" } }
+]
