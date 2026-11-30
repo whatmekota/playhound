@@ -62,6 +62,16 @@ export function detectStreamHost(href: string): StreamHost | null {
   return host
 }
 
+/** The first of these links that plays from a host playhound can stream, or null. */
+export function firstStreamHost(hrefs: Iterable<string>): StreamHost | null {
+  for (const href of hrefs) {
+    const host = detectStreamHost(href)
+    if (host)
+      return host
+  }
+  return null
+}
+
 /** What the proxy's /resolve answers. */
 export interface StreamSource {
   label: string

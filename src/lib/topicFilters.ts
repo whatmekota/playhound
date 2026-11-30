@@ -1,5 +1,5 @@
 import type { TopicRecord } from './topicIndex'
-import { isNewSince } from './eroscripts'
+import { isNewSince, STREAM_CHECK_MAX } from './eroscripts'
 import { isUpdated } from './wishlistView'
 
 /**
@@ -9,7 +9,7 @@ import { isUpdated } from './wishlistView'
  */
 export type PickField = 'tags' | 'categories' | 'creators' | 'axes' | 'formats' | 'status' | 'downloaded'
 export const PICK_FIELDS: readonly PickField[] = ['tags', 'categories', 'creators', 'axes', 'formats', 'status', 'downloaded']
-export type FilterField = PickField | 'duration' | 'new'
+export type FilterField = PickField | 'duration' | 'streamable' | 'new'
 export const STATUSES = ['unseen', 'seen', 'wishlist', 'updated'] as const
 export type Status = (typeof STATUSES)[number]
 export const STATUS_LABELS: Record<Status, string> = { unseen: 'Unseen', seen: 'Seen', wishlist: 'Saved', updated: 'Updated' }
@@ -29,6 +29,10 @@ export interface TopicFilters {
   maxDuration: number | null
   /** A topic whose property the classifier could not tell matches a filter on it only when this is on (default on). */
   includeUnknown: { axes: boolean, formats: boolean, duration: boolean }
+  /** Only topics whose first post has a link playhound can stream. */
+  streamableOnly: boolean
+  /** Topics whose first post was never opened (streamable unknown) match "streamable only" only when this is on (default on, so the list also shows topics that still need checking). */
+  includeUnchecked: boolean
   /**
    * The "New" half of the All | New toggle: topics the user has not opened (index seenAt is null)
    * and that were created after the previous visit to EroScripts (the same `since` the NEW ribbon
@@ -38,7 +42,7 @@ export interface TopicFilters {
 }
 
 export function noFilters(): TopicFilters {
-  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], downloaded: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, onlyNew: false }
+  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], downloaded: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, streamableOnly: false, includeUnchecked: true, onlyNew: false }
 }
 
 export const FIELD_LABELS: Record<FilterField, string> = {
@@ -50,6 +54,7 @@ export const FIELD_LABELS: Record<FilterField, string> = {
   status: 'Status',
   downloaded: 'Downloaded',
   duration: 'Duration',
+  streamable: 'Streamable',
   new: 'New',
 }
 
@@ -76,9 +81,18 @@ const VALUES: Record<PickField, (r: TopicRecord) => string[]> = {
   status: r => [r.seenAt === null ? 'unseen' : 'seen', ...(r.wishlisted ? ['wishlist'] : []), ...(isUpdated(r) ? ['updated'] : [])],
   downloaded: r => [r.downloaded ? 'downloaded' : 'not downloaded'],
 }
+/** Whether the first post has a streamable link: null until that post was opened. */
+export function streamableOf(r: TopicRecord): boolean | null {
+  const v = (r.props.streamable as { value?: unknown } | undefined)?.value
+  return v === 'yes' ? true : v === 'no' ? false : null
+}
 const UNKNOWABLE: Partial<Record<PickField, 'axes' | 'formats'>> = { axes: 'axes', formats: 'formats' }
 
 function matchesField(r: TopicRecord, f: TopicFilters, k: FilterField, since: number | null): boolean {
+  if (k === 'streamable') {
+    const s = streamableOf(r)
+    return !f.streamableOnly || (s === null ? f.includeUnchecked : s)
+  }
   if (k === 'new')
     return !f.onlyNew || (r.seenAt === null && isNewSince(r.created, since))
   if (k === 'duration') {
@@ -103,7 +117,7 @@ function matchesAll(r: TopicRecord, f: TopicFilters, skip?: FilterField, since: 
 /** The fields that have a pick or a range. */
 export function activeFields(f: TopicFilters): FilterField[] {
   return (Object.keys(FIELD_LABELS) as FilterField[]).filter(k =>
-    k === 'duration' ? f.minDuration !== null || f.maxDuration !== null : k === 'new' ? f.onlyNew : f[k].length > 0)
+    k === 'duration' ? f.minDuration !== null || f.maxDuration !== null : k === 'streamable' ? f.streamableOnly : k === 'new' ? f.onlyNew : f[k].length > 0)
 }
 
 /** Hidden topics are left out, except a saved one while the Saved chip is picked. Counts and the list use the same rule. */
@@ -155,6 +169,8 @@ export function facetCounts(records: readonly TopicRecord[], f: TopicFilters, fi
 }
 
 export function clearField(f: TopicFilters, k: FilterField): TopicFilters {
+  if (k === 'streamable')
+    return { ...f, streamableOnly: false, includeUnchecked: true }
   if (k === 'new')
     return { ...f, onlyNew: false }
   return k === 'duration' ? { ...f, minDuration: null, maxDuration: null } : { ...f, [k]: [] }
@@ -175,6 +191,16 @@ export function toggleValue(f: TopicFilters, field: PickField, value: string): T
   return { ...f, [field]: list.includes(value) ? list.filter(v => v !== value) : [...list, value] }
 }
 
+/** How many topics "streamable only" cannot judge yet (first post never opened), among those the other filters leave. */
+export function uncheckedCount(records: readonly TopicRecord[], f: TopicFilters, since: number | null = null): number {
+  return records.filter(r => visible(r, f) && streamableOf(r) === null && matchesAll(r, f, 'streamable', since)).length
+}
+
+/** The unchecked topics the streamable check could read (they know their first post), among those the other filters leave. */
+export function checkableTopics(records: readonly TopicRecord[], f: TopicFilters, since: number | null = null): TopicRecord[] {
+  return records.filter(r => r.firstPostId !== undefined && visible(r, f) && streamableOf(r) === null && matchesAll(r, f, 'streamable', since))
+}
+
 /** Why nothing is left, in words; '' when something is, or no filter is on. */
 export function emptyReason(records: readonly TopicRecord[], f: TopicFilters, since: number | null = null): string {
   const active = activeFields(f)
@@ -182,6 +208,11 @@ export function emptyReason(records: readonly TopicRecord[], f: TopicFilters, si
     return ''
   if (!records.some(r => visible(r, f)))
     return 'There are no topics here to filter.'
+  const unchecked = uncheckedCount(records, f, since)
+  const checkable = Math.min(checkableTopics(records, f, since).length, STREAM_CHECK_MAX)
+  // "Streamable only" with nothing checked yet is not a dead end: say what to press.
+  if (f.streamableOnly && !f.includeUnchecked && checkable && filterTopics(records, clearField(f, 'streamable'), since).length === unchecked)
+    return `None of the ${unchecked} listed ${unchecked === 1 ? 'topic has' : 'topics have'} been checked yet. Press Check ${checkable} ${checkable === 1 ? 'topic' : 'topics'}.`
   const alone = active
     .map(k => ({ k, n: filterTopics(records, clearField(f, k), since).length }))
     .filter(x => x.n > 0)
@@ -211,6 +242,8 @@ export function parseFilters(raw: unknown): TopicFilters {
     minDuration: secs(o.minDuration),
     maxDuration: secs(o.maxDuration),
     includeUnknown: { axes: u.axes !== false, formats: u.formats !== false, duration: u.duration !== false },
+    streamableOnly: o.streamableOnly === true,
+    includeUnchecked: o.includeUnchecked !== false,
     onlyNew: o.onlyNew === true,
   }
 }

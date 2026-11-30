@@ -141,6 +141,27 @@ describe('script properties on indexed topics', () => {
   })
 })
 
+describe('streamable on the index', () => {
+  it('opening a post marks it checked', async () => {
+    const store = memoryStore()
+    const a = { id: 21, title: 'Has a link', tags: [] }
+    const b = { id: 22, title: 'Only Patreon', tags: [] }
+    const c = { id: 23, title: 'Never opened', tags: [] }
+    await indexTopics([a, b, c], [], store)
+    expect(store.rows.get(21)!.props.streamable).toBeUndefined()
+    await indexPost(a, 'Download', store, ['https://patreon.com/x', 'https://pixeldrain.com/u/abc123'])
+    await indexPost(b, 'Support me', store, ['https://patreon.com/x'])
+    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain' })
+    expect(store.rows.get(22)!.props.streamable).toEqual({ value: 'no' })
+    expect(store.rows.get(23)!.props.streamable).toBeUndefined()
+    // A list loaded later does not forget it, and a post indexed without links does not set it.
+    await indexTopics([a], [], store)
+    await indexPost(c, 'Length: 5:00', store)
+    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain' })
+    expect(store.rows.get(23)!.props.streamable).toBeUndefined()
+  })
+})
+
 describe('stored and restored records', () => {
   const rec = (over: Partial<TopicRecord> = {}): TopicRecord => ({ ...topicRecord({ id: 1, title: 'Example title', tags: ['vr'] })!, ...over })
 

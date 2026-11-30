@@ -219,6 +219,12 @@ export function isNewSince(createdAt: string | null | undefined, since: number |
   return Number.isFinite(at) && at > since
 }
 
+// ─── Reads ───────────────────────────────────────────────────────────────────
+
+/** The read budget for the streamable check: the least time between two reads it makes, and the most topics one click checks. */
+export const FORUM_READ_GAP_MS = 1500
+export const STREAM_CHECK_MAX = 60
+
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
 /** The write budget, in one place: the least time between two writes to the forum. */

@@ -3,6 +3,7 @@ import type { useTopicFilters } from '~/composables/useTopicFilters'
 import type { Facet, PickField } from '~/lib/topicFilters'
 import { computed, ref } from 'vue'
 import { useScriptCategories } from '~/composables/useScriptCategories'
+import { checkSummary, useStreamCheck } from '~/composables/useStreamCheck'
 import { categoryLabel, FREE_CATEGORY, PAID_CATEGORY } from '~/lib/scriptCategories'
 import { minutesToSeconds, secondsToMinutes } from '~/lib/topicFilters'
 
@@ -11,7 +12,7 @@ import { minutesToSeconds, secondsToMinutes } from '~/lib/topicFilters'
  * nothing is left. Status holds the personal chips: Saved (the starred posts, same as the Saved
  * list) and Updated (opened before, changed since).
  */
-const props = defineProps<{ f: ReturnType<typeof useTopicFilters> }>()
+const props = defineProps<{ f: ReturnType<typeof useTopicFilters>, fetchPost?: (postId: number, signal?: AbortSignal) => Promise<Response>, signedIn?: boolean }>()
 
 const SECTIONS: { field: PickField, label: string, unknown?: 'axes' | 'formats' }[] = [
   { field: 'status', label: 'Status' },
@@ -39,6 +40,9 @@ function setRange(which: 'min' | 'max', v: string | number) {
   const { minDuration, maxDuration } = props.f.filters.value
   props.f.setDuration(which === 'min' ? secs : minDuration, which === 'max' ? secs : maxDuration)
 }
+
+/** "Streamable only" needs each post read once: one click, one bounded run (streamCheck.ts). */
+const check = useStreamCheck({ candidates: () => props.f.toCheck.value, fetchPost: (id, signal) => props.fetchPost!(id, signal), signedIn: () => !!props.signedIn })
 </script>
 
 <template>
@@ -73,13 +77,47 @@ function setRange(which: 'min' | 'max', v: string | number) {
       </div>
     </div>
 
-    <div class="flex flex-col gap-1" role="group" aria-label="New">
-      <UiSegmented
-        :model-value="f.filters.value.onlyNew ? 'new' : 'all'"
-        :options="[{ value: 'all', label: 'All', title: 'Every topic in the list' }, { value: 'new', label: 'New', title: 'Topics you have not opened that were posted since you last opened EroScripts' }]"
-        size="xs"
-        @update:model-value="(v: string) => f.setNew(v === 'new')"
-      />
+    <div class="flex flex-col gap-1" role="group" aria-label="New and streamable">
+      <div class="flex gap-3 items-center">
+        <UiSegmented
+          :model-value="f.filters.value.onlyNew ? 'new' : 'all'"
+          :options="[{ value: 'all', label: 'All', title: 'Every topic in the list' }, { value: 'new', label: 'New', title: 'Topics you have not opened that were posted since you last opened EroScripts' }]"
+          size="xs"
+          @update:model-value="(v: string) => f.setNew(v === 'new')"
+        />
+        <UiSwitch
+          :model-value="f.filters.value.streamableOnly"
+          size="sm"
+          label="Streamable only"
+          class="!w-auto"
+          @update:model-value="(on: boolean) => f.setStreamableOnly(on)"
+        />
+        <UiSwitch
+          v-if="f.filters.value.streamableOnly"
+          :model-value="f.filters.value.includeUnchecked"
+          size="sm"
+          label="Include unchecked"
+          class="!w-auto"
+          @update:model-value="(on: boolean) => f.setIncludeUnchecked(on)"
+        />
+      </div>
+      <span v-if="f.filters.value.streamableOnly" class="hint">
+        {{ f.unchecked.value }} {{ f.unchecked.value === 1 ? 'topic' : 'topics' }} not checked yet - open a post to check it{{ fetchPost ? ', or check them here' : '' }}.
+      </span>
+      <div v-if="f.filters.value.streamableOnly && fetchPost" class="flex flex-col gap-1">
+        <div class="flex gap-2 items-center">
+          <UiButton size="xs" variant="subtle" :disabled="check.running.value || !check.count.value || !signedIn" @click="check.run()">
+            Check {{ check.count.value }} {{ check.count.value === 1 ? 'topic' : 'topics' }}
+          </UiButton>
+          <UiButton v-if="check.running.value" size="xs" variant="ghost" @click="check.cancel()">
+            Cancel
+          </UiButton>
+          <span v-if="check.running.value" class="hint" role="status">Checking {{ check.progress.value.done }} / {{ check.progress.value.total }} …</span>
+          <span v-else-if="check.result.value" class="hint" role="status">{{ checkSummary(check.result.value) }}</span>
+          <span v-else-if="!signedIn" class="hint">Sign in to EroScripts to check topics.</span>
+        </div>
+        <span class="hint">The forum does not say which topics have a video playhound can stream, so each post has to be read once. One request every 1.5 s, you can cancel.</span>
+      </div>
     </div>
 
     <div class="flex flex-col gap-1" role="group" aria-label="Opened topics">

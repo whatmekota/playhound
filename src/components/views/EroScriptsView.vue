@@ -30,6 +30,7 @@ import { isAndroidApp } from '~/lib/platform'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
+import { linkHrefs } from '~/lib/streamCheck'
 import { detectStreamHost } from '~/lib/streamHosts'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason, WISHLIST_SORTS } from '~/lib/wishlistView'
@@ -281,7 +282,7 @@ const needsSession = ref(false)
 const UNREACHABLE_RETRIES_MS = [800, 2500]
 
 /** A request for the local proxy; in the Android app, the app makes it as the proxy would. */
-async function viaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string } = {}): Promise<Response> {
+async function viaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal } = {}): Promise<Response> {
   if (androidNet) {
     const net = await androidNet
     return url.startsWith(PROXY) ? net.forumProxyFetch(url, { headers, ...init }) : net.nativeFetch(url, { headers, ...init })
@@ -341,6 +342,12 @@ function fail(e: any, fallback: string) {
     error.value = `Could not reach EroScripts: ${e.message}`
   else
     error.value = e?.message ?? fallback
+}
+
+/** One first post's JSON for the streamable check (streamCheck.ts); the raw response, so a 429 can be seen. */
+async function fetchPost(postId: number, signal?: AbortSignal) {
+  await esReady
+  return viaProxy(`${PROXY}/posts/${postId}.json`, { Accept: 'application/json', ...cookieHeader.value }, { signal })
 }
 
 /** A forum write (likes, bookmarks) in whichever transport is in use. */
@@ -1070,7 +1077,7 @@ async function loadDetail(topic: ESTopic) {
 
     const div = parsePost(first.cooked)
     // What the post says (a "Length:" line) adds to what the title said; nothing is requested.
-    indexPost(topic, div.textContent ?? '').then(() => loadFilterIndex([topic.id])).catch(() => {})
+    indexPost(topic, div.textContent ?? '', undefined, linkHrefs(div)).then(() => loadFilterIndex([topic.id])).catch(() => {})
 
     // Anchor text usually carries the real filename; the href is often a hash.
     // Uploads are linked relative to the forum (`/uploads/short-url/…`), and
@@ -1622,7 +1629,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
-            <EroScriptsFilters v-if="showFilters" :f="topicFilters" class="mb-4" />
+            <EroScriptsFilters v-if="showFilters" :f="topicFilters" :fetch-post="fetchPost" :signed-in="signedIn" class="mb-4" />
             <!-- Error -->
             <Transition name="t-collapse">
               <div v-if="error">

@@ -1,6 +1,7 @@
 import { originalPoster } from './eroscripts'
 import { topicDb } from './idb'
 import { classifyPost, classifyTitle } from './scriptProps'
+import { firstStreamHost } from './streamHosts'
 
 /**
  * What the EroScripts lists the user has already opened showed.
@@ -32,6 +33,8 @@ export interface TopicRecord {
   props: Record<string, unknown>
   /** Laid on by the view from the downloaded marks (see downloaded.ts) before filtering; never stored. */
   downloaded?: boolean
+  /** The first post's id (a list's topic_post_id): what the streamable check reads (streamCheck.ts). Absent when no list said. */
+  firstPostId?: number
 }
 
 /** Where records live: IndexedDB in the app, a Map in tests. */
@@ -81,6 +84,7 @@ export function topicRecord(t: any, users: readonly { id: number, username: stri
     image: typeof t.image_url === 'string' ? t.image_url : null,
     seenAt: null,
     hidden: false,
+    ...(num(t.topic_post_id) !== null && { firstPostId: num(t.topic_post_id)! }),
     // The forum list carries a category id, not its name, so the classifier gets the title and tags only.
     props: { ...classifyTitle({ title: String(t.title), tags: tagsOf(t), category: '' }) },
   }
@@ -100,6 +104,7 @@ export function mergeRecord(old: TopicRecord | undefined, fresh: TopicRecord): T
     image: fresh.image ?? old.image,
     seenAt: old.seenAt,
     hidden: old.hidden,
+    ...((fresh.firstPostId ?? old.firstPostId) !== undefined && { firstPostId: fresh.firstPostId ?? old.firstPostId }),
     ...(old.lastSeen && { lastSeen: old.lastSeen }),
     props: mergeProps(old.props, fresh.props),
   }
@@ -147,9 +152,19 @@ export function setHidden(topic: any, hidden: boolean, store: TopicStore = topic
   return touch(topic, () => ({ hidden }), store)
 }
 
-/** A first post the view already has: what its text says (a "Length:" line) adds to what the title said. No request. */
-export function indexPost(topic: any, text: string, store: TopicStore = topicDb) {
-  return touch(topic, r => ({ props: mergeProps(r.props, classifyPost(text) as unknown as Record<string, unknown>) }), store)
+/**
+ * A first post the view already has: what its text says (a "Length:" line) adds to what the title said.
+ * With `hrefs` (the post's links) it also records whether one is streamable: props.streamable is
+ * { value: 'yes', host } or { value: 'no' }, absent until a post was opened. No request.
+ */
+export function indexPost(topic: any, text: string, store: TopicStore = topicDb, hrefs?: Iterable<string>) {
+  const host = hrefs ? firstStreamHost(hrefs) : undefined
+  return touch(topic, r => ({
+    props: {
+      ...mergeProps(r.props, classifyPost(text) as unknown as Record<string, unknown>),
+      ...(hrefs ? { streamable: host ? { value: 'yes', host: host.id } : { value: 'no' } } : {}),
+    },
+  }), store)
 }
 
 /** A record as the lists draw a topic (the forum's own field names). */
@@ -165,5 +180,6 @@ export function topicFromRecord(r: TopicRecord) {
     like_count: r.likeCount,
     views: r.views,
     image_url: r.image,
+    ...(r.firstPostId !== undefined && { topic_post_id: r.firstPostId }),
   }
 }
