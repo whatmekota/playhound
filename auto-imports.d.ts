@@ -35,6 +35,7 @@ declare global {
   const arrangeGrid: typeof import('./src/composables/wallGeometry').arrangeGrid
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const autoResetRef: typeof import('@vueuse/core').autoResetRef
+  const avatarFor: typeof import('./src/composables/useAvatars').avatarFor
   const axisOutput: typeof import('./src/composables/useTCode').axisOutput
   const axisOutputAt: typeof import('./src/composables/useTCode').axisOutputAt
   const axisPosition: typeof import('./src/composables/useTCode').axisPosition
@@ -105,7 +106,9 @@ declare global {
   const holdToast: typeof import('./src/composables/useToast').holdToast
   const hostFaceScreens: typeof import('./src/composables/useFaceScreen').hostFaceScreens
   const ignorableWatch: typeof import('@vueuse/core').ignorableWatch
+  const indexCount: typeof import('./src/composables/useTopicFilters').indexCount
   const indexRecord: typeof import('./src/composables/useTopicFilters').indexRecord
+  const indexRecords: typeof import('./src/composables/useTopicFilters').indexRecords
   const inject: typeof import('vue').inject
   const injectLocal: typeof import('@vueuse/core').injectLocal
   const installYtdlp: typeof import('./src/composables/useStreams').installYtdlp
@@ -198,6 +201,7 @@ declare global {
   const refreshSessionStatus: typeof import('./src/composables/useAndroidSession').refreshSessionStatus
   const refreshYtdlp: typeof import('./src/composables/useStreams').refreshYtdlp
   const releaseToast: typeof import('./src/composables/useToast').releaseToast
+  const rememberAvatars: typeof import('./src/composables/useAvatars').rememberAvatars
   const remoteRoom: typeof import('./src/composables/useRemoteLink').remoteRoom
   const remoteUrl: typeof import('./src/composables/useRemoteLink').remoteUrl
   const removeHideRule: typeof import('./src/composables/useHiddenTopics').removeHideRule
@@ -263,6 +267,7 @@ declare global {
   const unrefElement: typeof import('@vueuse/core').unrefElement
   const until: typeof import('@vueuse/core').until
   const useActiveElement: typeof import('@vueuse/core').useActiveElement
+  const useAllTopics: typeof import('./src/composables/useAllTopics').useAllTopics
   const useAndroidSession: typeof import('./src/composables/useAndroidSession').useAndroidSession
   const useAnimate: typeof import('@vueuse/core').useAnimate
   const useAnyDevice: typeof import('./src/composables/useAnyDevice').useAnyDevice
@@ -353,6 +358,7 @@ declare global {
   const useIdle: typeof import('@vueuse/core').useIdle
   const useIdleChrome: typeof import('./src/composables/useIdleChrome').useIdleChrome
   const useImage: typeof import('@vueuse/core').useImage
+  const useIndexCrawl: typeof import('./src/composables/useIndexCrawl').useIndexCrawl
   const useInfiniteScroll: typeof import('@vueuse/core').useInfiniteScroll
   const useIntersectionObserver: typeof import('@vueuse/core').useIntersectionObserver
   const useInterval: typeof import('@vueuse/core').useInterval
@@ -640,6 +646,7 @@ declare module 'vue' {
     readonly arrangeGrid: UnwrapRef<typeof import('./src/composables/wallGeometry')['arrangeGrid']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
+    readonly avatarFor: UnwrapRef<typeof import('./src/composables/useAvatars')['avatarFor']>
     readonly axisOutput: UnwrapRef<typeof import('./src/composables/useTCode')['axisOutput']>
     readonly axisOutputAt: UnwrapRef<typeof import('./src/composables/useTCode')['axisOutputAt']>
     readonly axisPosition: UnwrapRef<typeof import('./src/composables/useTCode')['axisPosition']>
@@ -710,7 +717,9 @@ declare module 'vue' {
     readonly holdToast: UnwrapRef<typeof import('./src/composables/useToast')['holdToast']>
     readonly hostFaceScreens: UnwrapRef<typeof import('./src/composables/useFaceScreen')['hostFaceScreens']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
+    readonly indexCount: UnwrapRef<typeof import('./src/composables/useTopicFilters')['indexCount']>
     readonly indexRecord: UnwrapRef<typeof import('./src/composables/useTopicFilters')['indexRecord']>
+    readonly indexRecords: UnwrapRef<typeof import('./src/composables/useTopicFilters')['indexRecords']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly installYtdlp: UnwrapRef<typeof import('./src/composables/useStreams')['installYtdlp']>
@@ -803,6 +812,7 @@ declare module 'vue' {
     readonly refreshSessionStatus: UnwrapRef<typeof import('./src/composables/useAndroidSession')['refreshSessionStatus']>
     readonly refreshYtdlp: UnwrapRef<typeof import('./src/composables/useStreams')['refreshYtdlp']>
     readonly releaseToast: UnwrapRef<typeof import('./src/composables/useToast')['releaseToast']>
+    readonly rememberAvatars: UnwrapRef<typeof import('./src/composables/useAvatars')['rememberAvatars']>
     readonly remoteRoom: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteRoom']>
     readonly remoteUrl: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteUrl']>
     readonly removeHideRule: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['removeHideRule']>
@@ -868,6 +878,7 @@ declare module 'vue' {
     readonly unrefElement: UnwrapRef<typeof import('@vueuse/core')['unrefElement']>
     readonly until: UnwrapRef<typeof import('@vueuse/core')['until']>
     readonly useActiveElement: UnwrapRef<typeof import('@vueuse/core')['useActiveElement']>
+    readonly useAllTopics: UnwrapRef<typeof import('./src/composables/useAllTopics')['useAllTopics']>
     readonly useAndroidSession: UnwrapRef<typeof import('./src/composables/useAndroidSession')['useAndroidSession']>
     readonly useAnimate: UnwrapRef<typeof import('@vueuse/core')['useAnimate']>
     readonly useAnyDevice: UnwrapRef<typeof import('./src/composables/useAnyDevice')['useAnyDevice']>
@@ -958,6 +969,7 @@ declare module 'vue' {
     readonly useIdle: UnwrapRef<typeof import('@vueuse/core')['useIdle']>
     readonly useIdleChrome: UnwrapRef<typeof import('./src/composables/useIdleChrome')['useIdleChrome']>
     readonly useImage: UnwrapRef<typeof import('@vueuse/core')['useImage']>
+    readonly useIndexCrawl: UnwrapRef<typeof import('./src/composables/useIndexCrawl')['useIndexCrawl']>
     readonly useInfiniteScroll: UnwrapRef<typeof import('@vueuse/core')['useInfiniteScroll']>
     readonly useIntersectionObserver: UnwrapRef<typeof import('@vueuse/core')['useIntersectionObserver']>
     readonly useInterval: UnwrapRef<typeof import('@vueuse/core')['useInterval']>

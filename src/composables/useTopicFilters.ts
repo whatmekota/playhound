@@ -51,6 +51,14 @@ export async function loadFilterIndex(ids?: readonly number[]) {
   catch {}
 }
 
+/** How many topics the index holds. */
+export const indexCount = computed(() => index.value.size)
+
+/** Every topic the index holds, as the lists present them: the All topics list. */
+export function indexRecords(): TopicRecord[] {
+  return Array.from(index.value.values(), present)
+}
+
 /** What the index holds on a topic, for what the lists mark on it (updated, last activity). */
 export function indexRecord(id: number) {
   const r = index.value.get(id)
@@ -81,6 +89,8 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     return r ? [{ ...present(r), wishlisted: wished(t.id), ...(keepHidden() && { hidden: false }) }] : []
   }), downloadedMarks.value))
   const active = computed(() => activeFields(filters.value))
+  /** How many topics the list holds before filtering. */
+  const total = computed(() => items().length)
   const shown = computed(() => {
     if (!active.value.length)
       return items()
@@ -100,6 +110,7 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     openedLeave,
     setOpenedLeave: (on: boolean) => { openedLeave.value = on },
     active,
+    total,
     shown,
     reason,
     unchecked,

@@ -3,24 +3,28 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 </script>
 
 <script setup lang="ts">
+import type { AllSort } from '~/lib/allTopics'
 import type { BookmarkTopic, ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
 import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
+import { useAllTopics } from '~/composables/useAllTopics'
+import { rememberAvatars } from '~/composables/useAvatars'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { isDownloaded } from '~/composables/useDownloaded'
 import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
+import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
 import { toast } from '~/composables/useToast'
-import { indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
+import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
@@ -34,8 +38,9 @@ import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
 import { detectStreamHost } from '~/lib/streamHosts'
+import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
-import { sortWishlist, starTargetId, updatedReason, WISHLIST_SORTS } from '~/lib/wishlistView'
+import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -109,9 +114,12 @@ const compact = useCompactLayout()
 const topics = ref<ESTopic[]>([])
 const page = ref(0)
 const hasMore = ref(true)
-const sort = ref<'latest' | 'top' | 'hot' | 'saved' | 'downloaded'>('latest')
+/** 'all' is every topic of the local index (searched and filtered here); 'saved' and 'downloaded' are lists kept here. */
+const sort = ref<'latest' | 'top' | 'hot' | 'all' | 'saved' | 'downloaded'>('latest')
 /** Top over which stretch of time. The forum's own default is all time. */
 const topPeriod = ref<TopPeriod>('all')
+/** How All topics is ordered. */
+const allSort = ref<AllSort>('activity')
 const availableTags = ref<ESTag[]>([])
 /** The tags to filter by: a post must have all of them. */
 const selectedTags = ref<ESTag[]>([])
@@ -122,13 +130,6 @@ const openTopic = ref<ESTopic | null>(null)
 const creator = ref<string | null>(null)
 const creatorOrder = ref<SearchOrder>('newest')
 
-const PERIODS: { value: TopPeriod, label: string }[] = [
-  { value: 'daily', label: 'Today' },
-  { value: 'weekly', label: 'This week' },
-  { value: 'monthly', label: 'This month' },
-  { value: 'yearly', label: 'This year' },
-  { value: 'all', label: 'All time' },
-]
 const SEARCH_ORDERS: { value: SearchOrder, label: string }[] = [
   { value: 'relevance', label: 'Best match' },
   { value: 'newest', label: 'Newest' },
@@ -452,9 +453,16 @@ let listSeq = 0
 /** The list path the topics on screen were loaded from: a category change under a search or a creator list leaves them behind it. */
 let loadedBase = ''
 
+/** The topics of one list answer, in the chosen categories, with who posted each; the authors' pictures are kept on the way. */
+function listFromAnswer(data: any): ESTopic[] {
+  const users = data?.users ?? []
+  rememberAvatars(users)
+  return inChosenCategories<ESTopic>((data?.topic_list?.topics ?? []).map((t: any) => ({ ...t, creator: originalPoster(t, users) })), categories.choice.value, needsStrict(categories.choice.value))
+}
+
 async function loadTopics(reset = false) {
-  // Saved posts are listed from storage; nothing to fetch.
-  if (sort.value === 'saved' || sort.value === 'downloaded' || (!reset && (loading.value || !hasMore.value)))
+  // Saved, Downloaded and All topics are listed from storage; nothing to fetch.
+  if (sort.value === 'saved' || sort.value === 'downloaded' || sort.value === 'all' || (!reset && (loading.value || !hasMore.value)))
     return
   const seq = ++listSeq
   if (reset) {
@@ -469,8 +477,7 @@ async function loadTopics(reset = false) {
     const data = await apiFetch(topicListPath(categories.base.value, { sort: sort.value, tags, period: topPeriod.value, page: page.value }))
     if (seq !== listSeq)
       return
-    const users = data?.users ?? []
-    const list: ESTopic[] = inChosenCategories<ESTopic>((data?.topic_list?.topics ?? []).map((t: any) => ({ ...t, creator: originalPoster(t, users) })), categories.choice.value, needsStrict(categories.choice.value))
+    const list = listFromAnswer(data)
     if (reset && !tags.length && data?.topic_list?.top_tags?.length)
       availableTags.value = data.topic_list.top_tags
     topics.value = reset ? list : mergeById(topics.value, list)
@@ -489,7 +496,7 @@ async function loadTopics(reset = false) {
 }
 
 function reload() {
-  return creator.value ? byCreator.load(true) : searching.value ? doSearch() : sort.value === 'saved' ? loadBookmarks() : sort.value === 'downloaded' ? loadFilterIndex() : loadTopics(true)
+  return creator.value ? byCreator.load(true) : searching.value ? doSearch() : sort.value === 'saved' ? loadBookmarks() : sort.value === 'downloaded' || sort.value === 'all' ? loadFilterIndex() : loadTopics(true)
 }
 
 /** Add a tag to the filter, or take it off. */
@@ -567,6 +574,10 @@ async function findTags(term: string) {
   }
 }
 
+/** The tag strip shows this many tags, then "+N more": a strip that scrolls off the edge hides what it holds. */
+const TAG_STRIP = 8
+const tagsExpanded = ref(false)
+
 const shownTags = computed(() => {
   const q = tagFilter.value.toLowerCase().trim()
   const picked = selectedTags.value.map(t => t.name)
@@ -574,9 +585,12 @@ const shownTags = computed(() => {
     return availableTags.value.filter(t => !picked.includes(t.name))
   return rankTags([...availableTags.value.filter(t => t.name.toLowerCase().includes(q)), ...tagHits.value], q, picked)
 })
+/** Typing in the tag box lists every match; otherwise the first few, or all once expanded. */
+const stripTags = computed(() => (tagsExpanded.value || tagFilter.value.trim() ? shownTags.value : shownTags.value.slice(0, TAG_STRIP)))
 
 // ─── Search ───────────────────────────────────────────────────────────────────
-const searching = computed(() => !!query.value.trim())
+/** A forum search is going on. Under All topics the words search the index here instead, as you type, and the forum is not asked. */
+const searching = computed(() => sort.value !== 'all' && !!query.value.trim())
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 watch(query, (q) => {
@@ -584,6 +598,10 @@ watch(query, (q) => {
   // Typing a search leaves someone's list of posts for the results.
   if (q.trim() && creator.value)
     leaveCreator()
+  if (sort.value === 'all') {
+    search.clear()
+    return
+  }
   if (!q.trim()) {
     search.clear()
     refreshIfStale()
@@ -672,7 +690,7 @@ const searchedFor = computed(() => search.state.label)
 
 function doSearch() {
   clearTimeout(searchTimer)
-  return search.load(true)
+  return sort.value === 'all' ? undefined : search.load(true)
 }
 
 // ─── A creator's posts ────────────────────────────────────────────────────────
@@ -802,8 +820,31 @@ const onSaved = computed(() => sort.value === 'saved' && !searching.value && !cr
 const downloadedItems = useDownloadedTopics<ESTopic>()
 const onDownloaded = computed(() => sort.value === 'downloaded' && !searching.value && !creator.value)
 
+/** All topics is showing: every topic of the index, searched by the box and ordered by `allSort`. No request. */
+const onAll = computed(() => sort.value === 'all' && !creator.value)
+const allItems = useAllTopics<ESTopic>({ active: () => onAll.value, query: () => query.value, sort: () => allSort.value })
+/** How many of All topics are drawn; scrolling to the end draws more. */
+const ALL_PAGE = 60
+const allLimit = ref(ALL_PAGE)
+
+/** One list page for "Load older topics": the raw answer, so a 429 can be seen (indexCrawl.ts). Always the newest-first list of the chosen categories. */
+async function fetchListPage(page: number, signal?: AbortSignal) {
+  await esReady
+  return viaProxy(`${PROXY}${topicListPath(categories.base.value, { sort: 'latest', page })}`, { Accept: 'application/json', ...cookieHeader.value }, { signal })
+}
+const indexCrawl = useIndexCrawl({
+  base: () => categories.base.value,
+  fetchPage: fetchListPage,
+  take: async (data) => {
+    const list = listFromAnswer(data)
+    await indexTopics(list)
+    await loadHidden()
+    return { topics: list.length, more: listHasMore(data) }
+  },
+})
+
 /** What the forum listed, hidden posts included. */
-const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : sort.value === 'downloaded' ? downloadedItems.value : topics.value))
+const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : sort.value === 'downloaded' ? downloadedItems.value : sort.value === 'all' ? allItems.value : topics.value))
 /** Saved: starred here or bookmarked on the forum. */
 const isWished = (id: number) => isSaved(id) || forumBookmarkIds.value.has(id)
 /** Saved lists everything you kept, the rest leaves out the hidden (the wishlisted stay while the Saved chip is on). */
@@ -815,8 +856,9 @@ function updatedWhy(id: number) {
   const r = indexRecord(id)
   return r ? updatedReason(r) : null
 }
-/** What is shown. */
-const items = computed(() => topicFilters.shown.value)
+/** What is shown: all of it, except under All topics, which draws a window of it that grows as you scroll. */
+const items = computed(() => (onAll.value ? topicFilters.shown.value.slice(0, allLimit.value) : topicFilters.shown.value))
+watch([sort, allSort, query, topicFilters.filters], () => { allLimit.value = ALL_PAGE })
 
 // Stars are mirrored as forum bookmarks: one click, one forum request.
 const wishlist = useWishlist({
@@ -854,19 +896,25 @@ async function pushStars() {
   if (!await pushExisting() && wishlistError.value)
     toast.error('Stopped bookmarking', { detail: `${wishlistError.value}. The rest waits for the next Sync.`, key: 'es-sync' })
 }
-const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : sort.value === 'downloaded' ? false : loading.value))
+const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : sort.value === 'downloaded' || sort.value === 'all' ? false : loading.value))
 
 // Infinite scroll: fetch the next page as the bottom comes into view.
 /** Whatever is listed has another page to fetch. */
-const canLoadMore = computed(() => (creator.value ? byCreator.state.more : searching.value ? search.state.more : sort.value !== 'saved' && sort.value !== 'downloaded' && hasMore.value))
+const canLoadMore = computed(() => (creator.value ? byCreator.state.more : searching.value ? search.state.more : onAll.value ? topicFilters.shown.value.length > allLimit.value : sort.value !== 'saved' && sort.value !== 'downloaded' && sort.value !== 'all' && hasMore.value))
 function loadMore() {
+  // All topics only draws more of what the index holds; it needs neither the forum nor a proxy.
+  if (onAll.value) {
+    if (canLoadMore.value)
+      allLimit.value += ALL_PAGE
+    return
+  }
   if (proxyDown.value || !listed.value.length)
     return
   if (creator.value)
     void byCreator.load(false)
   else if (searching.value)
     void search.load(false)
-  else if (sort.value !== 'saved' && sort.value !== 'downloaded')
+  else if (sort.value !== 'saved' && sort.value !== 'downloaded' && sort.value !== 'all')
     void loadTopics(false)
 }
 const sentinel = ref<HTMLElement | null>(null)
@@ -1502,19 +1550,6 @@ onBeforeUnmount(() => {
       <!-- Toolbar -->
       <div class="pb-3 flex shrink-0 flex-col gap-2.5" :class="compact ? 'px-4' : 'px-6'">
         <div class="flex flex-wrap gap-2 items-center">
-          <UiInput
-            v-model="query"
-            size="md"
-            icon="i-carbon-search"
-            placeholder="Search scripts"
-            clearable
-            :class="compact ? 'basis-full' : 'flex-1 max-w-[420px] min-w-[200px]'"
-            @enter="doSearch"
-          >
-            <template #suffix>
-              <UiSpinner v-if="searchLoading" :size="13" class="text-fg-faint mr-2" />
-            </template>
-          </UiInput>
           <template v-if="creator">
             <UiButton size="sm" variant="ghost" icon="i-carbon-arrow-left" @click="leaveCreator">
               Back
@@ -1527,19 +1562,15 @@ onBeforeUnmount(() => {
             <UiSelect v-model="creatorOrder" v-tip="'Order of their posts'" :size="compact ? 'sm' : 'md'" :options="CREATOR_ORDERS" />
           </template>
           <template v-else-if="!searching">
-            <UiSegmented
-              v-model="sort"
-              :size="compact ? 'sm' : 'md'"
-              :options="[
-                { value: 'latest', label: 'Latest', icon: compact ? undefined : 'i-carbon-time' },
-                { value: 'top', label: 'Top', icon: compact ? undefined : 'i-carbon-trophy' },
-                { value: 'hot', label: 'Hot', icon: compact ? undefined : 'i-carbon-fire' },
-                { value: 'saved', label: savedPosts.length ? `Saved · ${savedPosts.length}` : 'Saved', icon: compact ? undefined : 'i-carbon-star' },
-                { value: 'downloaded', label: downloadedTotal ? `Downloaded · ${downloadedTotal}` : 'Downloaded', icon: compact ? undefined : 'i-carbon-download' },
-              ]"
+            <EroScriptsScope
+              v-model:sort="sort"
+              v-model:period="topPeriod"
+              v-model:all-sort="allSort"
+              v-model:wish-sort="wishSort"
+              :compact="compact"
+              :saved-count="savedPosts.length"
+              :downloaded-count="downloadedTotal"
             />
-            <UiSelect v-if="sort === 'top'" v-model="topPeriod" v-tip="'Top over this time'" :size="compact ? 'sm' : 'md'" :options="PERIODS" />
-            <UiSelect v-if="sort === 'saved'" v-model="wishSort" v-tip="'Order of your saved posts'" :size="compact ? 'sm' : 'md'" :options="WISHLIST_SORTS" />
           </template>
           <template v-else>
             <span v-if="searchedFor" class="text-[12.5px] text-fg-muted min-w-0 truncate">
@@ -1554,10 +1585,13 @@ onBeforeUnmount(() => {
               · {{ hiddenTopics.length }}
             </template>
           </UiButton>
-          <UiButton v-tip="'Narrow the loaded list by tag, creator, axes, format, length or seen'" size="sm" variant="ghost" icon="i-carbon-filter" :active="showFilters" @click="showFilters = !showFilters">
+          <UiButton v-tip="topicFilters.active.value.length ? `Narrowing by: ${topicFilters.active.value.map(k => FIELD_LABELS[k]).join(', ')}` : 'Narrow the list by tag, axes, format, length or what you have seen'" size="sm" variant="ghost" icon="i-carbon-filter" :active="showFilters" @click="showFilters = !showFilters">
             Filters<template v-if="topicFilters.active.value.length">
               · {{ topicFilters.active.value.length }}
             </template>
+          </UiButton>
+          <UiButton v-if="topicFilters.active.value.length" v-tip="'Clear the filters (not the search words)'" size="sm" variant="ghost" icon="i-carbon-close" @click="topicFilters.clear()">
+            Clear filters
           </UiButton>
           <div v-if="!compact" class="flex-1" />
           <UiSegmented
@@ -1571,45 +1605,74 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- Tags -->
-        <div v-if="!creator && (searching || sort !== 'saved')" class="flex gap-2 min-w-0 items-center">
-          <UiInput v-model="tagFilter" icon="i-carbon-tag" placeholder="Find a tag" clearable class="shrink-0 w-36" @enter="shownTags[0] && toggleTag(shownTags[0])">
+        <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="query.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
+
+        <!-- Find: search, author, tags -->
+        <div class="flex flex-wrap gap-2 items-start">
+          <UiInput
+            v-model="query"
+            size="md"
+            icon="i-carbon-search"
+            :placeholder="sort === 'all' ? 'Search all topics' : 'Search scripts'"
+            clearable
+            :class="compact ? 'basis-full' : 'w-[280px] shrink-0'"
+            @enter="doSearch"
+          >
             <template #suffix>
-              <UiSpinner v-if="tagSearching" :size="12" class="text-fg-faint mr-2" />
+              <UiSpinner v-if="searchLoading" :size="13" class="text-fg-faint mr-2" />
             </template>
           </UiInput>
-          <div class="tag-strip py-0.5 flex flex-1 gap-1.5 min-w-0 overflow-x-auto">
-            <button
-              type="button"
-              class="text-[12px] font-medium px-3 focusable border rounded-full shrink-0 h-7 whitespace-nowrap pressable"
-              :class="!selectedTags.length ? 'border-accent/60 bg-accent-soft text-accent-300' : 'border-edge-strong text-fg-muted hover:text-fg hover:border-fg/30'"
-              @click="clearTags"
-            >
-              All
-            </button>
-            <button
-              v-for="t in selectedTags"
-              :key="`on-${t.name}`"
-              v-tip="selectedTags.length > 1 ? 'Posts with all of these tags · click to take this one off' : 'Click to take this tag off'"
-              type="button"
-              aria-pressed="true"
-              class="text-[12px] text-accent-300 font-medium pl-3 pr-2 focusable border border-accent/60 rounded-full bg-accent-soft flex shrink-0 gap-1 h-7 whitespace-nowrap pressable items-center"
-              @click="toggleTag(t)"
-            >
-              {{ t.name }}
-              <span class="i-carbon-close text-[12px]" />
-            </button>
-            <button
-              v-for="t in shownTags"
-              :key="t.name"
-              type="button"
-              aria-pressed="false"
-              class="text-[12px] text-fg-muted font-medium px-3 focusable border border-edge-strong rounded-full shrink-0 h-7 whitespace-nowrap pressable hover:text-fg hover:border-fg/30"
-              @click="toggleTag(t)"
-            >
-              {{ t.name }}
-            </button>
-            <span v-if="tagFilter.trim() && !tagSearching && !shownTags.length" class="hint whitespace-nowrap self-center">No tag by that name</span>
+          <EroScriptsAuthors v-if="!creator" :f="topicFilters" />
+          <EroScriptsActiveFilters v-if="!showFilters || topicFilters.total.value === 0" :f="topicFilters" :count="onAll ? null : sort === 'saved' || sort === 'downloaded' ? 'shown' : 'loaded'" />
+          <!-- Tags: beside the search, taking what is left of the row -->
+          <div v-if="!creator && (searching || (sort !== 'saved' && sort !== 'all'))" class="flex flex-[1_1_22rem] gap-2 min-w-0 items-start" :class="compact ? 'basis-full' : ''">
+            <UiInput v-model="tagFilter" size="md" icon="i-carbon-tag" placeholder="Find a tag" clearable class="shrink-0 w-36" @enter="shownTags[0] && toggleTag(shownTags[0])">
+              <template #suffix>
+                <UiSpinner v-if="tagSearching" :size="12" class="text-fg-faint mr-2" />
+              </template>
+            </UiInput>
+            <div class="py-0.5 flex flex-1 gap-1.5 min-w-0" :class="tagsExpanded ? 'flex-wrap' : 'overflow-hidden'">
+              <button
+                type="button"
+                class="text-[12px] font-medium px-3 focusable border rounded-full shrink-0 h-7 whitespace-nowrap pressable"
+                :class="!selectedTags.length ? 'border-accent/60 bg-accent-soft text-accent-300' : 'border-edge-strong text-fg-muted hover:text-fg hover:border-fg/30'"
+                @click="clearTags"
+              >
+                Any tag
+              </button>
+              <button
+                v-for="t in selectedTags"
+                :key="`on-${t.name}`"
+                v-tip="selectedTags.length > 1 ? 'Posts with all of these tags · click to take this one off' : 'Click to take this tag off'"
+                type="button"
+                aria-pressed="true"
+                class="text-[12px] text-accent-300 font-medium pl-3 pr-2 focusable border border-accent/60 rounded-full bg-accent-soft flex shrink-0 gap-1 h-7 whitespace-nowrap pressable items-center"
+                @click="toggleTag(t)"
+              >
+                {{ t.name }}
+                <span class="i-carbon-close text-[12px]" />
+              </button>
+              <button
+                v-for="t in showFilters && !tagFilter.trim() ? [] : stripTags"
+                :key="t.name"
+                type="button"
+                aria-pressed="false"
+                class="text-[12px] text-fg-muted font-medium px-3 focusable border border-edge-strong rounded-full shrink-0 h-7 whitespace-nowrap pressable hover:text-fg hover:border-fg/30"
+                @click="toggleTag(t)"
+              >
+                {{ t.name }}
+              </button>
+              <button
+                v-if="!tagFilter.trim() && !showFilters && shownTags.length > TAG_STRIP"
+                type="button"
+                class="text-[12px] text-fg font-medium px-3 focusable border border-fg/30 rounded-full border-dashed shrink-0 h-7 whitespace-nowrap pressable hover:border-fg/50"
+                :aria-expanded="tagsExpanded"
+                @click="tagsExpanded = !tagsExpanded"
+              >
+                {{ tagsExpanded ? 'Fewer tags' : `+${shownTags.length - TAG_STRIP} more` }}
+              </button>
+              <span v-if="tagFilter.trim() && !tagSearching && !shownTags.length" class="hint whitespace-nowrap self-center">No tag by that name</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1618,7 +1681,7 @@ onBeforeUnmount(() => {
       <div class="border-t border-edge" :class="compact ? '' : 'flex flex-1 min-h-0'">
         <div ref="listScroll" :class="compact ? '' : 'scroll-y flex-1 min-w-0'">
           <!-- Proxy not running -->
-          <div v-if="proxyDown" class="center h-full">
+          <div v-if="proxyDown && !onAll" class="center h-full">
             <UiEmpty size="lg" icon="i-carbon-plug" title="The proxy is not running">
               <template #description>
                 <p class="text-[12.5px] text-fg-muted leading-relaxed">
@@ -1649,7 +1712,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
-            <EroScriptsFilters v-if="showFilters" :f="topicFilters" :mode="listMode" :fetch-post="fetchPost" :signed-in="signedIn" class="mb-4" @apply-mode="applyMode" />
+            <EroScriptsFilters v-if="showFilters" :f="topicFilters" :show-count="!onAll" :mode="listMode" :fetch-post="fetchPost" :signed-in="signedIn" class="mb-4" @apply-mode="applyMode" />
             <!-- Error -->
             <Transition name="t-collapse">
               <div v-if="error">
@@ -1710,6 +1773,12 @@ onBeforeUnmount(() => {
               icon="i-carbon-download"
               title="Nothing downloaded yet"
               description="Download a post's scripts and it will be listed here."
+            />
+            <UiEmpty
+              v-else-if="onAll && !unfiltered.length"
+              icon="i-carbon-data-base"
+              :title="allItems.length ? 'No topic in the index matches' : 'Nothing indexed yet'"
+              :description="allItems.length ? 'Every indexed topic that matches the words is hidden or in a category that is turned off.' : query.trim() ? 'No indexed topic has all of these words in its title, creator or tags. Press Load older topics to read further back.' : 'All topics lists what your index knows. Browse Recent or Top, or press Load older topics above, to fill it.'"
             />
             <UiEmpty
               v-else-if="!creator && !busy && !unfiltered.length && !error && !searching"
@@ -2392,12 +2461,5 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 20px 16px;
-}
-.tag-strip {
-  scrollbar-width: none;
-  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
-}
-.tag-strip::-webkit-scrollbar {
-  display: none;
 }
 </style>

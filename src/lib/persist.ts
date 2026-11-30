@@ -51,6 +51,8 @@ export const KEYS = {
   esCategories: def('ph:eroscripts.categories', 'setting', 'EroScripts categories listed (free, paid)'),
   esViews: def('ph:eroscripts.views', 'data', 'EroScripts saved views (filters and list mode)'),
   esDownloaded: def('ph:eroscripts.downloaded', 'data', 'EroScripts posts you have downloaded'),
+  esCrawl: def('ph:eroscripts.indexPage', 'ui', 'EroScripts: the list page "Load older topics" continues from'),
+  esAvatars: def('ph:eroscripts.avatars', 'ui', 'EroScripts author profile pictures, as the forum lists gave them'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),
   statsDaily: def('ph:stats.daily', 'data', 'Watch time per day'),

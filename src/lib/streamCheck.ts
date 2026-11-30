@@ -1,5 +1,6 @@
 import type { TopicRecord, TopicStore } from './topicIndex'
 import { FORUM_READ_GAP_MS, STREAM_CHECK_MAX } from './eroscripts'
+import { pause } from './pause'
 import { firstStreamHost } from './streamHosts'
 import { streamableOf } from './topicFilters'
 import { indexPost, topicFromRecord } from './topicIndex'
@@ -39,19 +40,6 @@ export interface StreamCheckOptions {
 /** The link targets of a post's HTML. */
 export function linkHrefs(root: ParentNode): string[] {
   return Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'), a => a.href)
-}
-
-/** Waits `ms`, or less when `signal` aborts. */
-function pause(ms: number, signal?: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    const t = setTimeout(done, ms)
-    function done() {
-      clearTimeout(t)
-      signal?.removeEventListener('abort', done)
-      resolve()
-    }
-    signal?.addEventListener('abort', done, { once: true })
-  })
 }
 
 export async function checkStreamable(items: readonly TopicRecord[], opts: StreamCheckOptions): Promise<StreamCheckResult> {
