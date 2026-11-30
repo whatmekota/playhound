@@ -4,6 +4,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 
 <script setup lang="ts">
 import type { BookmarkTopic, ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
+import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
 import { useIntersectionObserver } from '@vueuse/core'
@@ -415,6 +416,17 @@ function indexList(list: ESTopic[]) {
 void loadHidden()
 void loadFilterIndex()
 const showFilters = ref(false)
+/** What a saved view keeps besides the filters, and how it is put back. */
+const listMode = computed<ViewMode>(() => ({ sort: sort.value, period: topPeriod.value, tags: selectedTags.value, query: query.value, categories: categories.choice.value }))
+function applyMode(m: ViewMode) {
+  sort.value = m.sort
+  topPeriod.value = m.period
+  selectedTags.value = m.tags
+  query.value = m.query
+  categories.set(m.categories)
+  // The watchers of the refs above ask for a reload too; together they make one request.
+  requestReload()
+}
 const showHidden = ref(false)
 function toggleHidden() {
   showHidden.value = !showHidden.value
@@ -490,7 +502,7 @@ function clearTags() {
   if (selectedTags.value.length)
     selectedTags.value = []
 }
-/** One list request for a burst of changes (the sort, tags and categories can change together). */
+/** One list request for a burst of changes: picking a saved view sets the sort, period, tags and more together. */
 const requestReload = oncePerTick(() => {
   toListTop()
   void loadTopics(true)
@@ -1629,7 +1641,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
-            <EroScriptsFilters v-if="showFilters" :f="topicFilters" :fetch-post="fetchPost" :signed-in="signedIn" class="mb-4" />
+            <EroScriptsFilters v-if="showFilters" :f="topicFilters" :mode="listMode" :fetch-post="fetchPost" :signed-in="signedIn" class="mb-4" @apply-mode="applyMode" />
             <!-- Error -->
             <Transition name="t-collapse">
               <div v-if="error">

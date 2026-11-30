@@ -415,6 +415,7 @@ declare global {
   const useSSRWidth: typeof import('@vueuse/core').useSSRWidth
   const useSafety: typeof import('./src/composables/useSafety').useSafety
   const useSavedLoop: typeof import('./src/composables/useClips').useSavedLoop
+  const useSavedViews: typeof import('./src/composables/useSavedViews').useSavedViews
   const useScreenOrientation: typeof import('@vueuse/core').useScreenOrientation
   const useScreenSafeArea: typeof import('@vueuse/core').useScreenSafeArea
   const useScriptAnalysis: typeof import('./src/composables/useScriptAnalysis').useScriptAnalysis
@@ -1017,6 +1018,7 @@ declare module 'vue' {
     readonly useSSRWidth: UnwrapRef<typeof import('@vueuse/core')['useSSRWidth']>
     readonly useSafety: UnwrapRef<typeof import('./src/composables/useSafety')['useSafety']>
     readonly useSavedLoop: UnwrapRef<typeof import('./src/composables/useClips')['useSavedLoop']>
+    readonly useSavedViews: UnwrapRef<typeof import('./src/composables/useSavedViews')['useSavedViews']>
     readonly useScreenOrientation: UnwrapRef<typeof import('@vueuse/core')['useScreenOrientation']>
     readonly useScreenSafeArea: UnwrapRef<typeof import('@vueuse/core')['useScreenSafeArea']>
     readonly useScriptAnalysis: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['useScriptAnalysis']>

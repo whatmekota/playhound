@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { useTopicFilters } from '~/composables/useTopicFilters'
+import type { ViewMode } from '~/lib/savedViews'
 import type { Facet, PickField } from '~/lib/topicFilters'
 import { computed, ref } from 'vue'
+import { useSavedViews } from '~/composables/useSavedViews'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { checkSummary, useStreamCheck } from '~/composables/useStreamCheck'
 import { categoryLabel, FREE_CATEGORY, PAID_CATEGORY } from '~/lib/scriptCategories'
@@ -9,10 +11,12 @@ import { minutesToSeconds, secondsToMinutes } from '~/lib/topicFilters'
 
 /**
  * Filter panel: chips with counts per field, a duration range, Clear filters and the reason when
- * nothing is left. Status holds the personal chips: Saved (the starred posts, same as the Saved
- * list) and Updated (opened before, changed since).
+ * nothing is left, and the saved views. `mode` is the list's sort, period, tags and search as it
+ * is now; a view applies its own back through `applyMode`. Status holds the personal chips: Saved
+ * (the starred posts, same as the Saved list) and Updated (opened before, changed since).
  */
-const props = defineProps<{ f: ReturnType<typeof useTopicFilters>, fetchPost?: (postId: number, signal?: AbortSignal) => Promise<Response>, signedIn?: boolean }>()
+const props = defineProps<{ f: ReturnType<typeof useTopicFilters>, mode: ViewMode, fetchPost?: (postId: number, signal?: AbortSignal) => Promise<Response>, signedIn?: boolean }>()
+const emit = defineEmits<{ applyMode: [mode: ViewMode] }>()
 
 const SECTIONS: { field: PickField, label: string, unknown?: 'axes' | 'formats' }[] = [
   { field: 'status', label: 'Status' },
@@ -43,6 +47,26 @@ function setRange(which: 'min' | 'max', v: string | number) {
 
 /** "Streamable only" needs each post read once: one click, one bounded run (streamCheck.ts). */
 const check = useStreamCheck({ candidates: () => props.f.toCheck.value, fetchPost: (id, signal) => props.fetchPost!(id, signal), signedIn: () => !!props.signedIn })
+
+const sv = useSavedViews()
+const name = ref('')
+const renaming = ref<string | null>(null)
+const renameText = ref('')
+const confirming = ref<string | null>(null)
+function saveView() {
+  if (sv.save(name.value, props.f.filters.value, props.mode))
+    name.value = ''
+}
+function startRename(id: string, current: string) {
+  sv.clearError()
+  confirming.value = null
+  renaming.value = id
+  renameText.value = current
+}
+function doRename() {
+  if (renaming.value && sv.rename(renaming.value, renameText.value))
+    renaming.value = null
+}
 </script>
 
 <template>
@@ -181,6 +205,50 @@ const check = useStreamCheck({ candidates: () => props.f.toCheck.value, fetchPos
       <div class="flex gap-2 items-end">
         <UiInput :model-value="secondsToMinutes(f.filters.value.minDuration)" type="number" label="From" placeholder="any" @update:model-value="setRange('min', $event)" />
         <UiInput :model-value="secondsToMinutes(f.filters.value.maxDuration)" type="number" label="To" placeholder="any" @update:model-value="setRange('max', $event)" />
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-1" aria-label="Saved views" role="group">
+      <span class="text-[12px] text-fg-muted font-medium">Saved views</span>
+      <div class="flex gap-2 items-end">
+        <UiInput v-model="name" label="Name" placeholder="Name this selection" @enter="saveView" @update:model-value="sv.clearError()" />
+        <UiButton size="sm" @click="saveView">
+          Save current
+        </UiButton>
+      </div>
+      <span v-if="sv.error.value && renaming === null" class="hint" role="alert">{{ sv.error.value }}</span>
+      <span v-if="!sv.views.value.length" class="hint">Save the filters, sort and search you have now to come back to them.</span>
+      <div v-for="v in sv.views.value" :key="v.id" class="flex flex-wrap gap-1 items-center">
+        <template v-if="renaming === v.id">
+          <UiInput v-model="renameText" label="New name" @enter="doRename" @escape="renaming = null" @update:model-value="sv.clearError()" />
+          <UiButton size="xs" variant="subtle" @click="doRename">
+            Save name
+          </UiButton>
+          <UiButton size="xs" variant="ghost" @click="renaming = null">
+            Cancel
+          </UiButton>
+          <span v-if="sv.error.value" class="hint" role="alert">{{ sv.error.value }}</span>
+        </template>
+        <template v-else>
+          <span class="text-[12.5px] text-fg flex-1 min-w-0 truncate">{{ v.name }}</span>
+          <UiButton size="xs" variant="subtle" :aria-label="`Apply ${v.name}`" @click="f.replace(v.filters); emit('applyMode', v.mode)">
+            Apply
+          </UiButton>
+          <UiButton size="xs" variant="ghost" :aria-label="`Rename ${v.name}`" @click="startRename(v.id, v.name)">
+            Rename
+          </UiButton>
+          <UiButton v-if="confirming !== v.id" size="xs" variant="ghost" :aria-label="`Delete ${v.name}`" @click="confirming = v.id">
+            Delete
+          </UiButton>
+          <template v-else>
+            <UiButton size="xs" variant="danger" @click="sv.remove(v.id); confirming = null">
+              Delete "{{ v.name }}"?
+            </UiButton>
+            <UiButton size="xs" variant="ghost" @click="confirming = null">
+              Keep
+            </UiButton>
+          </template>
+        </template>
       </div>
     </div>
 
