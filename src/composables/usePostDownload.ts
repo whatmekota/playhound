@@ -1,6 +1,7 @@
 import type { PostScript } from '~/lib/postScripts'
 import type { StreamSource } from '~/lib/streamHosts'
 import { reactive } from 'vue'
+import { recordDownload } from '~/composables/useDownloaded'
 import { pickDirectory } from '~/lib/browserApi'
 import { metaCredits } from '~/lib/chapterIndex'
 import { handleDb, videoMetaDb } from '~/lib/idb'
@@ -107,6 +108,8 @@ export interface DownloadRequest {
   url?: string
   /** Who posted it: the video's creator, unless its saved info or its scripts name one. */
   creator?: string
+  /** The forum topic this is from: a finished download marks it downloaded (kept after the job is gone). */
+  topicId?: number
 }
 
 /** What the scripts' own metadata names: their tags and their creators, in either spelling. */
@@ -210,6 +213,7 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
     await res.body.pipeThrough(counter).pipeTo(out, { signal: abort.signal })
     job.received = received
     job.phase = 'done'
+    recordDownload(req.topicId, job, written)
     // A failure here costs the tags, not the download.
     await tagSaved(names.video, req, files).catch(() => {})
     if (target.library)

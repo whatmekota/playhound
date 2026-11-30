@@ -72,6 +72,7 @@ declare global {
   const deleteClip: typeof import('./src/composables/useClips').deleteClip
   const dismissToast: typeof import('./src/composables/useToast').dismissToast
   const downloadPost: typeof import('./src/composables/usePostDownload').downloadPost
+  const downloadedMarks: typeof import('./src/composables/useDownloaded').downloadedMarks
   const downloads: typeof import('./src/composables/usePostDownload').downloads
   const eagerComputed: typeof import('@vueuse/core').eagerComputed
   const effectScope: typeof import('vue').effectScope
@@ -109,6 +110,7 @@ declare global {
   const isBeatReady: typeof import('./src/composables/useVideoBeat').isBeatReady
   const isDark: typeof import('./src/composables/dark').isDark
   const isDefined: typeof import('@vueuse/core').isDefined
+  const isDownloaded: typeof import('./src/composables/useDownloaded').isDownloaded
   const isHidden: typeof import('./src/composables/useHiddenTopics').isHidden
   const isLoopingClip: typeof import('./src/composables/useClips').isLoopingClip
   const isPageBeatReady: typeof import('./src/composables/useVideoBeat').isPageBeatReady
@@ -178,6 +180,7 @@ declare global {
   const reactiveOmit: typeof import('@vueuse/core').reactiveOmit
   const reactivePick: typeof import('@vueuse/core').reactivePick
   const readonly: typeof import('vue').readonly
+  const recordDownload: typeof import('./src/composables/useDownloaded').recordDownload
   const ref: typeof import('vue').ref
   const refAutoReset: typeof import('@vueuse/core').refAutoReset
   const refDebounced: typeof import('@vueuse/core').refDebounced
@@ -663,6 +666,7 @@ declare module 'vue' {
     readonly deleteClip: UnwrapRef<typeof import('./src/composables/useClips')['deleteClip']>
     readonly dismissToast: UnwrapRef<typeof import('./src/composables/useToast')['dismissToast']>
     readonly downloadPost: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloadPost']>
+    readonly downloadedMarks: UnwrapRef<typeof import('./src/composables/useDownloaded')['downloadedMarks']>
     readonly downloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloads']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
@@ -700,6 +704,7 @@ declare module 'vue' {
     readonly isBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isBeatReady']>
     readonly isDark: UnwrapRef<typeof import('./src/composables/dark')['isDark']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
+    readonly isDownloaded: UnwrapRef<typeof import('./src/composables/useDownloaded')['isDownloaded']>
     readonly isHidden: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['isHidden']>
     readonly isLoopingClip: UnwrapRef<typeof import('./src/composables/useClips')['isLoopingClip']>
     readonly isPageBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isPageBeatReady']>
@@ -769,6 +774,7 @@ declare module 'vue' {
     readonly reactiveOmit: UnwrapRef<typeof import('@vueuse/core')['reactiveOmit']>
     readonly reactivePick: UnwrapRef<typeof import('@vueuse/core')['reactivePick']>
     readonly readonly: UnwrapRef<typeof import('vue')['readonly']>
+    readonly recordDownload: UnwrapRef<typeof import('./src/composables/useDownloaded')['recordDownload']>
     readonly ref: UnwrapRef<typeof import('vue')['ref']>
     readonly refAutoReset: UnwrapRef<typeof import('@vueuse/core')['refAutoReset']>
     readonly refDebounced: UnwrapRef<typeof import('@vueuse/core')['refDebounced']>
