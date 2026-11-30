@@ -1,8 +1,12 @@
 <script setup lang="ts">
-/** The marks a topic carries in a list: Hidden, New, Forum and Downloaded. Draws nothing when it has none. */
+/** The marks a topic carries in a list: Updated, Hidden, New, Forum and Downloaded. Draws nothing when it has none. */
 defineProps<{
   isNew: boolean
+  /** Why the topic counts as updated since it was opened, or null. */
+  updated: string | null
   hidden: boolean
+  /** The topic is saved here or bookmarked on the forum, which is why a hidden one is still listed. */
+  saved: boolean
   forum: boolean
   downloaded: boolean
   /** Solid fills, for badges over a cover. */
@@ -11,8 +15,11 @@ defineProps<{
 </script>
 
 <template>
-  <div v-if="isNew || hidden || forum || downloaded" class="flex flex-wrap gap-1 items-center">
-    <UiBadge v-if="hidden" v-tip="'Hidden'" size="xs" :solid="solid" icon="i-carbon-view-off">
+  <div v-if="isNew || updated || hidden || forum || downloaded" class="flex flex-wrap gap-1 items-center">
+    <UiBadge v-if="updated" v-tip="`Updated since you opened it: ${updated}`" tone="accent" size="xs" :solid="solid">
+      Updated
+    </UiBadge>
+    <UiBadge v-if="hidden" v-tip="saved ? 'Hidden, but saved' : 'Hidden'" size="xs" :solid="solid" icon="i-carbon-view-off">
       Hidden
     </UiBadge>
     <UiBadge v-if="isNew" v-tip="'Posted since you last opened EroScripts'" tone="accent" size="xs" :solid="solid">

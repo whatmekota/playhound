@@ -5,6 +5,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 <script setup lang="ts">
 import type { BookmarkTopic, ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
+import type { WishlistSort } from '~/lib/wishlistView'
 import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
@@ -14,19 +15,24 @@ import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopi
 import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
+import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
 import { toast } from '~/composables/useToast'
+import { indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
 import { firstPostLike } from '~/lib/likes'
+import { oncePerTick } from '~/lib/oncePerTick'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
 import { saveFile } from '~/lib/saveFile'
+import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { detectStreamHost } from '~/lib/streamHosts'
-import { indexPost, indexTopics, markSeen } from '~/lib/topicIndex'
+import { indexPost, indexTopics } from '~/lib/topicIndex'
+import { sortWishlist, starTargetId, updatedReason, WISHLIST_SORTS } from '~/lib/wishlistView'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -146,7 +152,7 @@ useAndroidBack(() => compact.value && !!openTopic.value && onScreen.value, () =>
 
 const BASE = 'https://discuss.eroscripts.com'
 const PROXY = 'http://localhost:7071'
-const SCRIPTS_PATH = '/c/scripts/free-scripts/14/l'
+const categories = useScriptCategories()
 
 const { loadScriptFiles } = useFunscript()
 const player = usePlayerStore()
@@ -397,9 +403,11 @@ watch(viewMode, v => lsSet('ph:ui.eroscripts.view', v))
 // ─── Topic index and hiding ───────────────────────────────────────────────────
 /** Remember the topics a list showed (no request); a store that fails must not fail the list. */
 function indexList(list: ESTopic[]) {
-  indexTopics(list).then(() => loadHidden()).catch(() => {})
+  indexTopics(list).then(() => Promise.all([loadHidden(), loadFilterIndex(list.map(t => t.id))])).catch(() => {})
 }
 void loadHidden()
+void loadFilterIndex()
+const showFilters = ref(false)
 const showHidden = ref(false)
 function toggleHidden() {
   showHidden.value = !showHidden.value
@@ -421,6 +429,8 @@ async function hide(t: ESTopic) {
 const loading = ref(false)
 /** Counts list requests, so the answer to one superseded (another tab, other tags) is dropped. */
 let listSeq = 0
+/** The list path the topics on screen were loaded from: a category change under a search or a creator list leaves them behind it. */
+let loadedBase = ''
 
 async function loadTopics(reset = false) {
   // Saved posts are listed from storage; nothing to fetch.
@@ -433,13 +443,14 @@ async function loadTopics(reset = false) {
   }
   loading.value = true
   error.value = null
+  loadedBase = categories.base.value
   try {
     const tags = selectedTags.value.map(t => t.name)
-    const data = await apiFetch(topicListPath(SCRIPTS_PATH, { sort: sort.value, tags, period: topPeriod.value, page: page.value }))
+    const data = await apiFetch(topicListPath(categories.base.value, { sort: sort.value, tags, period: topPeriod.value, page: page.value }))
     if (seq !== listSeq)
       return
     const users = data?.users ?? []
-    const list: ESTopic[] = (data?.topic_list?.topics ?? []).map((t: any) => ({ ...t, creator: originalPoster(t, users) }))
+    const list: ESTopic[] = inChosenCategories<ESTopic>((data?.topic_list?.topics ?? []).map((t: any) => ({ ...t, creator: originalPoster(t, users) })), categories.choice.value, needsStrict(categories.choice.value))
     if (reset && !tags.length && data?.topic_list?.top_tags?.length)
       availableTags.value = data.topic_list.top_tags
     topics.value = reset ? list : mergeById(topics.value, list)
@@ -472,22 +483,30 @@ function clearTags() {
   if (selectedTags.value.length)
     selectedTags.value = []
 }
-watch(selectedTags, () => {
+/** One list request for a burst of changes (the sort, tags and categories can change together). */
+const requestReload = oncePerTick(() => {
   toListTop()
   void loadTopics(true)
   if (searching.value)
     void doSearch()
 })
-watch(sort, () => {
-  toListTop()
-  void loadTopics(true)
+watch(selectedTags, requestReload)
+watch(sort, requestReload)
+// A different category choice is a different list path: one reload, then pages as before.
+watch(categories.base, () => {
+  // A search or a creator's posts are not that list; it is brought up to date when they are left.
+  if (!searching.value && !creator.value)
+    requestReload()
 })
 watch(topPeriod, () => {
-  if (sort.value !== 'top')
-    return
-  toListTop()
-  void loadTopics(true)
+  if (sort.value === 'top')
+    requestReload()
 })
+/** Back on the list after a search or a creator's posts: reload it when the categories changed meanwhile. */
+function refreshIfStale() {
+  if (!searching.value && !creator.value && loadedBase !== categories.base.value)
+    requestReload()
+}
 
 onMounted(() => {
   if (!topics.value.length)
@@ -547,6 +566,7 @@ watch(query, (q) => {
     leaveCreator()
   if (!q.trim()) {
     search.clear()
+    refreshIfStale()
     return
   }
   searchTimer = setTimeout(doSearch, 450)
@@ -657,6 +677,7 @@ function showCreator(name: string | null | undefined) {
 function leaveCreator() {
   creator.value = null
   byCreator.clear()
+  refreshIfStale()
   void nextTick(() => (compact.value ? outerScroll.value : listScroll.value)?.scrollTo({ top: scrollBeforeCreator }))
 }
 watch(creatorOrder, () => {
@@ -747,15 +768,31 @@ watch(() => sort.value === 'saved' && signedIn.value, (on) => {
     void loadBookmarks()
 }, { immediate: true })
 
+/** How Saved is ordered. */
+const wishSort = ref<WishlistSort>('activity')
 /** Under Saved: the posts starred here, then the forum's bookmarks not among them. */
-const savedItems = computed(() => [...savedTopics.value, ...forumBookmarks.value.filter(t => !isSaved(t.id))])
+const savedItems = computed(() => {
+  const added = new Map(savedPosts.value.map(p => [p.id, p.savedAt]))
+  return sortWishlist([...savedTopics.value, ...forumBookmarks.value.filter(t => !isSaved(t.id))], wishSort.value, id => ({ lastPosted: indexRecord(id)?.lastPosted, savedAt: added.get(id) }))
+})
 /** Saved is showing, where forum bookmarks are marked as such. */
 const onSaved = computed(() => sort.value === 'saved' && !searching.value && !creator.value)
 
 /** What the forum listed, hidden posts included. */
 const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : topics.value))
-/** Saved lists everything you kept, the rest leaves out the hidden. */
-const items = computed(() => (onSaved.value ? listed.value : visibleTopics(listed.value)))
+/** Saved: starred here or bookmarked on the forum. */
+const isWished = (id: number) => isSaved(id) || forumBookmarkIds.value.has(id)
+/** Saved lists everything you kept, the rest leaves out the hidden (the wishlisted stay while the Saved chip is on). */
+const unfiltered = computed(() => (onSaved.value ? listed.value : inChosenCategories(wishlistOn.value ? listed.value.filter(t => !isHidden(t) || isWished(t.id)) : visibleTopics(listed.value), categories.choice.value)))
+/** Local filters narrow the list already loaded (no request). */
+const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value)
+/** Why a topic opened before counts as updated, or null. */
+function updatedWhy(id: number) {
+  const r = indexRecord(id)
+  return r ? updatedReason(r) : null
+}
+/** What is shown. */
+const items = computed(() => topicFilters.shown.value)
 
 // Stars are mirrored as forum bookmarks: one click, one forum request.
 const wishlist = useWishlist({
@@ -1033,7 +1070,7 @@ async function loadDetail(topic: ESTopic) {
 
     const div = parsePost(first.cooked)
     // What the post says (a "Length:" line) adds to what the title said; nothing is requested.
-    indexPost(topic, div.textContent ?? '').catch(() => {})
+    indexPost(topic, div.textContent ?? '').then(() => loadFilterIndex([topic.id])).catch(() => {})
 
     // Anchor text usually carries the real filename; the href is often a hash.
     // Uploads are linked relative to the forum (`/uploads/short-url/…`), and
@@ -1148,7 +1185,7 @@ function openDetail(topic: ESTopic, { fromPost = false } = {}) {
   // Through the reactive proxy, so what loadDetail fills in shows up.
   const t = reactive(topic) as ESTopic
   openTopic.value = t
-  markSeen(topic).catch(() => {})
+  markOpened(topic).catch(() => {})
   void loadDetail(t)
 }
 
@@ -1376,6 +1413,16 @@ const brokenCovers = reactive(new Set<number>())
 // Captured on the document so Esc closes the sheet instead of reaching the
 // shell, where a bare Esc is the panic key.
 function onKey(e: KeyboardEvent) {
+  // `w` stars the post the key was pressed on, else the open one; never while typing.
+  const starId = onScreen.value && !cookieOpen.value ? starTargetId(e, openTopic.value?.id ?? null) : null
+  if (starId !== null) {
+    const t = openTopic.value?.id === starId ? openTopic.value : items.value.find(x => x.id === starId)
+    if (t) {
+      e.preventDefault()
+      toggleSave(t)
+    }
+    return
+  }
   if (e.key !== 'Escape' || !openTopic.value || cookieOpen.value || (e.target as HTMLElement).closest?.('input, textarea, select'))
     return
   e.stopPropagation()
@@ -1465,6 +1512,7 @@ onBeforeUnmount(() => {
               ]"
             />
             <UiSelect v-if="sort === 'top'" v-model="topPeriod" v-tip="'Top over this time'" :size="compact ? 'sm' : 'md'" :options="PERIODS" />
+            <UiSelect v-if="sort === 'saved'" v-model="wishSort" v-tip="'Order of your saved posts'" :size="compact ? 'sm' : 'md'" :options="WISHLIST_SORTS" />
           </template>
           <template v-else>
             <span v-if="searchedFor" class="text-[12.5px] text-fg-muted min-w-0 truncate">
@@ -1477,6 +1525,11 @@ onBeforeUnmount(() => {
           <UiButton v-tip="'Posts you hid, and the rules that hide them'" size="sm" variant="ghost" icon="i-carbon-view-off" :active="showHidden" @click="toggleHidden">
             Hidden<template v-if="hiddenTopics.length">
               · {{ hiddenTopics.length }}
+            </template>
+          </UiButton>
+          <UiButton v-tip="'Narrow the loaded list by tag, creator, axes, format, length or seen'" size="sm" variant="ghost" icon="i-carbon-filter" :active="showFilters" @click="showFilters = !showFilters">
+            Filters<template v-if="topicFilters.active.value.length">
+              · {{ topicFilters.active.value.length }}
             </template>
           </UiButton>
           <div v-if="!compact" class="flex-1" />
@@ -1569,6 +1622,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
+            <EroScriptsFilters v-if="showFilters" :f="topicFilters" class="mb-4" />
             <!-- Error -->
             <Transition name="t-collapse">
               <div v-if="error">
@@ -1601,7 +1655,7 @@ onBeforeUnmount(() => {
             </div>
 
             <UiEmpty
-              v-else-if="creator && byCreator.state.q && !items.length"
+              v-else-if="creator && byCreator.state.q && !unfiltered.length"
               icon="i-carbon-user"
               :title="`No script posts by ${creator}`"
               description="The forum's search found no topics they started in the scripts categories."
@@ -1611,13 +1665,13 @@ onBeforeUnmount(() => {
               </UiButton>
             </UiEmpty>
             <UiEmpty
-              v-else-if="!creator && searching && searchedFor && !searchResults.length && !searchLoading"
+              v-else-if="!creator && searching && searchedFor && !unfiltered.length && !searchLoading"
               icon="i-carbon-search"
               :title="`Nothing for “${searchedFor}”`"
               description="Try fewer words, or the performer or studio name on its own."
             />
             <UiEmpty
-              v-else-if="!creator && sort === 'saved' && !items.length && !searching"
+              v-else-if="onSaved && !unfiltered.length && !bookmarks.loading"
               icon="i-carbon-star"
               title="Nothing saved yet"
               :description="signedIn
@@ -1625,15 +1679,26 @@ onBeforeUnmount(() => {
                 : 'Star a post to keep it here: open it later to stream the video again, or download it with its scripts.'"
             />
             <UiEmpty
-              v-else-if="!creator && !busy && !items.length && !error && !searching"
+              v-else-if="!creator && !busy && !unfiltered.length && !error && !searching"
               icon="i-carbon-document-blank"
               title="No scripts here"
               :description="selectedTags.length > 1
                 ? `No post under ${sort} has all of these tags: ${selectedTags.map(t => t.name).join(', ')}.`
-                : selectedTags.length ? `Nothing tagged ${selectedTags[0].name} under ${sort}.` : listed.length ? 'Every post in this list is hidden.' : 'The forum returned an empty list.'"
+                : selectedTags.length ? `Nothing tagged ${selectedTags[0].name} under ${sort}.` : listed.length ? 'Every post in this list is hidden or in a category that is turned off.' : 'The forum returned an empty list.'"
             >
               <UiButton v-if="selectedTags.length" @click="clearTags">
                 {{ selectedTags.length > 1 ? 'Clear the tags' : 'Clear the tag' }}
+              </UiButton>
+            </UiEmpty>
+
+            <UiEmpty
+              v-else-if="!showFilters && !busy && unfiltered.length && !items.length"
+              icon="i-carbon-filter"
+              title="Nothing matches"
+              :description="topicFilters.reason.value"
+            >
+              <UiButton @click="topicFilters.clear()">
+                Clear filters
               </UiButton>
             </UiEmpty>
 
@@ -1643,6 +1708,7 @@ onBeforeUnmount(() => {
                 v-for="t in items"
                 :key="t.id"
                 type="button"
+                :data-topic-id="t.id"
                 class="group text-left focusable rounded-[var(--radius-lg)] flex flex-col gap-2 animate-fade-in"
                 @click="openDetail(t)"
               >
@@ -1675,7 +1741,9 @@ onBeforeUnmount(() => {
                   </span>
                   <EroScriptsBadges
                     :is-new="isNew(t)"
+                    :updated="updatedWhy(t.id)"
                     :hidden="isHidden(t)"
+                    :saved="isWished(t.id)"
                     :forum="onSaved && forumBookmarkIds.has(t.id)"
                     :downloaded="isDownloaded(t.id)"
                     solid
@@ -1737,6 +1805,7 @@ onBeforeUnmount(() => {
                 v-for="t in items"
                 :key="t.id"
                 type="button"
+                :data-topic-id="t.id"
                 class="group p-2 text-left focusable rounded-[var(--radius-md)] flex gap-3 transition-colors animate-fade-in items-center"
                 :class="openTopic?.id === t.id ? 'bg-accent-soft' : 'hover:bg-fg/4'"
                 @click="openDetail(t)"
@@ -1758,7 +1827,9 @@ onBeforeUnmount(() => {
                   <p class="text-[13px] text-fg font-medium flex gap-1.5 min-w-0 items-center">
                     <EroScriptsBadges
                       :is-new="isNew(t)"
+                      :updated="updatedWhy(t.id)"
                       :hidden="isHidden(t)"
+                      :saved="isWished(t.id)"
                       :forum="onSaved && forumBookmarkIds.has(t.id)"
                       :downloaded="isDownloaded(t.id)"
                       class="shrink-0"

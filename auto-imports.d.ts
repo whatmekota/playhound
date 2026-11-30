@@ -103,6 +103,7 @@ declare global {
   const holdToast: typeof import('./src/composables/useToast').holdToast
   const hostFaceScreens: typeof import('./src/composables/useFaceScreen').hostFaceScreens
   const ignorableWatch: typeof import('@vueuse/core').ignorableWatch
+  const indexRecord: typeof import('./src/composables/useTopicFilters').indexRecord
   const inject: typeof import('vue').inject
   const injectLocal: typeof import('@vueuse/core').injectLocal
   const installYtdlp: typeof import('./src/composables/useStreams').installYtdlp
@@ -122,10 +123,12 @@ declare global {
   const isShallow: typeof import('vue').isShallow
   const isStrengthToy: typeof import('./src/composables/useButtplug').isStrengthToy
   const listeningToPage: typeof import('./src/composables/useVideoBeat').listeningToPage
+  const loadFilterIndex: typeof import('./src/composables/useTopicFilters').loadFilterIndex
   const loadHidden: typeof import('./src/composables/useHiddenTopics').loadHidden
   const loadedVideoName: typeof import('./src/composables/useClips').loadedVideoName
   const makeDestructurable: typeof import('@vueuse/core').makeDestructurable
   const markMoment: typeof import('./src/composables/achievementEvents').markMoment
+  const markOpened: typeof import('./src/composables/useTopicFilters').markOpened
   const markRaw: typeof import('vue').markRaw
   const mediaKind: typeof import('./src/composables/useMediaDrop').mediaKind
   const motorsOf: typeof import('./src/composables/useButtplug').motorsOf
@@ -414,6 +417,7 @@ declare global {
   const useScreenOrientation: typeof import('@vueuse/core').useScreenOrientation
   const useScreenSafeArea: typeof import('@vueuse/core').useScreenSafeArea
   const useScriptAnalysis: typeof import('./src/composables/useScriptAnalysis').useScriptAnalysis
+  const useScriptCategories: typeof import('./src/composables/useScriptCategories').useScriptCategories
   const useScriptPulse: typeof import('./src/composables/useScriptPulse').useScriptPulse
   const useScriptTag: typeof import('@vueuse/core').useScriptTag
   const useScroll: typeof import('@vueuse/core').useScroll
@@ -460,6 +464,7 @@ declare global {
   const useToString: typeof import('@vueuse/core').useToString
   const useToast: typeof import('./src/composables/useToast').useToast
   const useToggle: typeof import('@vueuse/core').useToggle
+  const useTopicFilters: typeof import('./src/composables/useTopicFilters').useTopicFilters
   const useTransition: typeof import('@vueuse/core').useTransition
   const useUiScale: typeof import('./src/composables/useUiScale').useUiScale
   const useUpdates: typeof import('./src/composables/useUpdates').useUpdates
@@ -501,6 +506,7 @@ declare global {
   const watchTriggerable: typeof import('@vueuse/core').watchTriggerable
   const watchWithFilter: typeof import('@vueuse/core').watchWithFilter
   const whenever: typeof import('@vueuse/core').whenever
+  const wishlistOn: typeof import('./src/composables/useTopicFilters').wishlistOn
   const wishlistState: typeof import('./src/composables/useWishlist').wishlistState
   const ytdlp: typeof import('./src/composables/useStreams').ytdlp
 }
@@ -697,6 +703,7 @@ declare module 'vue' {
     readonly holdToast: UnwrapRef<typeof import('./src/composables/useToast')['holdToast']>
     readonly hostFaceScreens: UnwrapRef<typeof import('./src/composables/useFaceScreen')['hostFaceScreens']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
+    readonly indexRecord: UnwrapRef<typeof import('./src/composables/useTopicFilters')['indexRecord']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly installYtdlp: UnwrapRef<typeof import('./src/composables/useStreams')['installYtdlp']>
@@ -716,10 +723,12 @@ declare module 'vue' {
     readonly isShallow: UnwrapRef<typeof import('vue')['isShallow']>
     readonly isStrengthToy: UnwrapRef<typeof import('./src/composables/useButtplug')['isStrengthToy']>
     readonly listeningToPage: UnwrapRef<typeof import('./src/composables/useVideoBeat')['listeningToPage']>
+    readonly loadFilterIndex: UnwrapRef<typeof import('./src/composables/useTopicFilters')['loadFilterIndex']>
     readonly loadHidden: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['loadHidden']>
     readonly loadedVideoName: UnwrapRef<typeof import('./src/composables/useClips')['loadedVideoName']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly markMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['markMoment']>
+    readonly markOpened: UnwrapRef<typeof import('./src/composables/useTopicFilters')['markOpened']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly mediaKind: UnwrapRef<typeof import('./src/composables/useMediaDrop')['mediaKind']>
     readonly motorsOf: UnwrapRef<typeof import('./src/composables/useButtplug')['motorsOf']>
@@ -1008,6 +1017,7 @@ declare module 'vue' {
     readonly useScreenOrientation: UnwrapRef<typeof import('@vueuse/core')['useScreenOrientation']>
     readonly useScreenSafeArea: UnwrapRef<typeof import('@vueuse/core')['useScreenSafeArea']>
     readonly useScriptAnalysis: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['useScriptAnalysis']>
+    readonly useScriptCategories: UnwrapRef<typeof import('./src/composables/useScriptCategories')['useScriptCategories']>
     readonly useScriptPulse: UnwrapRef<typeof import('./src/composables/useScriptPulse')['useScriptPulse']>
     readonly useScriptTag: UnwrapRef<typeof import('@vueuse/core')['useScriptTag']>
     readonly useScroll: UnwrapRef<typeof import('@vueuse/core')['useScroll']>
@@ -1054,6 +1064,7 @@ declare module 'vue' {
     readonly useToString: UnwrapRef<typeof import('@vueuse/core')['useToString']>
     readonly useToast: UnwrapRef<typeof import('./src/composables/useToast')['useToast']>
     readonly useToggle: UnwrapRef<typeof import('@vueuse/core')['useToggle']>
+    readonly useTopicFilters: UnwrapRef<typeof import('./src/composables/useTopicFilters')['useTopicFilters']>
     readonly useTransition: UnwrapRef<typeof import('@vueuse/core')['useTransition']>
     readonly useUiScale: UnwrapRef<typeof import('./src/composables/useUiScale')['useUiScale']>
     readonly useUpdates: UnwrapRef<typeof import('./src/composables/useUpdates')['useUpdates']>
@@ -1095,6 +1106,7 @@ declare module 'vue' {
     readonly watchTriggerable: UnwrapRef<typeof import('@vueuse/core')['watchTriggerable']>
     readonly watchWithFilter: UnwrapRef<typeof import('@vueuse/core')['watchWithFilter']>
     readonly whenever: UnwrapRef<typeof import('@vueuse/core')['whenever']>
+    readonly wishlistOn: UnwrapRef<typeof import('./src/composables/useTopicFilters')['wishlistOn']>
     readonly wishlistState: UnwrapRef<typeof import('./src/composables/useWishlist')['wishlistState']>
     readonly ytdlp: UnwrapRef<typeof import('./src/composables/useStreams')['ytdlp']>
   }

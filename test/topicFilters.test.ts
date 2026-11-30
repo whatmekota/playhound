@@ -1,0 +1,192 @@
+import type { TopicRecord } from '~/lib/topicIndex'
+import { describe, expect, it } from 'vitest'
+import { activeFields, clearField, emptyReason, facetCounts, filterTopics, minutesToSeconds, noFilters, parseFilters, secondsToMinutes, toggleValue } from '~/lib/topicFilters'
+
+const scored = (value: string | number, confidence = 0.9) => ({ value, confidence })
+function rec(id: number, o: Partial<TopicRecord> & { axes?: string, format?: string, duration?: number } = {}): TopicRecord {
+  const { axes = 'unknown', format = 'unknown', duration, ...rest } = o
+  return {
+    id,
+    slug: 's',
+    title: `t${id}`,
+    tags: [],
+    category: 10,
+    creator: null,
+    created: '',
+    lastPosted: '',
+    likeCount: null,
+    views: null,
+    image: null,
+    seenAt: null,
+    hidden: false,
+    props: { axes: scored(axes), format: scored(format), duration: scored(duration ?? 'unknown') },
+    ...rest,
+  }
+}
+
+const records = [
+  rec(1, { tags: ['Solo', 'slow'], creator: 'Ann', axes: 'single', format: '2d', duration: 600 }),
+  rec(2, { tags: ['solo'], creator: 'Bob', axes: 'multi', format: 'vr', duration: 1800, seenAt: 5 }),
+  rec(3, { tags: ['slow'], creator: 'Ann', axes: 'multi', format: 'vr', category: 11 }),
+  rec(4, { tags: ['solo', 'slow'], creator: 'Cy' }),
+  rec(5, { tags: ['solo'], creator: 'Ann', hidden: true }),
+]
+const ids = (l: readonly TopicRecord[]) => l.map(r => r.id)
+const pick = (o: Partial<ReturnType<typeof noFilters>>) => ({ ...noFilters(), ...o })
+
+describe('topic filters', () => {
+  it('no filter leaves everything but the hidden', () => {
+    expect(ids(filterTopics(records, noFilters()))).toEqual([1, 2, 3, 4])
+  })
+
+  it('fields combine with AND', () => {
+    expect(ids(filterTopics(records, pick({ tags: ['solo'], creators: ['ann'] })))).toEqual([1])
+    expect(ids(filterTopics(records, pick({ formats: ['vr'], status: ['unseen'] })))).toEqual([3, 4])
+  })
+
+  it('values within a field combine with OR', () => {
+    expect(ids(filterTopics(records, pick({ creators: ['bob', 'cy'] })))).toEqual([2, 4])
+    expect(ids(filterTopics(records, pick({ tags: ['solo', 'slow'], categories: ['10'] })))).toEqual([1, 2, 4])
+  })
+
+  it('a topic with an unknown property matches only while include-unknown is on', () => {
+    expect(ids(filterTopics(records, pick({ formats: ['vr'] })))).toEqual([2, 3, 4])
+    expect(ids(filterTopics(records, pick({ formats: ['vr'], includeUnknown: { axes: true, formats: false, duration: true } })))).toEqual([2, 3])
+  })
+
+  it('a duration range keeps topics inside it, and the unknown ones by the toggle', () => {
+    const f = pick({ minDuration: 300, maxDuration: 900 })
+    expect(ids(filterTopics(records, f))).toEqual([1, 3, 4])
+    expect(ids(filterTopics(records, { ...f, includeUnknown: { axes: true, formats: true, duration: false } }))).toEqual([1])
+  })
+
+  it('counts reflect the other active filters', () => {
+    const count = (f: ReturnType<typeof noFilters>, field: 'tags' | 'creators' | 'formats') =>
+      Object.fromEntries(facetCounts(records, f, field).map(x => [x.value, x.count]))
+    expect(count(noFilters(), 'tags')).toEqual({ solo: 3, slow: 3 })
+    expect(count(pick({ creators: ['ann'] }), 'tags')).toEqual({ solo: 1, slow: 2 })
+    // The field's own picks do not shrink its counts: Bob stays pickable next to Ann.
+    expect(count(pick({ creators: ['ann'] }), 'creators')).toEqual({ ann: 2, bob: 1, cy: 1 })
+    expect(count(pick({ tags: ['slow'] }), 'formats')).toEqual({ '2d': 1, 'vr': 1 })
+  })
+
+  it('a picked value with no match stays listed with a zero count', () => {
+    const f = pick({ tags: ['gone'], creators: ['bob'] })
+    expect(facetCounts(records, f, 'tags').find(x => x.value === 'gone')).toMatchObject({ count: 0, label: 'gone' })
+  })
+
+  it('facets keep the forum\'s spelling for the label', () => {
+    expect(facetCounts(records, noFilters(), 'tags').find(x => x.value === 'solo')!.label).toBe('Solo')
+  })
+
+  it('clear filters restores the full list', () => {
+    const f = pick({ tags: ['solo'], creators: ['ann'], minDuration: 1, status: ['seen'] })
+    expect(activeFields(f)).toEqual(['tags', 'creators', 'status', 'duration'])
+    expect(ids(filterTopics(records, clearField(clearField(f, 'status'), 'duration')))).toEqual([1])
+    expect(activeFields(noFilters())).toEqual([])
+  })
+
+  it('a tag spelled twice on one topic counts once', () => {
+    const twice = [rec(1, { tags: ['Solo', 'solo'] })]
+    expect(facetCounts(twice, noFilters(), 'tags')).toEqual([{ value: 'solo', label: 'Solo', count: 1 }])
+  })
+
+  it('the downloaded field splits topics into downloaded and not downloaded', () => {
+    const marked = [rec(1, { downloaded: true }), rec(2), rec(3, { downloaded: true })]
+    expect(ids(filterTopics(marked, pick({ downloaded: ['downloaded'] })))).toEqual([1, 3])
+    expect(ids(filterTopics(marked, pick({ downloaded: ['not downloaded'] })))).toEqual([2])
+    expect(Object.fromEntries(facetCounts(marked, noFilters(), 'downloaded').map(x => [x.value, x.count]))).toEqual({ 'downloaded': 2, 'not downloaded': 1 })
+  })
+
+  it('toggling a value picks it and then takes it off again', () => {
+    const on = toggleValue(noFilters(), 'tags', 'solo')
+    expect(on.tags).toEqual(['solo'])
+    expect(toggleValue(on, 'tags', 'solo').tags).toEqual([])
+  })
+
+  it('empty result explains which filters excluded everything', () => {
+    expect(emptyReason(records, noFilters())).toBe('')
+    expect(emptyReason(records, pick({ tags: ['solo'] }))).toBe('')
+    const f = pick({ creators: ['bob'], categories: ['11'] })
+    expect(ids(filterTopics(records, f))).toEqual([])
+    expect(emptyReason(records, f)).toBe('No topic matches. Without Category (1) or Creator (1) some would.')
+    expect(emptyReason([], pick({ tags: ['x'] }))).toBe('There are no topics here to filter.')
+  })
+
+  it('an empty result no single filter explains lists them all', () => {
+    const f = pick({ creators: ['bob'], categories: ['11'], tags: ['nothing'] })
+    expect(emptyReason(records, f)).toBe('No topic matches these filters together: Tags, Category, Creator.')
+  })
+
+  it('stored picks are capped in number and in length', () => {
+    const many = Array.from({ length: 500 }, (_, i) => `tag${i}`)
+    expect(parseFilters({ tags: many }).tags).toHaveLength(200)
+    expect(parseFilters({ tags: ['ok', 'x'.repeat(101)] }).tags).toEqual(['ok'])
+  })
+
+  it('stored filters are read back, and bad parts are dropped', () => {
+    const f = pick({ tags: ['a'], status: ['seen'], minDuration: 60, includeUnknown: { axes: false, formats: true, duration: true } })
+    expect(parseFilters(JSON.parse(JSON.stringify(f)))).toEqual(f)
+    expect(parseFilters({ tags: 'x', status: ['seen', 'huh'], minDuration: -1, includeUnknown: 3 })).toEqual(pick({ status: ['seen'] }))
+    expect(parseFilters(null)).toEqual(noFilters())
+  })
+})
+
+describe('the duration inputs', () => {
+  it('keep fractional minutes instead of rounding them', () => {
+    expect(secondsToMinutes(90)).toBe('1.5')
+    expect(secondsToMinutes(600)).toBe('10')
+    expect(secondsToMinutes(null)).toBe('')
+    expect(minutesToSeconds('1.5')).toBe(90)
+    expect(minutesToSeconds(0.1)).toBe(6)
+    expect(secondsToMinutes(minutesToSeconds('2.25'))).toBe('2.25')
+  })
+
+  it('read a blank or invalid entry as an open end', () => {
+    for (const v of ['', '  ', '-1', 'abc'])
+      expect(minutesToSeconds(v)).toBeNull()
+    expect(minutesToSeconds('0')).toBe(0)
+  })
+})
+
+describe('a hidden topic that is saved', () => {
+  const list = [rec(1, { tags: ['a'] }), rec(2, { tags: ['a'], hidden: true, wishlisted: true }), rec(3, { tags: ['a'], hidden: true })]
+  const count = (f: ReturnType<typeof noFilters>, field: 'tags' | 'status') => Object.fromEntries(facetCounts(list, f, field).map(x => [x.value, x.count]))
+
+  it('is left out until Saved is picked, in the list and in the counts alike', () => {
+    expect(ids(filterTopics(list, noFilters()))).toEqual([1])
+    expect(count(noFilters(), 'tags')).toEqual({ a: 1 })
+    // Not listed yet, but the Saved chip counts it: picking it shows it.
+    expect(count(noFilters(), 'status')).toMatchObject({ unseen: 1, wishlist: 1 })
+  })
+
+  it('is listed and counted once Saved is picked', () => {
+    const f = pick({ status: ['wishlist'] })
+    expect(ids(filterTopics(list, f))).toEqual([2])
+    expect(count(f, 'tags')).toEqual({ a: 1 })
+  })
+})
+
+describe('new', () => {
+  const SINCE = Date.parse('2026-11-01T00:00:00Z')
+
+  it('new shows only unseen topics created since the last visit', () => {
+    const fresh = '2026-11-20T10:00:00Z'
+    const old = '2026-10-01T10:00:00Z'
+    const topics = [rec(1, { created: fresh }), rec(2, { created: old }), rec(3, { created: fresh, seenAt: 5 }), rec(4, { created: '' })]
+    expect(ids(filterTopics(topics, pick({ onlyNew: true }), SINCE))).toEqual([1])
+    // A first visit has no time to compare with: nothing is new.
+    expect(ids(filterTopics(topics, pick({ onlyNew: true }), null))).toEqual([])
+    // It composes with the other fields (AND).
+    expect(ids(filterTopics([rec(1, { created: fresh, tags: ['a'] }), rec(5, { created: fresh })], pick({ onlyNew: true, tags: ['a'] }), SINCE))).toEqual([1])
+  })
+
+  it('all is the default and changes nothing', () => {
+    const f = noFilters()
+    expect(f.onlyNew).toBe(false)
+    expect(activeFields(f)).toEqual([])
+    const topics = [rec(1, { created: '2026-11-20T10:00:00Z' }), rec(2, { seenAt: 5 })]
+    expect(ids(filterTopics(topics, f, SINCE))).toEqual([1, 2])
+    expect(parseFilters({ tags: ['x'] })).toMatchObject({ onlyNew: false })
+  })
+})

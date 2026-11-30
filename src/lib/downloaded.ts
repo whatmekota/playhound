@@ -1,3 +1,5 @@
+import type { TopicRecord } from './topicIndex'
+
 /**
  * Which EroScripts posts the user has downloaded. Kept as its own small map, not on
  * the topic index, so a post that was never listed (opened from Saved, a link) is marked too and
@@ -45,3 +47,8 @@ export function markFromJob(map: DownloadedMap, topicId: number | undefined, job
 }
 
 export const isDownloadedIn = (map: DownloadedMap, topicId: number) => String(topicId) in map
+
+/** Records with the mark laid on, ready for the Downloaded filter. */
+export function withDownloaded<T extends TopicRecord>(records: readonly T[], map: DownloadedMap): T[] {
+  return records.map(r => ({ ...r, downloaded: isDownloadedIn(map, r.id) }))
+}

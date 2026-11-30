@@ -41,6 +41,7 @@ declare module 'vue' {
     EntryInfoModal: typeof import('./src/components/library/EntryInfoModal.vue')['default']
     Equaliser: typeof import('./src/components/library/Equaliser.vue')['default']
     EroScriptsBadges: typeof import('./src/components/views/EroScriptsBadges.vue')['default']
+    EroScriptsFilters: typeof import('./src/components/views/EroScriptsFilters.vue')['default']
     EroScriptsHidden: typeof import('./src/components/views/EroScriptsHidden.vue')['default']
     EroScriptsLikeButton: typeof import('./src/components/views/EroScriptsLikeButton.vue')['default']
     EroScriptsView: typeof import('./src/components/views/EroScriptsView.vue')['default']
