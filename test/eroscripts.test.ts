@@ -98,6 +98,27 @@ describe('bookmarkTopics', () => {
     expect(out[0]).toMatchObject({ slug: 'five', tags: ['vr'], category_id: 14 })
     expect(bookmarkTopics({ bookmarks: [] })).toEqual([])
   })
+
+  it('keeps the id and time of the bookmark, preferring the topic bookmark over one on a reply', () => {
+    const out = bookmarkTopics({
+      bookmarks: [
+        { id: 4, topic_id: 5, title: 'Five', bookmarkable_type: 'Post', linked_post_number: 2, created_at: '2026-01-01T00:00:00.000Z' },
+        { id: 8, bookmarkable_id: 5, topic_id: 5, title: 'Five', bookmarkable_type: 'Topic', created_at: '2026-02-01T00:00:00.000Z' },
+        { topic_id: 6, title: 'Six', bookmarkable_type: 'Post' },
+      ],
+    })
+    expect(out.map(t => [t.id, t.bookmarkId, t.bookmarkedAt])).toEqual([[5, 8, '2026-02-01T00:00:00.000Z'], [6, null, '']])
+  })
+
+  it('takes the starter from the topic bookmark when a reply bookmark came first', () => {
+    const out = bookmarkTopics({
+      bookmarks: [
+        { id: 4, topic_id: 5, title: 'Five', bookmarkable_type: 'Post', linked_post_number: 3, user: { username: 'Replier' } },
+        { id: 8, bookmarkable_id: 5, topic_id: 5, title: 'Five', bookmarkable_type: 'Topic', user: { username: 'Op' } },
+      ],
+    })
+    expect(out.map(t => [t.id, t.creator, t.bookmarkId])).toEqual([[5, 'Op', 8]])
+  })
 })
 
 describe('isNewSince', () => {

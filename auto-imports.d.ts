@@ -27,6 +27,7 @@ declare global {
   const UI_SCALES: typeof import('./src/composables/useUiScale').UI_SCALES
   const achievementCounts: typeof import('./src/composables/achievementEvents').achievementCounts
   const addAxisListener: typeof import('./src/composables/useTCode').addAxisListener
+  const addSaved: typeof import('./src/composables/useSavedPosts').addSaved
   const analyseActions: typeof import('./src/composables/useScriptAnalysis').analyseActions
   const analyseSoundtrack: typeof import('./src/composables/useSoundtrack').analyseSoundtrack
   const analysisKey: typeof import('./src/composables/useScriptAnalysis').analysisKey
@@ -201,6 +202,7 @@ declare global {
   const setAxisTap: typeof import('./src/composables/useTCode').setAxisTap
   const setEmuInstance: typeof import('./src/composables/useTCode').setEmuInstance
   const setEmuRef: typeof import('./src/composables/useTCode').setEmuRef
+  const setSync: typeof import('./src/composables/useSavedPosts').setSync
   const shallowReactive: typeof import('vue').shallowReactive
   const shallowReadonly: typeof import('vue').shallowReadonly
   const shallowRef: typeof import('vue').shallowRef
@@ -467,6 +469,7 @@ declare global {
   const useWindowFocus: typeof import('@vueuse/core').useWindowFocus
   const useWindowScroll: typeof import('@vueuse/core').useWindowScroll
   const useWindowSize: typeof import('@vueuse/core').useWindowSize
+  const useWishlist: typeof import('./src/composables/useWishlist').useWishlist
   const useXrHost: typeof import('./src/composables/useXrHost').useXrHost
   const useXrServer: typeof import('./src/composables/useXrHost').useXrServer
   const viewportContent: typeof import('./src/composables/useUiScale').viewportContent
@@ -486,6 +489,7 @@ declare global {
   const watchTriggerable: typeof import('@vueuse/core').watchTriggerable
   const watchWithFilter: typeof import('@vueuse/core').watchWithFilter
   const whenever: typeof import('@vueuse/core').whenever
+  const wishlistState: typeof import('./src/composables/useWishlist').wishlistState
   const ytdlp: typeof import('./src/composables/useStreams').ytdlp
 }
 // for type re-export
@@ -572,6 +576,9 @@ declare global {
   export type { ToastKind, Toast, ToastOptions } from './src/composables/useToast'
   import('./src/composables/useToast')
   // @ts-ignore
+  export type { WishlistDeps } from './src/composables/useWishlist'
+  import('./src/composables/useWishlist')
+  // @ts-ignore
   export type { Rect, Guide, Edges } from './src/composables/wallGeometry'
   import('./src/composables/wallGeometry')
 }
@@ -602,6 +609,7 @@ declare module 'vue' {
     readonly UI_SCALES: UnwrapRef<typeof import('./src/composables/useUiScale')['UI_SCALES']>
     readonly achievementCounts: UnwrapRef<typeof import('./src/composables/achievementEvents')['achievementCounts']>
     readonly addAxisListener: UnwrapRef<typeof import('./src/composables/useTCode')['addAxisListener']>
+    readonly addSaved: UnwrapRef<typeof import('./src/composables/useSavedPosts')['addSaved']>
     readonly analyseActions: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['analyseActions']>
     readonly analyseSoundtrack: UnwrapRef<typeof import('./src/composables/useSoundtrack')['analyseSoundtrack']>
     readonly analysisKey: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['analysisKey']>
@@ -776,6 +784,7 @@ declare module 'vue' {
     readonly setAxisTap: UnwrapRef<typeof import('./src/composables/useTCode')['setAxisTap']>
     readonly setEmuInstance: UnwrapRef<typeof import('./src/composables/useTCode')['setEmuInstance']>
     readonly setEmuRef: UnwrapRef<typeof import('./src/composables/useTCode')['setEmuRef']>
+    readonly setSync: UnwrapRef<typeof import('./src/composables/useSavedPosts')['setSync']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
@@ -1042,6 +1051,7 @@ declare module 'vue' {
     readonly useWindowFocus: UnwrapRef<typeof import('@vueuse/core')['useWindowFocus']>
     readonly useWindowScroll: UnwrapRef<typeof import('@vueuse/core')['useWindowScroll']>
     readonly useWindowSize: UnwrapRef<typeof import('@vueuse/core')['useWindowSize']>
+    readonly useWishlist: UnwrapRef<typeof import('./src/composables/useWishlist')['useWishlist']>
     readonly useXrHost: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrHost']>
     readonly useXrServer: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrServer']>
     readonly viewportContent: UnwrapRef<typeof import('./src/composables/useUiScale')['viewportContent']>
@@ -1061,6 +1071,7 @@ declare module 'vue' {
     readonly watchTriggerable: UnwrapRef<typeof import('@vueuse/core')['watchTriggerable']>
     readonly watchWithFilter: UnwrapRef<typeof import('@vueuse/core')['watchWithFilter']>
     readonly whenever: UnwrapRef<typeof import('@vueuse/core')['whenever']>
+    readonly wishlistState: UnwrapRef<typeof import('./src/composables/useWishlist')['wishlistState']>
     readonly ytdlp: UnwrapRef<typeof import('./src/composables/useStreams')['ytdlp']>
   }
 }

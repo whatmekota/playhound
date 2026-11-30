@@ -1,3 +1,4 @@
+import type { SyncState } from '~/lib/wishlistSync'
 import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
 import { KEYS } from '~/lib/persist'
@@ -23,6 +24,10 @@ export interface SavedPost {
   /** Who posted it; posts saved before this was kept learn it when opened. */
   creator?: string | null
   savedAt: number
+  /** The forum bookmark mirroring this star, once there is one. */
+  bookmarkId?: number | null
+  /** Whether the forum has the star as a bookmark; missing counts as `local`. */
+  syncState?: SyncState
 }
 
 /** What a topic from the forum's lists has, as far as saving goes. */
@@ -53,6 +58,14 @@ export function toggleSaved(t: TopicLike): boolean {
     savedPosts.value = savedPosts.value.filter(p => p.id !== t.id)
     return false
   }
+  addSaved(t, { bookmarkId: null, syncState: 'local' })
+  return true
+}
+
+/** Save a topic that is not saved yet, with where it stands with the forum (a bookmark found there is `synced`). */
+export function addSaved(t: TopicLike, sync: { bookmarkId: number | null, syncState: SyncState }) {
+  if (isSaved(t.id))
+    return
   savedPosts.value = [{
     id: t.id,
     slug: t.slug,
@@ -65,8 +78,16 @@ export function toggleSaved(t: TopicLike): boolean {
     category_id: t.category_id,
     creator: t.creator ?? null,
     savedAt: Date.now(),
+    ...sync,
   }, ...savedPosts.value]
-  return true
+}
+
+/** Record where a saved post stands with the forum. */
+export function setSync(id: number, sync: { bookmarkId: number | null, syncState: SyncState }) {
+  const p = savedPosts.value.find(x => x.id === id)
+  if (!p || ((p.bookmarkId ?? null) === sync.bookmarkId && (p.syncState ?? 'local') === sync.syncState))
+    return
+  savedPosts.value = savedPosts.value.map(x => (x.id === id ? { ...x, ...sync } : x))
 }
 
 /** Fill in what a saved post was missing (a cover, counts, who posted it) once it has been opened. */

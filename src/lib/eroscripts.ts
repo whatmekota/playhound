@@ -161,6 +161,10 @@ export interface BookmarkTopic {
   views: null
   like_count: null
   creator: string | null
+  /** The forum's id for the bookmark, which deleting it needs; a Topic bookmark is preferred over one on a reply. */
+  bookmarkId: number | null
+  /** When it was bookmarked (ISO), or ''. */
+  bookmarkedAt: string
 }
 
 /**
@@ -170,13 +174,14 @@ export interface BookmarkTopic {
  */
 export function bookmarkTopics(data: any): BookmarkTopic[] {
   const list = data?.user_bookmark_list?.bookmarks ?? data?.bookmarks
-  const out: BookmarkTopic[] = []
+  const byId = new Map<number, BookmarkTopic>()
+  const own = new Set<number>()
   for (const b of Array.isArray(list) ? list : []) {
     const id = typeof b?.topic_id === 'number' ? b.topic_id : b?.bookmarkable_type === 'Topic' ? b.bookmarkable_id : null
     if (typeof id !== 'number' || !b.title)
       continue
     const firstPost = b.bookmarkable_type === 'Topic' || b.linked_post_number === 1
-    out.push({
+    const topic: BookmarkTopic = {
       id,
       slug: typeof b.slug === 'string' && b.slug ? b.slug : 'topic',
       title: String(b.title),
@@ -187,9 +192,23 @@ export function bookmarkTopics(data: any): BookmarkTopic[] {
       views: null,
       like_count: null,
       creator: firstPost ? (b.user?.username ?? null) : null,
-    })
+      bookmarkId: typeof b.id === 'number' ? b.id : null,
+      bookmarkedAt: typeof b.created_at === 'string' ? b.created_at : '',
+    }
+    const kept = byId.get(id)
+    if (!kept) {
+      byId.set(id, topic)
+    }
+    else {
+      // The topic's own bookmark is the one a star mirrors, so it wins over one on a reply.
+      if (b.bookmarkable_type === 'Topic' && !own.has(id) && topic.bookmarkId !== null)
+        Object.assign(kept, { bookmarkId: topic.bookmarkId, bookmarkedAt: topic.bookmarkedAt })
+      kept.creator ??= topic.creator
+    }
+    if (b.bookmarkable_type === 'Topic')
+      own.add(id)
   }
-  return mergeById([], out)
+  return [...byId.values()]
 }
 
 /** Whether a topic was posted after `since` (ms). Never without a time to compare: a first visit has nothing new. */

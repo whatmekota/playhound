@@ -44,6 +44,7 @@ export const KEYS = {
   bookmarks: def('ph:bookmarks', 'data', 'Bookmarks'),
   clips: def('ph:clips', 'data', 'Clips (saved A–B loops) and clip lists'),
   esSaved: def('ph:eroscripts.saved', 'data', 'Saved EroScripts posts'),
+  esWishlist: def('ph:eroscripts.wishlist', 'data', 'Wishlist changes waiting for the forum'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),
   statsDaily: def('ph:stats.daily', 'data', 'Watch time per day'),
@@ -220,7 +221,7 @@ export function isOwnKey(key: string): boolean {
 
 // ─── Migrations ───────────────────────────────────────────────────────────────
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 /** Old name → new name, for the move to the `ph:` namespace (schema 1 → 2). */
 export const LEGACY_RENAMES: Record<string, string> = {
@@ -414,6 +415,17 @@ const MIGRATIONS: { from: number, run: (kv: KV) => void }[] = [
     run(kv) {
       if (kv.getItem(KEYS.statsSessions.key) === null)
         kv.setItem(KEYS.statsSessions.key, JSON.stringify({ since: Date.now(), sessions: [] }))
+    },
+  },
+  {
+    // 4 → 5: a saved post can be mirrored as a forum bookmark. Every star so
+    // far lives only here, so mark it `local`; nothing else about it changes.
+    from: 4,
+    run(kv) {
+      const saved = readJson<Record<string, unknown>[]>(kv, KEYS.esSaved.key)
+      if (!Array.isArray(saved))
+        return
+      kv.setItem(KEYS.esSaved.key, JSON.stringify(saved.map(p => (p && typeof p === 'object' && !('syncState' in p) ? { ...p, bookmarkId: null, syncState: 'local' } : p))))
     },
   },
 ]

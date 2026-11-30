@@ -3,7 +3,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 </script>
 
 <script setup lang="ts">
-import type { ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
+import type { BookmarkTopic, ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
@@ -11,9 +11,10 @@ import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
 import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
-import { isSaved, refreshSaved, savedPosts, toggleSaved } from '~/composables/useSavedPosts'
+import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
 import { toast } from '~/composables/useToast'
+import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
@@ -649,7 +650,7 @@ const savedTopics = computed<ESTopic[]>(() => savedPosts.value.map((p) => {
     savedTopicCache.set(p.id, t)
   }
   else {
-    Object.assign(t, { title: p.title, image_url: p.image_url, like_count: p.like_count, views: p.views, creator: p.creator ?? t.creator })
+    Object.assign(t, { title: p.title, image_url: p.image_url, like_count: p.like_count, views: p.views, creator: p.creator ?? t.creator, syncState: p.syncState })
   }
   return t
 }))
@@ -657,7 +658,7 @@ const savedTopics = computed<ESTopic[]>(() => savedPosts.value.map((p) => {
 // Signed in, Saved also lists the bookmarks on the forum account. Read only:
 // they are changed on the forum, and starring one here saves it here.
 const forumBookmarks = ref<ESTopic[]>([])
-const bookmarks = reactive({ loading: false, loaded: false, failed: '' })
+const bookmarks = reactive({ loading: false, loaded: false, failed: '', partial: false })
 const forumBookmarkIds = computed(() => new Set(forumBookmarks.value.map(t => t.id)))
 /** Pages of bookmarks read at most. */
 const MAX_BOOKMARK_PAGES = 10
@@ -666,7 +667,7 @@ let bookmarkSeq = 0
 function resetBookmarks() {
   bookmarkSeq++
   forumBookmarks.value = []
-  Object.assign(bookmarks, { loading: false, loaded: false, failed: '' })
+  Object.assign(bookmarks, { loading: false, loaded: false, failed: '', partial: false })
 }
 
 async function loadBookmarks() {
@@ -686,6 +687,7 @@ async function loadBookmarks() {
       return
     }
     let all: ESTopic[] = []
+    let more = false
     for (const page of Array.from({ length: MAX_BOOKMARK_PAGES }, (_, i) => i)) {
       const data = await apiFetch(`/u/${encodeURIComponent(user)}/bookmarks.json${page ? `?page=${page}` : ''}`, { quiet: true })
       if (seq !== bookmarkSeq)
@@ -693,9 +695,12 @@ async function loadBookmarks() {
       const got = bookmarkTopics(data).map(t => reactive({ ...t }) as ESTopic)
       all = mergeById(all, got)
       forumBookmarks.value = all
-      if (!got.length || !data?.user_bookmark_list?.more_bookmarks_url)
+      more = !!got.length && !!data?.user_bookmark_list?.more_bookmarks_url
+      if (!more)
         break
     }
+    // Cut off at the page cap: the wishlist sync must not read a missing bookmark as removed.
+    bookmarks.partial = more
     bookmarks.loaded = true
   }
   catch (e: any) {
@@ -714,20 +719,48 @@ watch(() => sort.value === 'saved' && signedIn.value, (on) => {
     void loadBookmarks()
 }, { immediate: true })
 
-/** Under Saved: the posts saved here, then the forum's bookmarks not among them. */
+/** Under Saved: the posts starred here, then the forum's bookmarks not among them. */
 const savedItems = computed(() => [...savedTopics.value, ...forumBookmarks.value.filter(t => !isSaved(t.id))])
 /** Saved is showing, where forum bookmarks are marked as such. */
 const onSaved = computed(() => sort.value === 'saved' && !searching.value && !creator.value)
 
 const items = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : topics.value))
 
+// Stars are mirrored as forum bookmarks: one click, one forum request.
+const wishlist = useWishlist({
+  send: forumSend,
+  cookie: () => cookieHeader.value['X-ES-Cookie'] ?? '',
+  canWrite: () => signedIn.value,
+  listBookmarks: async () => {
+    await loadBookmarks()
+    if (bookmarks.failed || !bookmarks.loaded)
+      throw new Error(bookmarks.failed || 'Your forum bookmarks could not be read')
+    return { topics: forumBookmarks.value as unknown as BookmarkTopic[], complete: !bookmarks.partial }
+  },
+})
+const { askPush, declinePush, pending: wishlistPending, pushExisting, syncing: wishlistSyncing, unpushed: wishlistUnpushed, lastError: wishlistError } = wishlist
+
 function toggleSave(t: ESTopic) {
-  const saved = toggleSaved(t)
+  const { saved, write } = wishlist.star(t)
   toast(saved ? 'Saved for later' : 'Removed from saved', {
     icon: saved ? 'i-carbon-star-filled' : 'i-carbon-star',
     detail: saved ? 'Find it under Saved' : t.title,
     key: 'es-save',
   })
+  void write.then((ok) => {
+    if (!ok)
+      toast.error('Not on the forum yet', { detail: `${wishlistError.value}. Press Sync under Saved to try again.`, key: 'es-save-forum' })
+  })
+}
+async function syncWishlist() {
+  if (await wishlist.sync())
+    toast.success('Wishlist synced', { icon: 'i-carbon-checkmark', key: 'es-sync' })
+  else if (wishlistError.value)
+    toast.error('Could not sync', { detail: wishlistError.value, key: 'es-sync' })
+}
+async function pushStars() {
+  if (!await pushExisting() && wishlistError.value)
+    toast.error('Stopped bookmarking', { detail: `${wishlistError.value}. The rest waits for the next Sync.`, key: 'es-sync' })
 }
 const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : loading.value))
 
@@ -1731,8 +1764,29 @@ onBeforeUnmount(() => {
                 </UiButton>
               </template>
               <span v-else class="hint text-center">
-                Posts marked Forum are your bookmarks on EroScripts. They are only read from there: add or remove them on the forum.
+                Posts marked Forum are your bookmarks on EroScripts. Sync saves them here.
               </span>
+            </div>
+
+            <!-- Stars mirrored as forum bookmarks -->
+            <div v-if="onSaved && signedIn" class="px-4 pb-5 flex flex-col gap-2 items-center">
+              <div v-if="askPush" class="flex flex-wrap gap-2 items-center justify-center" role="group" aria-label="Bookmark your starred posts on the forum">
+                <span class="hint">Also bookmark your {{ wishlistUnpushed }} starred {{ wishlistUnpushed === 1 ? 'post' : 'posts' }} on the forum?</span>
+                <UiButton size="xs" :disabled="wishlistSyncing" @click="pushStars">
+                  Bookmark them
+                </UiButton>
+                <UiButton size="xs" variant="ghost" @click="declinePush">
+                  No, keep them here
+                </UiButton>
+              </div>
+              <div class="flex gap-2 items-center justify-center">
+                <span class="hint" role="status">
+                  {{ wishlistSyncing ? 'Syncing with the forum' : wishlistPending ? `${wishlistPending} ${wishlistPending === 1 ? 'change' : 'changes'} waiting for the forum` : 'Nothing waiting for the forum' }}
+                </span>
+                <UiButton size="xs" variant="ghost" :disabled="wishlistSyncing || bookmarks.loading" @click="syncWishlist">
+                  Sync
+                </UiButton>
+              </div>
             </div>
 
             <!-- Paging -->
