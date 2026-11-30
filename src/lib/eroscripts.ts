@@ -224,6 +224,8 @@ export function isNewSince(createdAt: string | null | undefined, since: number |
 /** The read budget for the streamable check: the least time between two reads it makes, and the most topics one click checks. */
 export const FORUM_READ_GAP_MS = 1500
 export const STREAM_CHECK_MAX = 60
+/** "Load older topics" in All topics: the most list pages one click reads (the gap between them is FORUM_READ_GAP_MS). */
+export const INDEX_PAGES_MAX = 5
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
