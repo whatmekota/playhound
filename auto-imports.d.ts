@@ -341,6 +341,7 @@ declare global {
   const useKeyModifier: typeof import('@vueuse/core').useKeyModifier
   const useLFO: typeof import('./src/composables/useLFO').useLFO
   const useLastChanged: typeof import('@vueuse/core').useLastChanged
+  const useLikes: typeof import('./src/composables/useLikes').useLikes
   const useLink: typeof import('vue-router/auto').useLink
   const useLocalStorage: typeof import('@vueuse/core').useLocalStorage
   const useLoopSection: typeof import('./src/composables/useLoopSection').useLoopSection
@@ -522,6 +523,9 @@ declare global {
   // @ts-ignore
   export type { HeartStatus, HeartTimelinePoint, HeartReadingOut } from './src/composables/useHeartRate'
   import('./src/composables/useHeartRate')
+  // @ts-ignore
+  export type { LikesDeps } from './src/composables/useLikes'
+  import('./src/composables/useLikes')
   // @ts-ignore
   export type { MediaKind } from './src/composables/useMediaDrop'
   import('./src/composables/useMediaDrop')
@@ -912,6 +916,7 @@ declare module 'vue' {
     readonly useKeyModifier: UnwrapRef<typeof import('@vueuse/core')['useKeyModifier']>
     readonly useLFO: UnwrapRef<typeof import('./src/composables/useLFO')['useLFO']>
     readonly useLastChanged: UnwrapRef<typeof import('@vueuse/core')['useLastChanged']>
+    readonly useLikes: UnwrapRef<typeof import('./src/composables/useLikes')['useLikes']>
     readonly useLink: UnwrapRef<typeof import('vue-router/auto')['useLink']>
     readonly useLocalStorage: UnwrapRef<typeof import('@vueuse/core')['useLocalStorage']>
     readonly useLoopSection: UnwrapRef<typeof import('./src/composables/useLoopSection')['useLoopSection']>

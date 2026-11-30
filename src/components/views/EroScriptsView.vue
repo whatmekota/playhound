@@ -3,12 +3,13 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 </script>
 
 <script setup lang="ts">
-import type { SearchOrder, TopPeriod } from '~/lib/eroscripts'
+import type { ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
+import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts, toggleSaved } from '~/composables/useSavedPosts'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
@@ -16,6 +17,7 @@ import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
+import { firstPostLike } from '~/lib/likes'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
@@ -43,6 +45,8 @@ interface ESTopic {
   creator?: string | null
   /** Posts the forum offers alongside this one, once it is open. */
   similar?: ESTopic[]
+  /** The first post, which a like goes to; known once the post is opened. */
+  likePost?: number
   funscriptUrls?: FunscriptEntry[]
   videoLinks?: VideoLink[]
   loading?: boolean
@@ -267,12 +271,13 @@ const needsSession = ref(false)
 const UNREACHABLE_RETRIES_MS = [800, 2500]
 
 /** A request for the local proxy; in the Android app, the app makes it as the proxy would. */
-async function viaProxy(url: string, headers: Record<string, string>): Promise<Response> {
+async function viaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string } = {}): Promise<Response> {
   if (androidNet) {
     const net = await androidNet
-    return url.startsWith(PROXY) ? net.forumProxyFetch(url, { headers }) : net.nativeFetch(url, { headers })
+    return url.startsWith(PROXY) ? net.forumProxyFetch(url, { headers, ...init }) : net.nativeFetch(url, { headers, ...init })
   }
-  return fetch(url, { headers })
+  // A write answered with a redirect (the session was lost) must not be followed to another origin.
+  return fetch(url, { headers, ...init, redirect: init.method && init.method !== 'GET' ? 'manual' : 'follow' })
 }
 
 /**
@@ -326,6 +331,35 @@ function fail(e: any, fallback: string) {
     error.value = `Could not reach EroScripts: ${e.message}`
   else
     error.value = e?.message ?? fallback
+}
+
+/** A forum write (likes, bookmarks) in whichever transport is in use. */
+const forumSend: ForumSend = async (method, path, init) => {
+  await esReady
+  return viaProxy(`${PROXY}${path}`, init.headers, { method, body: init.body })
+}
+
+// ─── Likes ────────────────────────────────────────────────────────────────────
+const likes = useLikes({
+  send: forumSend,
+  cookie: () => cookieHeader.value['X-ES-Cookie'] ?? '',
+  signedIn: () => signedIn.value,
+})
+const likeOf = (t: ESTopic) => (t.likePost ? likes.states.get(t.likePost) : undefined)
+const likeCount = (t: ESTopic) => likeOf(t)?.count ?? t.like_count ?? 0
+/** One click, one request; the post's id comes with its detail, loaded first when it is not. */
+async function onLike(t: ESTopic) {
+  // Signed out: say so before reading the post for nothing.
+  const why = likes.blocked()
+  if (why) {
+    toast.warn(why, { key: 'es-like', icon: 'i-carbon-favorite' })
+    return
+  }
+  if (!t.likePost)
+    await loadDetail(t)
+  const msg = t.likePost ? await likes.toggleLike(t.likePost) : 'Could not find this post to like'
+  if (msg)
+    toast.warn(msg, { key: 'es-like', icon: 'i-carbon-favorite' })
 }
 
 /** Proxy-aware fetch for script and file URLs: only the proxy gets the cookie. */
@@ -924,6 +958,7 @@ async function loadDetail(topic: ESTopic) {
     if (isSaved(topic.id))
       refreshSaved(topic.id, { image_url: topic.image_url, like_count: topic.like_count, views: topic.views, creator: topic.creator, created_at: topic.created_at })
     const first: ESPost | undefined = data?.post_stream?.posts?.[0]
+    topic.likePost = likes.remember(firstPostLike(data))?.postId
     if (!first) {
       topic.funscriptUrls = []
       topic.videoLinks = []
@@ -1569,8 +1604,17 @@ onBeforeUnmount(() => {
                   >
                     <span :class="isSaved(t.id) ? 'i-carbon-star-filled text-warn' : 'i-carbon-star'" class="text-[14px]" />
                   </span>
-                  <div class="text-[11px] text-white px-2 py-1.5 bg-[linear-gradient(to_top,rgba(0,0,0,0.7),transparent)] opacity-0 flex gap-2.5 transition-opacity bottom-0 left-0 right-0 absolute group-hover:opacity-100">
-                    <span v-if="t.like_count != null" class="flex gap-1 items-center"><span class="i-carbon-favorite" />{{ fmtNum(t.like_count) }}</span>
+                  <div class="text-[11px] text-white px-2 py-1.5 bg-[linear-gradient(to_top,rgba(0,0,0,0.7),transparent)] opacity-0 flex gap-2.5 transition-opacity bottom-0 left-0 right-0 absolute focus-within:opacity-100 group-hover:opacity-100">
+                    <EroScriptsLikeButton
+                      v-if="t.like_count != null"
+                      nested
+                      :liked="!!likeOf(t)?.liked"
+                      :count="likeCount(t)"
+                      :blocked="likes.blocked()"
+                      @like="onLike(t)"
+                    >
+                      {{ fmtNum(likeCount(t)) }}
+                    </EroScriptsLikeButton>
                     <span v-if="t.views != null" class="flex gap-1 items-center"><span class="i-carbon-view" />{{ fmtNum(t.views) }}</span>
                   </div>
                 </div>
@@ -1641,7 +1685,16 @@ onBeforeUnmount(() => {
                       @keydown.enter.stop.prevent="showCreator(t.creator)"
                     >{{ t.creator }}</span>
                     <span class="shrink-0">{{ fmtDate(t.created_at) }}</span>
-                    <span v-if="t.like_count != null" class="flex gap-1 items-center"><span class="i-carbon-favorite" />{{ fmtNum(t.like_count) }}</span>
+                    <EroScriptsLikeButton
+                      v-if="t.like_count != null"
+                      nested
+                      :liked="!!likeOf(t)?.liked"
+                      :count="likeCount(t)"
+                      :blocked="likes.blocked()"
+                      @like="onLike(t)"
+                    >
+                      {{ fmtNum(likeCount(t)) }}
+                    </EroScriptsLikeButton>
                     <span v-if="t.views != null" class="flex gap-1 items-center"><span class="i-carbon-view" />{{ fmtNum(t.views) }}</span>
                     <span class="flex gap-1 min-w-0">
                       <UiBadge v-for="tag in (t.tags ?? []).slice(0, 4)" :key="tagName(tag)" size="xs">{{ tagName(tag) }}</UiBadge>
@@ -1736,7 +1789,15 @@ onBeforeUnmount(() => {
                     <span class="i-carbon-user shrink-0" /><span class="truncate hover:underline">{{ openTopic.creator }}</span>
                   </button>
                   <span class="flex gap-1.5 items-center"><span class="i-carbon-calendar" />{{ fmtDate(openTopic.created_at) }}</span>
-                  <span v-if="openTopic.like_count != null" class="flex gap-1.5 items-center"><span class="i-carbon-favorite" />{{ fmtNum(openTopic.like_count) }}</span>
+                  <EroScriptsLikeButton
+                    v-if="openTopic.like_count != null"
+                    :liked="!!likeOf(openTopic)?.liked"
+                    :count="likeCount(openTopic)"
+                    :blocked="likes.blocked()"
+                    @like="onLike(openTopic)"
+                  >
+                    {{ fmtNum(likeCount(openTopic)) }}
+                  </EroScriptsLikeButton>
                   <span v-if="openTopic.views != null" class="flex gap-1.5 items-center"><span class="i-carbon-view" />{{ fmtNum(openTopic.views) }}</span>
                 </div>
                 <div v-if="openTopic.tags?.length" class="flex flex-wrap gap-1">
