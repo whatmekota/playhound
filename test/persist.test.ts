@@ -29,7 +29,7 @@ describe('runMigrations', () => {
       'deviceConfig': '{"axes":1}',
     })
     expect(storedSchema(kv)).toBe(1)
-    expect(runMigrations(kv)).toEqual([1, 2, 3])
+    expect(runMigrations(kv)).toEqual([1, 2, 3, 4])
 
     expect(kv.data[KEYS.playlists.key]).toBe('[{"id":"x","name":"Mine","entries":[]}]')
     expect(kv.data[KEYS.hypnoWords.key]).toBe('["a","b"]')
@@ -91,7 +91,7 @@ describe('runMigrations', () => {
 
   it('drops keys of features that no longer exist', () => {
     const kv = memory({ 'ph:schema': '2', 'mwhoplayer:llm': '{}', 'ph-sec-beat': 'true', 'ph:playlists': '[]' })
-    expect(runMigrations(kv)).toEqual([2, 3])
+    expect(runMigrations(kv)).toEqual([2, 3, 4])
     expect(kv.data['mwhoplayer:llm']).toBeUndefined()
     expect(kv.data['ph-sec-beat']).toBeUndefined()
     expect(kv.data['ph:playlists']).toBe('[]')
@@ -100,14 +100,14 @@ describe('runMigrations', () => {
 
   it('walks every step from the oldest layout', () => {
     const kv = memory({ 'ph-volume': '0.5', 'ph-sec-layers': 'true' })
-    expect(runMigrations(kv)).toEqual([1, 2, 3])
+    expect(runMigrations(kv)).toEqual([1, 2, 3, 4])
     expect(kv.data[KEYS.audioVolume.key]).toBe('0.5')
     expect(kv.data['ph-sec-layers']).toBeUndefined()
   })
 
   it('stamps when the session log started, and never resets it', () => {
     const kv = memory({ 'ph:schema': '3', 'ph:stats': '{}' })
-    expect(runMigrations(kv)).toEqual([3])
+    expect(runMigrations(kv)).toEqual([3, 4])
     const log = JSON.parse(kv.data[KEYS.statsSessions.key])
     expect(log.sessions).toEqual([])
     expect(typeof log.since).toBe('number')
@@ -115,6 +115,25 @@ describe('runMigrations', () => {
     const kept = memory({ 'ph:schema': '3', [KEYS.statsSessions.key]: '{"since":5,"sessions":[]}' })
     runMigrations(kept)
     expect(kept.data[KEYS.statsSessions.key]).toBe('{"since":5,"sessions":[]}')
+  })
+
+  it('marks every saved post local for the wishlist and changes nothing else about it', () => {
+    const old = { id: 1, slug: 'a', title: 'A', image_url: null, tags: ['vr'], created_at: '2026-01-01', like_count: 3, views: null, category_id: 14, savedAt: 5 }
+    const kv = memory({ 'ph:schema': '4', [KEYS.esSaved.key]: JSON.stringify([old, { ...old, id: 2, bookmarkId: 9, syncState: 'synced' }]) })
+    expect(runMigrations(kv)).toEqual([4])
+    expect(JSON.parse(kv.data[KEYS.esSaved.key])).toEqual([
+      { ...old, bookmarkId: null, syncState: 'local' },
+      { ...old, id: 2, bookmarkId: 9, syncState: 'synced' },
+    ])
+  })
+
+  it('lets the wishlist migration pass when nothing is saved or the saved list is unreadable', () => {
+    const none = memory({ 'ph:schema': '4' })
+    expect(runMigrations(none)).toEqual([4])
+    expect(none.data[KEYS.esSaved.key]).toBeUndefined()
+    const bad = memory({ 'ph:schema': '4', [KEYS.esSaved.key]: '{not json' })
+    expect(runMigrations(bad)).toEqual([4])
+    expect(bad.data[KEYS.esSaved.key]).toBe('{not json')
   })
 
   it('is idempotent', () => {

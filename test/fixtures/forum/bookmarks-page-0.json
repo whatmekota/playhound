@@ -1,0 +1,27 @@
+{
+  "user_bookmark_list": {
+    "more_bookmarks_url": "/u/fixture_commenter_a/bookmarks.json?page=1",
+    "bookmarks": [
+      {
+        "id": 1,
+        "bookmarkable_id": 900,
+        "bookmarkable_type": "Topic",
+        "topic_id": 900,
+        "linked_post_number": 1,
+        "title": "Fixture topic 900",
+        "name": null,
+        "created_at": "2026-09-10T10:00:00.000Z"
+      },
+      {
+        "id": 2,
+        "bookmarkable_id": 5911,
+        "bookmarkable_type": "Post",
+        "topic_id": 901,
+        "linked_post_number": 3,
+        "title": "Fixture topic 901",
+        "name": null,
+        "created_at": "2026-09-11T10:00:00.000Z"
+      }
+    ]
+  }
+}
