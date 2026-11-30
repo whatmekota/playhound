@@ -1,4 +1,5 @@
 import type { SavedTweaks } from './scriptTweaks'
+import type { TopicRecord } from './topicIndex'
 
 /**
  * Tiny IndexedDB wrapper for caching thumbnails and folder metadata.
@@ -12,12 +13,13 @@ import type { SavedTweaks } from './scriptTweaks'
  *   "plugins"   — key: pkg:<id> | settings:<id> | data:<id>:<key>; installed plugins, their settings
  *                 and their own data. Kept out of backups: settings may hold API keys.
  *                 Also fp:<name>|<size>|<mtime>: video fingerprints for plugins (a cache).
+ *   "topics"    — key: forum topic id, value: TopicRecord (what the EroScripts lists showed, plus the user's hidden and seen marks)
  */
 
 // Storage identifier, not a brand string. Renaming it would orphan every
 // user's playlists, video metadata and saved directory handles.
 const DB_NAME = 'mwhoplayer'
-const DB_VERSION = 8
+const DB_VERSION = 9
 let db: IDBDatabase | null = null
 
 function openDB(): Promise<IDBDatabase> {
@@ -51,6 +53,9 @@ function openDB(): Promise<IDBDatabase> {
       // v8: installed plugins (see src/plugins).
       if (!d.objectStoreNames.contains('plugins'))
         d.createObjectStore('plugins')
+      // v9: the EroScripts topic index (see lib/topicIndex).
+      if (!d.objectStoreNames.contains('topics'))
+        d.createObjectStore('topics')
     }
     req.onsuccess = () => {
       db = req.result
@@ -192,7 +197,7 @@ export interface VideoMeta {
  * objects, which are neither serialisable nor valid outside the origin that
  * created them. Folders have to be re-picked after a move.
  */
-export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries'] as const
+export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries', 'topics'] as const
 export type BackupStore = typeof BACKUP_STORES[number]
 
 export async function exportStore(name: BackupStore): Promise<[string, unknown][]> {
@@ -210,15 +215,72 @@ export async function exportStore(name: BackupStore): Promise<[string, unknown][
   })
 }
 
+export async function countStore(name: BackupStore): Promise<number> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const req = db!.transaction(name, 'readonly').objectStore(name).count()
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(new Error(`IndexedDB count failed: ${name}`))
+  })
+}
+
+const text = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
+const numberOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** A stored or restored topic with every field the filters read, or null when it is not a topic at all. */
+export function normalizeTopic(v: unknown): TopicRecord | null {
+  const r = v as Partial<TopicRecord> | null
+  if (!r || typeof r !== 'object' || typeof r.id !== 'number' || typeof r.title !== 'string')
+    return null
+  return {
+    ...r,
+    id: r.id,
+    slug: text(r.slug, 'topic'),
+    title: r.title,
+    tags: Array.isArray(r.tags) ? r.tags.filter(t => typeof t === 'string') : [],
+    category: numberOrNull(r.category) ?? 0,
+    creator: text(r.creator, '') || null,
+    created: text(r.created),
+    lastPosted: text(r.lastPosted),
+    likeCount: numberOrNull(r.likeCount),
+    views: numberOrNull(r.views),
+    image: text(r.image, '') || null,
+    seenAt: numberOrNull(r.seenAt),
+    hidden: r.hidden === true,
+    props: r.props && typeof r.props === 'object' && !Array.isArray(r.props) ? r.props : {},
+  }
+}
+
+/** A topic from a backup over the one already here: what the user marked since the backup was made is not undone. */
+export function restoreTopic(here: TopicRecord, backedUp: TopicRecord): TopicRecord {
+  const seenAt = Math.max(here.seenAt ?? 0, backedUp.seenAt ?? 0) || null
+  const newer = (backedUp.seenAt ?? 0) > (here.seenAt ?? 0) ? backedUp : here
+  const lastSeen = newer.lastSeen ?? here.lastSeen ?? backedUp.lastSeen
+  return { ...backedUp, ...here, seenAt, hidden: here.hidden || backedUp.hidden, ...(lastSeen && { lastSeen }) }
+}
+
 export async function importStore(name: BackupStore, records: [string, unknown][]): Promise<void> {
   await openDB()
   return new Promise((resolve, reject) => {
     const tr = db!.transaction(name, 'readwrite')
     const store = tr.objectStore(name)
-    for (const [k, v] of records)
-      store.put(v, k)
+    for (const [k, v] of records) {
+      if (name !== 'topics') {
+        store.put(v, k)
+        continue
+      }
+      const incoming = normalizeTopic(v)
+      if (!incoming)
+        continue
+      const key = String(incoming.id)
+      store.get(key).onsuccess = (e) => {
+        const here = normalizeTopic((e.target as IDBRequest).result)
+        store.put(here ? restoreTopic(here, incoming) : incoming, key)
+      }
+    }
     tr.oncomplete = () => resolve()
     tr.onerror = () => reject(new Error(`IndexedDB write failed: ${name}`))
+    tr.onabort = () => reject(new Error(`IndexedDB write failed: ${name}`))
   })
 }
 
@@ -364,6 +426,45 @@ export const chapterIndexDb = {
     return new Promise((resolve, reject) => {
       const req = db!.transaction('chapters', 'readwrite').objectStore('chapters').clear()
       req.onsuccess = () => resolve()
+      req.onerror = () => reject(req.error)
+    })
+  },
+}
+
+/**
+ * The EroScripts topic index (see lib/topicIndex). Backed up because the
+ * topics you hid and saw are in it; the rest is only what the lists showed.
+ */
+export const topicDb = {
+  async getMany(ids: readonly number[]): Promise<(TopicRecord | undefined)[]> {
+    await openDB()
+    return new Promise((resolve, reject) => {
+      const store = db!.transaction('topics', 'readonly').objectStore('topics')
+      const out: (TopicRecord | undefined)[] = Array.from({ length: ids.length })
+      ids.forEach((id, i) => {
+        store.get(String(id)).onsuccess = (e) => { out[i] = normalizeTopic((e.target as IDBRequest).result) ?? undefined }
+      })
+      store.transaction.oncomplete = () => resolve(out)
+      store.transaction.onerror = () => reject(new Error('IndexedDB read failed: topics'))
+      store.transaction.onabort = () => reject(new Error('IndexedDB read failed: topics'))
+    })
+  },
+  async putMany(records: readonly TopicRecord[]): Promise<void> {
+    await openDB()
+    return new Promise((resolve, reject) => {
+      const tr = db!.transaction('topics', 'readwrite')
+      for (const r of records)
+        tr.objectStore('topics').put(r, String(r.id))
+      tr.oncomplete = () => resolve()
+      tr.onerror = () => reject(new Error('IndexedDB write failed: topics'))
+      tr.onabort = () => reject(new Error('IndexedDB write failed: topics'))
+    })
+  },
+  async all(): Promise<TopicRecord[]> {
+    await openDB()
+    return new Promise((resolve, reject) => {
+      const req = db!.transaction('topics', 'readonly').objectStore('topics').getAll()
+      req.onsuccess = () => resolve((req.result ?? []).map(normalizeTopic).filter((r): r is TopicRecord => r !== null))
       req.onerror = () => reject(req.error)
     })
   },

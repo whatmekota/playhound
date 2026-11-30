@@ -27,6 +27,7 @@ declare global {
   const UI_SCALES: typeof import('./src/composables/useUiScale').UI_SCALES
   const achievementCounts: typeof import('./src/composables/achievementEvents').achievementCounts
   const addAxisListener: typeof import('./src/composables/useTCode').addAxisListener
+  const addHideRule: typeof import('./src/composables/useHiddenTopics').addHideRule
   const addSaved: typeof import('./src/composables/useSavedPosts').addSaved
   const analyseActions: typeof import('./src/composables/useScriptAnalysis').analyseActions
   const analyseSoundtrack: typeof import('./src/composables/useSoundtrack').analyseSoundtrack
@@ -95,6 +96,9 @@ declare global {
   const heartReading: typeof import('./src/composables/useHeartRate').heartReading
   const heartSparkline: typeof import('./src/composables/useHeartRate').heartSparkline
   const heartTimeline: typeof import('./src/composables/useHeartRate').heartTimeline
+  const hiddenTopics: typeof import('./src/composables/useHiddenTopics').hiddenTopics
+  const hideRules: typeof import('./src/composables/useHiddenTopics').hideRules
+  const hideTopic: typeof import('./src/composables/useHiddenTopics').hideTopic
   const holdToast: typeof import('./src/composables/useToast').holdToast
   const hostFaceScreens: typeof import('./src/composables/useFaceScreen').hostFaceScreens
   const ignorableWatch: typeof import('@vueuse/core').ignorableWatch
@@ -105,6 +109,7 @@ declare global {
   const isBeatReady: typeof import('./src/composables/useVideoBeat').isBeatReady
   const isDark: typeof import('./src/composables/dark').isDark
   const isDefined: typeof import('@vueuse/core').isDefined
+  const isHidden: typeof import('./src/composables/useHiddenTopics').isHidden
   const isLoopingClip: typeof import('./src/composables/useClips').isLoopingClip
   const isPageBeatReady: typeof import('./src/composables/useVideoBeat').isPageBeatReady
   const isProxy: typeof import('vue').isProxy
@@ -115,6 +120,7 @@ declare global {
   const isShallow: typeof import('vue').isShallow
   const isStrengthToy: typeof import('./src/composables/useButtplug').isStrengthToy
   const listeningToPage: typeof import('./src/composables/useVideoBeat').listeningToPage
+  const loadHidden: typeof import('./src/composables/useHiddenTopics').loadHidden
   const loadedVideoName: typeof import('./src/composables/useClips').loadedVideoName
   const makeDestructurable: typeof import('@vueuse/core').makeDestructurable
   const markMoment: typeof import('./src/composables/achievementEvents').markMoment
@@ -186,6 +192,7 @@ declare global {
   const releaseToast: typeof import('./src/composables/useToast').releaseToast
   const remoteRoom: typeof import('./src/composables/useRemoteLink').remoteRoom
   const remoteUrl: typeof import('./src/composables/useRemoteLink').remoteUrl
+  const removeHideRule: typeof import('./src/composables/useHiddenTopics').removeHideRule
   const resizeRect: typeof import('./src/composables/wallGeometry').resizeRect
   const resolveComponent: typeof import('vue').resolveComponent
   const resolveRef: typeof import('@vueuse/core').resolveRef
@@ -243,6 +250,7 @@ declare global {
   const tryOnUnmounted: typeof import('@vueuse/core').tryOnUnmounted
   const typesText: typeof import('./src/composables/useCompactLayout').typesText
   const udpAvailable: typeof import('./src/composables/useTCodeNet').udpAvailable
+  const unhideTopic: typeof import('./src/composables/useHiddenTopics').unhideTopic
   const unref: typeof import('vue').unref
   const unrefElement: typeof import('@vueuse/core').unrefElement
   const until: typeof import('@vueuse/core').until
@@ -473,6 +481,7 @@ declare global {
   const useXrHost: typeof import('./src/composables/useXrHost').useXrHost
   const useXrServer: typeof import('./src/composables/useXrHost').useXrServer
   const viewportContent: typeof import('./src/composables/useUiScale').viewportContent
+  const visibleTopics: typeof import('./src/composables/useHiddenTopics').visibleTopics
   const watch: typeof import('vue').watch
   const watchArray: typeof import('@vueuse/core').watchArray
   const watchAtMost: typeof import('@vueuse/core').watchAtMost
@@ -609,6 +618,7 @@ declare module 'vue' {
     readonly UI_SCALES: UnwrapRef<typeof import('./src/composables/useUiScale')['UI_SCALES']>
     readonly achievementCounts: UnwrapRef<typeof import('./src/composables/achievementEvents')['achievementCounts']>
     readonly addAxisListener: UnwrapRef<typeof import('./src/composables/useTCode')['addAxisListener']>
+    readonly addHideRule: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['addHideRule']>
     readonly addSaved: UnwrapRef<typeof import('./src/composables/useSavedPosts')['addSaved']>
     readonly analyseActions: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['analyseActions']>
     readonly analyseSoundtrack: UnwrapRef<typeof import('./src/composables/useSoundtrack')['analyseSoundtrack']>
@@ -677,6 +687,9 @@ declare module 'vue' {
     readonly heartReading: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartReading']>
     readonly heartSparkline: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartSparkline']>
     readonly heartTimeline: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartTimeline']>
+    readonly hiddenTopics: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['hiddenTopics']>
+    readonly hideRules: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['hideRules']>
+    readonly hideTopic: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['hideTopic']>
     readonly holdToast: UnwrapRef<typeof import('./src/composables/useToast')['holdToast']>
     readonly hostFaceScreens: UnwrapRef<typeof import('./src/composables/useFaceScreen')['hostFaceScreens']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
@@ -687,6 +700,7 @@ declare module 'vue' {
     readonly isBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isBeatReady']>
     readonly isDark: UnwrapRef<typeof import('./src/composables/dark')['isDark']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
+    readonly isHidden: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['isHidden']>
     readonly isLoopingClip: UnwrapRef<typeof import('./src/composables/useClips')['isLoopingClip']>
     readonly isPageBeatReady: UnwrapRef<typeof import('./src/composables/useVideoBeat')['isPageBeatReady']>
     readonly isProxy: UnwrapRef<typeof import('vue')['isProxy']>
@@ -697,6 +711,7 @@ declare module 'vue' {
     readonly isShallow: UnwrapRef<typeof import('vue')['isShallow']>
     readonly isStrengthToy: UnwrapRef<typeof import('./src/composables/useButtplug')['isStrengthToy']>
     readonly listeningToPage: UnwrapRef<typeof import('./src/composables/useVideoBeat')['listeningToPage']>
+    readonly loadHidden: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['loadHidden']>
     readonly loadedVideoName: UnwrapRef<typeof import('./src/composables/useClips')['loadedVideoName']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly markMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['markMoment']>
@@ -768,6 +783,7 @@ declare module 'vue' {
     readonly releaseToast: UnwrapRef<typeof import('./src/composables/useToast')['releaseToast']>
     readonly remoteRoom: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteRoom']>
     readonly remoteUrl: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteUrl']>
+    readonly removeHideRule: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['removeHideRule']>
     readonly resizeRect: UnwrapRef<typeof import('./src/composables/wallGeometry')['resizeRect']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
@@ -825,6 +841,7 @@ declare module 'vue' {
     readonly tryOnUnmounted: UnwrapRef<typeof import('@vueuse/core')['tryOnUnmounted']>
     readonly typesText: UnwrapRef<typeof import('./src/composables/useCompactLayout')['typesText']>
     readonly udpAvailable: UnwrapRef<typeof import('./src/composables/useTCodeNet')['udpAvailable']>
+    readonly unhideTopic: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['unhideTopic']>
     readonly unref: UnwrapRef<typeof import('vue')['unref']>
     readonly unrefElement: UnwrapRef<typeof import('@vueuse/core')['unrefElement']>
     readonly until: UnwrapRef<typeof import('@vueuse/core')['until']>
@@ -1055,6 +1072,7 @@ declare module 'vue' {
     readonly useXrHost: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrHost']>
     readonly useXrServer: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrServer']>
     readonly viewportContent: UnwrapRef<typeof import('./src/composables/useUiScale')['viewportContent']>
+    readonly visibleTopics: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['visibleTopics']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchArray: UnwrapRef<typeof import('@vueuse/core')['watchArray']>
     readonly watchAtMost: UnwrapRef<typeof import('@vueuse/core')['watchAtMost']>

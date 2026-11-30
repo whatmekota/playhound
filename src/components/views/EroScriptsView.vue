@@ -9,6 +9,7 @@ import { useIntersectionObserver } from '@vueuse/core'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
+import { hiddenTopics, hideTopic, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
@@ -24,6 +25,7 @@ import { isAndroidApp } from '~/lib/platform'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
 import { saveFile } from '~/lib/saveFile'
 import { detectStreamHost } from '~/lib/streamHosts'
+import { indexPost, indexTopics, markSeen } from '~/lib/topicIndex'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -391,6 +393,29 @@ const isNew = (t: ESTopic) => isNewSince(t.created_at, lastVisit)
 const viewMode = ref<'grid' | 'list'>(lsGet('ph:ui.eroscripts.view') === 'list' ? 'list' : 'grid')
 watch(viewMode, v => lsSet('ph:ui.eroscripts.view', v))
 
+// ─── Topic index and hiding ───────────────────────────────────────────────────
+/** Remember the topics a list showed (no request); a store that fails must not fail the list. */
+function indexList(list: ESTopic[]) {
+  indexTopics(list).then(() => loadHidden()).catch(() => {})
+}
+void loadHidden()
+const showHidden = ref(false)
+function toggleHidden() {
+  showHidden.value = !showHidden.value
+  if (showHidden.value)
+    void loadHidden()
+}
+async function hide(t: ESTopic) {
+  try {
+    await hideTopic(t)
+  }
+  catch {
+    toast('Could not hide the post', { kind: 'error', detail: 'The topic index could not be written.' })
+    return
+  }
+  toast('Post hidden', { icon: 'i-carbon-view-off', detail: t.title, key: 'es-hide', duration: 8000, action: { label: 'Undo', run: () => void unhideTopic(t).catch(() => toast('Could not show the post again', { kind: 'error', detail: 'The topic index could not be written.' })) } })
+}
+
 // ─── Browse ───────────────────────────────────────────────────────────────────
 const loading = ref(false)
 /** Counts list requests, so the answer to one superseded (another tab, other tags) is dropped. */
@@ -417,6 +442,7 @@ async function loadTopics(reset = false) {
     if (reset && !tags.length && data?.topic_list?.top_tags?.length)
       availableTags.value = data.topic_list.top_tags
     topics.value = reset ? list : mergeById(topics.value, list)
+    indexList(list)
     hasMore.value = listHasMore(data)
     page.value++
   }
@@ -573,6 +599,7 @@ function pagedSearch(build: () => { q: string, label: string } | null, failed: s
       const starters = searchStarters(data?.posts)
       const found = ((data?.topics ?? []) as SearchTopic[]).map(t => withCover({ ...t, creator: starters.get(t.id) ?? null }))
       state.results = reset ? found : mergeById(state.results, found)
+      indexList(found)
       state.page = page
       state.more = searchHasMore(data) && found.length > 0
       state.q = next.q
@@ -724,7 +751,10 @@ const savedItems = computed(() => [...savedTopics.value, ...forumBookmarks.value
 /** Saved is showing, where forum bookmarks are marked as such. */
 const onSaved = computed(() => sort.value === 'saved' && !searching.value && !creator.value)
 
-const items = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : topics.value))
+/** What the forum listed, hidden posts included. */
+const listed = computed(() => (creator.value ? byCreator.state.results : searching.value ? searchResults.value : sort.value === 'saved' ? savedItems.value : topics.value))
+/** Saved lists everything you kept, the rest leaves out the hidden. */
+const items = computed(() => (onSaved.value ? listed.value : visibleTopics(listed.value)))
 
 // Stars are mirrored as forum bookmarks: one click, one forum request.
 const wishlist = useWishlist({
@@ -768,7 +798,7 @@ const busy = computed(() => (creator.value ? byCreator.state.loading : searching
 /** Whatever is listed has another page to fetch. */
 const canLoadMore = computed(() => (creator.value ? byCreator.state.more : searching.value ? search.state.more : sort.value !== 'saved' && hasMore.value))
 function loadMore() {
-  if (proxyDown.value || !items.value.length)
+  if (proxyDown.value || !listed.value.length)
     return
   if (creator.value)
     void byCreator.load(false)
@@ -878,13 +908,15 @@ function toProxyUrl(url: string): string {
   }
 }
 
+/** A post's HTML as an inert document: unlike an element filled through innerHTML, nothing in it loads or runs. */
+const parsePost = (html: string) => new DOMParser().parseFromString(html, 'text/html').body
+
 function detectVideoLinks(html: string, from?: VideoLink['from']): VideoLink[] {
-  const div = document.createElement('div')
-  div.innerHTML = html
+  const body = parsePost(html)
   // A reply quoting the post repeats its links; only its own count.
   if (from)
-    div.querySelectorAll('aside.quote, blockquote').forEach(q => q.remove())
-  const hrefs = [...new Set(Array.from(div.querySelectorAll('a[href]'), a => (a as HTMLAnchorElement).href))]
+    body.querySelectorAll('aside.quote, blockquote').forEach(q => q.remove())
+  const hrefs = [...new Set(Array.from(body.querySelectorAll('a[href]'), a => (a as HTMLAnchorElement).href))]
   const links: VideoLink[] = []
   for (const href of hrefs) {
     const host = detectStreamHost(href)
@@ -998,8 +1030,9 @@ async function loadDetail(topic: ESTopic) {
       return
     }
 
-    const div = document.createElement('div')
-    div.innerHTML = first.cooked
+    const div = parsePost(first.cooked)
+    // What the post says (a "Length:" line) adds to what the title said; nothing is requested.
+    indexPost(topic, div.textContent ?? '').catch(() => {})
 
     // Anchor text usually carries the real filename; the href is often a hash.
     // Uploads are linked relative to the forum (`/uploads/short-url/…`), and
@@ -1114,6 +1147,7 @@ function openDetail(topic: ESTopic, { fromPost = false } = {}) {
   // Through the reactive proxy, so what loadDetail fills in shows up.
   const t = reactive(topic) as ESTopic
   openTopic.value = t
+  markSeen(topic).catch(() => {})
   void loadDetail(t)
 }
 
@@ -1438,6 +1472,11 @@ onBeforeUnmount(() => {
             </span>
             <UiSelect v-model="searchOrder" v-tip="'Order of the results'" :size="compact ? 'sm' : 'md'" :options="SEARCH_ORDERS" />
           </template>
+          <UiButton v-tip="'Posts you hid, and the rules that hide them'" size="sm" variant="ghost" icon="i-carbon-view-off" :active="showHidden" @click="toggleHidden">
+            Hidden<template v-if="hiddenTopics.length">
+              · {{ hiddenTopics.length }}
+            </template>
+          </UiButton>
           <div v-if="!compact" class="flex-1" />
           <UiSegmented
             v-if="!compact"
@@ -1523,6 +1562,10 @@ onBeforeUnmount(() => {
             </UiEmpty>
           </div>
 
+          <div v-else-if="showHidden" :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
+            <EroScriptsHidden @close="showHidden = false" />
+          </div>
+
           <div v-else :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-4'">
             <!-- Error -->
             <Transition name="t-collapse">
@@ -1585,7 +1628,7 @@ onBeforeUnmount(() => {
               title="No scripts here"
               :description="selectedTags.length > 1
                 ? `No post under ${sort} has all of these tags: ${selectedTags.map(t => t.name).join(', ')}.`
-                : selectedTags.length ? `Nothing tagged ${selectedTags[0].name} under ${sort}.` : 'The forum returned an empty list.'"
+                : selectedTags.length ? `Nothing tagged ${selectedTags[0].name} under ${sort}.` : listed.length ? 'Every post in this list is hidden.' : 'The forum returned an empty list.'"
             >
               <UiButton v-if="selectedTags.length" @click="clearTags">
                 {{ selectedTags.length > 1 ? 'Clear the tags' : 'Clear the tag' }}
@@ -1616,6 +1659,18 @@ onBeforeUnmount(() => {
                   <div v-else class="text-fg-faint center h-full w-full">
                     <span class="i-carbon-chart-line text-[28px]" />
                   </div>
+                  <span
+                    v-if="!onSaved"
+                    v-tip="'Hide this post'"
+                    role="button"
+                    tabindex="0"
+                    aria-label="Hide this post"
+                    class="text-white rounded-full bg-black/55 opacity-0 center h-7 w-7 transition-opacity right-1.5 top-10 absolute backdrop-blur-sm hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100"
+                    @click.stop="hide(t)"
+                    @keydown.enter.stop.prevent="hide(t)"
+                  >
+                    <span class="i-carbon-view-off text-[14px]" />
+                  </span>
                   <div v-if="isNew(t) || (onSaved && forumBookmarkIds.has(t.id))" class="flex gap-1 left-1.5 top-1.5 absolute">
                     <UiBadge v-if="isNew(t)" v-tip="'Posted since you last opened EroScripts'" tone="accent" size="xs" solid>
                       New
@@ -1747,6 +1802,18 @@ onBeforeUnmount(() => {
                 >
                   <span :class="isSaved(t.id) ? 'i-carbon-star-filled text-warn' : 'i-carbon-star text-fg-muted'" class="text-[14px]" />
                 </span>
+                <span
+                  v-if="!onSaved"
+                  v-tip="'Hide this post'"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Hide this post"
+                  class="rounded-full opacity-0 center shrink-0 h-7 w-7 transition-opacity hover:bg-fg/8 focus-visible:opacity-100 group-hover:opacity-100"
+                  @click.stop="hide(t)"
+                  @keydown.enter.stop.prevent="hide(t)"
+                >
+                  <span class="i-carbon-view-off text-[14px] text-fg-muted" />
+                </span>
                 <span class="i-carbon-chevron-right text-fg-faint shrink-0 transition-transform group-hover:translate-x-0.5" />
               </button>
             </div>
@@ -1790,7 +1857,7 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Paging -->
-            <div v-if="(creator || searching || sort !== 'saved') && items.length" ref="sentinel" class="py-6 flex justify-center">
+            <div v-if="(creator || searching || sort !== 'saved') && listed.length" ref="sentinel" class="py-6 flex justify-center">
               <UiSpinner v-if="busy" :size="18" class="text-accent-300" />
               <UiButton v-else-if="canLoadMore" variant="ghost" @click="loadMore">
                 Load more
