@@ -1,6 +1,27 @@
+import type { TopicRecord } from '~/lib/topicIndex'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { markDownloaded, markFromJob, parseDownloaded } from '~/lib/downloaded'
+import { markDownloaded, markFromJob, parseDownloaded, withDownloaded } from '~/lib/downloaded'
 import { KEYS } from '~/lib/persist'
+import { filterTopics, noFilters, parseFilters } from '~/lib/topicFilters'
+
+function topic(id: number): TopicRecord {
+  return {
+    id,
+    slug: 's',
+    title: `t${id}`,
+    tags: [],
+    category: 10,
+    creator: null,
+    created: '',
+    lastPosted: '',
+    likeCount: null,
+    views: null,
+    image: null,
+    seenAt: null,
+    hidden: false,
+    props: {},
+  }
+}
 
 describe('downloaded marks (pure)', () => {
   it('a finished download marks the topic downloaded', () => {
@@ -25,6 +46,19 @@ describe('downloaded marks (pure)', () => {
     expect(parseDownloaded(null)).toEqual({})
     expect(parseDownloaded([1, 2])).toEqual({})
     expect(parseDownloaded({ 5: { at: 9 }, x: { at: 1, files: [] }, 6: 'junk', 8: { at: 'no' } })).toEqual({ 5: { at: 9, files: [] } })
+    // A filter saved before this field existed still reads, with nothing picked.
+    expect(parseFilters({ tags: ['solo'] }).downloaded).toEqual([])
+    expect(noFilters().downloaded).toEqual([])
+  })
+
+  it('the filter keeps only downloaded topics', () => {
+    const records = withDownloaded([topic(1), topic(2), topic(3)], { 2: { at: 1, files: [] } })
+    const ids = (f: string[]) => filterTopics(records, { ...noFilters(), downloaded: f }).map(r => r.id)
+    expect(ids(['downloaded'])).toEqual([2])
+    expect(ids(['not downloaded'])).toEqual([1, 3])
+    expect(ids([])).toEqual([1, 2, 3])
+    // Combined with another field by AND.
+    expect(filterTopics(records, { ...noFilters(), downloaded: ['downloaded'], status: ['seen'] })).toEqual([])
   })
 })
 

@@ -24,10 +24,14 @@ export interface TopicRecord {
   seenAt: number | null
   /** Hidden by hand. The user's own mark; a list never overwrites it. */
   hidden: boolean
-  /** The title, tags and last post as they were when the user last opened it, to tell what changed since. The user's own mark; a list never overwrites it. */
+  /** The title, tags and last post as they were when the user last opened it, to tell what changed since (wishlistView.ts). The user's own mark; a list never overwrites it. */
   lastSeen?: { title: string, tags: string[], lastPosted: string }
+  /** Set in memory by the filters when the topic is on the wishlist; never stored. */
+  wishlisted?: boolean
   /** What the classifier made of it: axes, format and duration, each with its confidence (see scriptProps.ts). */
   props: Record<string, unknown>
+  /** Laid on by the view from the downloaded marks (see downloaded.ts) before filtering; never stored. */
+  downloaded?: boolean
 }
 
 /** Where records live: IndexedDB in the app, a Map in tests. */
