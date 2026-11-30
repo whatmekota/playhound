@@ -9,6 +9,7 @@
  *   7072  remote-control relay (WebSocket), all interfaces
  */
 
+import { Buffer } from 'node:buffer'
 import http from 'node:http'
 import https from 'node:https'
 import os from 'node:os'
@@ -17,6 +18,7 @@ import process from 'node:process'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { isAllowedWrite } from './server/forumWrite.mjs'
 import { resolve as resolveLink } from './server/hosts.mjs'
 import { register, serveMedia } from './server/media.mjs'
 import { httpsAgentFor, onProxyChange, proxyInfo, setBrowserFetch, setProxy } from './server/net.mjs'
@@ -26,29 +28,44 @@ export const PORT = 7071
 export const RC_PORT = 7072
 const TARGET = 'discuss.eroscripts.com'
 
-function makeRequest(hostname, path, reqHeaders, res, depth = 0) {
+// Where TARGET really is. Only a test points it elsewhere (a local fake forum).
+const LIVE_FORUM = { hostname: TARGET, port: 443, secure: true }
+let forum = LIVE_FORUM
+export function setForumTarget(t) {
+  forum = t ?? LIVE_FORUM
+}
+
+/** What a response set, as name=value pairs: a page cannot read Set-Cookie, but a write needs the forum's session cookie. */
+function setCookiePairs(headers) {
+  return (headers['set-cookie'] ?? []).map(c => c.split(';')[0]).join('; ')
+}
+
+function makeRequest(hostname, path, reqHeaders, res, depth = 0, method = 'GET', body, exposeCookies = false) {
   if (depth > 8) {
     if (!res.headersSent) { res.writeHead(508); res.end('Too many redirects') }
     return
   }
 
+  const to = hostname === TARGET ? forum : { hostname, port: 443, secure: true }
   const options = {
-    hostname,
-    port: 443,
+    hostname: to.hostname,
+    port: to.port,
     path,
-    method: 'GET',
-    agent: httpsAgentFor(hostname),
+    method,
+    agent: to.secure ? httpsAgentFor(hostname) : undefined,
     headers: {
       'Accept': '*/*',
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      ...(body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) }),
       ...reqHeaders,
     },
   }
 
-  const proxyReq = https.request(options, (proxyRes) => {
+  const proxyReq = (to.secure ? https : http).request(options, (proxyRes) => {
     const status = proxyRes.statusCode
 
-    if ([301, 302, 307, 308].includes(status) && proxyRes.headers.location) {
+    // A write is never replayed at another address: the caller sees the redirect.
+    if (method === 'GET' && [301, 302, 307, 308].includes(status) && proxyRes.headers.location) {
       proxyRes.resume() // drain redirect body
       try {
         const loc = new URL(proxyRes.headers.location)
@@ -57,10 +74,10 @@ function makeRequest(hostname, path, reqHeaders, res, depth = 0) {
         const nextHeaders = loc.hostname !== hostname
           ? { 'Accept': '*/*', 'User-Agent': options.headers['User-Agent'], ...(range ? { Range: range } : {}) }
           : reqHeaders
-        makeRequest(loc.hostname, loc.pathname + loc.search, nextHeaders, res, depth + 1)
+        makeRequest(loc.hostname, loc.pathname + loc.search, nextHeaders, res, depth + 1, 'GET', undefined, exposeCookies)
       }
       catch {
-        makeRequest(hostname, proxyRes.headers.location, reqHeaders, res, depth + 1)
+        makeRequest(hostname, proxyRes.headers.location, reqHeaders, res, depth + 1, 'GET', undefined, exposeCookies)
       }
       return
     }
@@ -68,11 +85,15 @@ function makeRequest(hostname, path, reqHeaders, res, depth = 0) {
     if (res.headersSent) { proxyRes.resume(); return }
 
     const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy'])
-    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges' }
+    const exposed = 'Content-Length, Content-Range, Accept-Ranges, Retry-After'
+    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': exposeCookies ? `${exposed}, X-ES-Set-Cookie` : exposed }
     for (const [k, v] of Object.entries(proxyRes.headers)) {
       if (!skip.has(k.toLowerCase()))
         fwd[k] = v
     }
+    // The session cookies go to the app itself, not to any page that can reach the proxy.
+    if (exposeCookies && hostname === TARGET && proxyRes.headers['set-cookie'])
+      fwd['X-ES-Set-Cookie'] = setCookiePairs(proxyRes.headers)
     res.writeHead(status, fwd)
     proxyRes.pipe(res)
   })
@@ -81,7 +102,7 @@ function makeRequest(hostname, path, reqHeaders, res, depth = 0) {
     console.error('[ES Proxy] Error:', err.message)
     if (!res.headersSent) { res.writeHead(502); res.end(JSON.stringify({ error: err.message })) }
   })
-  proxyReq.end()
+  proxyReq.end(body)
 }
 
 // The stream endpoints fetch whatever link they are given and can install
@@ -99,11 +120,16 @@ function sendJson(res, status, body) {
 function readBody(req, limit = 16 * 1024) {
   return new Promise((resolve, reject) => {
     let body = ''
+    let size = 0
     req.setEncoding('utf8')
     req.on('data', (chunk) => {
+      if (size > limit)
+        return
+      size += Buffer.byteLength(chunk)
       body += chunk
-      if (body.length > limit) {
-        req.destroy()
+      if (size > limit) {
+        // Keep the connection open (and drained) so the caller can still be answered.
+        req.resume()
         reject(new Error('Body too large'))
       }
     })
@@ -188,10 +214,10 @@ async function handleStreams(req, res) {
   return true
 }
 
-function handleProxy(req, res) {
+export function handleProxy(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Accept, Content-Type, X-ES-Cookie, Range')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Accept, Content-Type, X-ES-Cookie, X-CSRF-Token, X-Requested-With, Range')
 
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
 
@@ -208,6 +234,9 @@ function handleProxy(req, res) {
 // fetch that keeps its cookies, so Discourse's token rotation is handled the
 // way a browser handles it. Null when running from source.
 let esFetch = null
+export function setForumFetch(fn) {
+  esFetch = fn
+}
 
 /**
  * Fetch a forum path through the app's session and stream it back. The body
@@ -216,7 +245,7 @@ let esFetch = null
 /** How long the forum gets to start answering before the request is given up. */
 const FORUM_ANSWER_MS = 30_000
 
-async function viaSession(path, reqHeaders, res) {
+async function viaSession(path, reqHeaders, res, { method = 'GET', body, extra = {} } = {}) {
   // Chromium keeps at most six connections to the forum. A request whose
   // caller left (a closed post, a superseded search), or that the forum never
   // answers, would hold one for good, and enough of them stall everything
@@ -232,10 +261,11 @@ async function viaSession(path, reqHeaders, res) {
     }
     if (reqHeaders.range)
       headers.Range = reqHeaders.range
-    const upstream = await esFetch(`https://${TARGET}${path}`, { headers, redirect: 'follow', signal: abort.signal })
+    // A write's redirect is the answer, not something to replay.
+    const upstream = await esFetch(`https://${TARGET}${path}`, { method, body, headers: { ...headers, ...extra }, redirect: method === 'GET' ? 'follow' : 'manual', signal: abort.signal })
     clearTimeout(timer)
     const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy', 'set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'])
-    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges' }
+    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Retry-After' }
     for (const [k, v] of upstream.headers) {
       if (!skip.has(k.toLowerCase()))
         fwd[k] = v
@@ -254,8 +284,62 @@ async function viaSession(path, reqHeaders, res) {
   }
 }
 
+/** The headers the forum sees from the proxy: its own origin, plus the pasted cookie if any. */
+function forumHeaders(userCookie) {
+  return {
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://discuss.eroscripts.com/',
+    'Origin': 'https://discuss.eroscripts.com',
+    'Host': TARGET,
+    ...(userCookie ? { Cookie: userCookie } : {}),
+  }
+}
+
+/** The request headers a write carries on to the forum, as the forum spells them. */
+const WRITE_HEADERS = { 'content-type': 'Content-Type', 'x-csrf-token': 'X-CSRF-Token', 'x-requested-with': 'X-Requested-With' }
+
+/**
+ * A like or a bookmark. Any other write is refused, and so is any page that is
+ * not the app itself: the proxy answers every origin and holds the user's session.
+ */
+async function handleWrite(req, res, userCookie) {
+  if (!APP_ORIGIN.test(req.headers.origin ?? '')) {
+    sendJson(res, 403, { error: 'Only playhound itself may write to the forum' })
+    return
+  }
+  if (!isAllowedWrite(req.method, req.url)) {
+    sendJson(res, 403, { error: 'playhound does not make this write' })
+    return
+  }
+  let body
+  try {
+    body = await readBody(req)
+  }
+  catch {
+    sendJson(res, 413, { error: 'Body too large' })
+    return
+  }
+  const extra = {}
+  for (const [k, name] of Object.entries(WRITE_HEADERS)) {
+    if (req.headers[k])
+      extra[name] = req.headers[k]
+  }
+  if (!userCookie && esFetch)
+    await viaSession(req.url, req.headers, res, { method: req.method, body, extra })
+  else
+    makeRequest(TARGET, req.url, { ...forumHeaders(userCookie), ...extra }, res, 0, req.method, body, true)
+}
+
 function handleEroScripts(req, res) {
   const userCookie = req.headers['x-es-cookie'] ?? ''
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    handleWrite(req, res, userCookie).catch((err) => {
+      console.error('[ES Proxy] Write error:', err?.message)
+      if (!res.headersSent) { res.writeHead(500); res.end() }
+    })
+    return
+  }
 
   // ── Pixeldrain resolve: /pd-resolve/:fileId — returns {url} JSON ─────────
   const pdResolve = req.url.match(/^\/pd-resolve\/([A-Za-z0-9]+)/)
@@ -342,14 +426,7 @@ function handleEroScripts(req, res) {
     void viaSession(req.url, req.headers, res)
     return
   }
-  const esHeaders = {
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://discuss.eroscripts.com/',
-    'Origin': 'https://discuss.eroscripts.com',
-    'Host': TARGET,
-    ...(userCookie ? { Cookie: userCookie } : {}),
-  }
-  makeRequest(TARGET, req.url, esHeaders, res)
+  makeRequest(TARGET, req.url, forumHeaders(userCookie), res, 0, 'GET', undefined, APP_ORIGIN.test(req.headers.origin ?? ''))
 }
 
 // ── Remote-control relay ─────────────────────────────────────────────────────

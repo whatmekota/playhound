@@ -37,6 +37,7 @@ import { version } from '../../../package.json'
 import AndroidStatus from './AndroidStatus.vue'
 import BrandMark from './BrandMark.vue'
 import EdgeSettings from './EdgeSettings.vue'
+import ForumWriteBudget from './ForumWriteBudget.vue'
 import PrivacySettings from './PrivacySettings.vue'
 import ProxySettings from './ProxySettings.vue'
 
@@ -751,6 +752,7 @@ function runSetup() {
             <!-- Network -->
             <template v-else-if="section === 'network'">
               <ProxySettings />
+              <ForumWriteBudget />
             </template>
 
             <!-- Keyboard -->

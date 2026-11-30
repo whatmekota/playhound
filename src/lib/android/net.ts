@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { isAllowedWrite } from '../../../server/forumWrite.mjs'
 import { getMediaBase, setMediaBase } from './nativeFile'
 
 /**
@@ -211,14 +212,18 @@ export const androidEroScripts = {
  * /pd/<id> is a Pixeldrain file, anything else a forum path. A pasted
  * cookie arrives as X-ES-Cookie; without one the app's own session is used.
  */
-export function forumProxyFetch(proxyUrl: string, init: { headers?: Record<string, string>, signal?: AbortSignal } = {}): Promise<NativeResponse> {
+export function forumProxyFetch(proxyUrl: string, init: { method?: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal } = {}): Promise<NativeResponse> {
   const u = new URL(proxyUrl)
   const path = u.pathname + u.search
+  const method = (init.method ?? 'GET').toUpperCase()
+  // As the proxy does: a write is only ever a like or a bookmark.
+  if (method !== 'GET' && !isAllowedWrite(method, path))
+    return Promise.reject(new TypeError('playhound does not make this write'))
   const given = { ...init.headers }
   const pasted = given['X-ES-Cookie'] ?? given['x-es-cookie']
   delete given['X-ES-Cookie']
   delete given['x-es-cookie']
-  const pd = /^\/pd\/([A-Za-z0-9]+)/.exec(path)
+  const pd = method === 'GET' ? /^\/pd\/([A-Za-z0-9]+)/.exec(path) : null
   if (pd) {
     return nativeFetch(`https://pixeldrain.com/api/file/${pd[1]}?download`, {
       headers: { Referer: 'https://pixeldrain.com/', Origin: 'https://pixeldrain.com', ...given },
@@ -233,6 +238,8 @@ export function forumProxyFetch(proxyUrl: string, init: { headers?: Record<strin
       ...given,
       ...(pasted ? { Cookie: pasted } : {}),
     },
+    method,
+    body: init.body,
     jar: !pasted,
     signal: init.signal,
   })

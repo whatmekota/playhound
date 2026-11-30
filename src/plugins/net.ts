@@ -22,7 +22,8 @@ export async function pluginFetch(url: string, init: RequestInit = {}): Promise<
     // running"): it asks the forum itself, as the EroScripts view does.
     if (FORUM_PROXY.test(url) && (init.method ?? 'GET').toUpperCase() === 'GET')
       return android.forumProxyFetch(url, { headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal ?? undefined })
-    return android.nativeFetch(url, init)
+    // Plugins never get the app's forum session, so their requests carry no cookie jar.
+    return android.nativeFetch(url, { ...init, jar: false })
   }
   if (!net)
     return fetch(url, init)
