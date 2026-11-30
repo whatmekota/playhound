@@ -49,6 +49,7 @@ export const KEYS = {
   esFilters: def('ph:eroscripts.filters', 'ui', 'EroScripts filter panel selection'),
   esOpenedLeave: def('ph:eroscripts.openedLeave', 'setting', 'EroScripts: opened topics leave New, Unseen and Updated'),
   esCategories: def('ph:eroscripts.categories', 'setting', 'EroScripts categories listed (free, paid)'),
+  esViews: def('ph:eroscripts.views', 'data', 'EroScripts saved views (filters and list mode)'),
   esDownloaded: def('ph:eroscripts.downloaded', 'data', 'EroScripts posts you have downloaded'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),

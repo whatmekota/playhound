@@ -114,5 +114,7 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     setIncludeUnchecked: (on: boolean) => set({ ...filters.value, includeUnchecked: on }),
     clearField: (k: FilterField) => set(clearField(filters.value, k)),
     clear: () => set(noFilters()),
+    /** Take a whole selection (a saved view); parts it cannot read are dropped. */
+    replace: (f: unknown) => set(parseFilters(f)),
   }
 }
