@@ -28,6 +28,8 @@ import java.util.TimeZone
 object CrashLog {
     private const val JOURNAL_MAX = 96 * 1024
     private const val TRACE_MAX = 24 * 1024
+    /** A native crash's tombstone is read whole (it's binary), up to this. */
+    private const val TOMBSTONE_MAX = 8 * 1024 * 1024
     private const val PREFS = "ph-crash"
 
     @Volatile
@@ -166,23 +168,18 @@ object CrashLog {
                 if (info.description != null) sb.append(" (${info.description})")
                 sb.append("\nImportance ${info.importance}${if (onScreen) " (on screen)" else " (in the background)"}, status ${info.status}")
                 sb.append("\nMemory then: pss ${mb(info.pss * 1024)}, rss ${mb(info.rss * 1024)}")
-                if (info.reason == ApplicationExitInfo.REASON_ANR || info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
-                    val trace = try {
-                        info.traceInputStream?.use { s ->
-                            val buf = ByteArray(TRACE_MAX)
-                            var n = 0
-                            while (n < buf.size) {
-                                val r = s.read(buf, n, buf.size - n)
-                                if (r < 0) break
-                                n += r
-                            }
-                            String(buf, 0, n, Charsets.UTF_8)
-                        }
-                    }
-                    catch (_: Exception) {
-                        null
-                    }
+                if (info.reason == ApplicationExitInfo.REASON_ANR) {
+                    val trace = readTrace(info, TRACE_MAX)?.let { String(it, Charsets.UTF_8) }
                     if (!trace.isNullOrBlank()) sb.append("\nTrace (first ${TRACE_MAX / 1024} KB):\n").append(trace)
+                }
+                else if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                    // Android 12+ gives a protobuf tombstone; earlier, text.
+                    val bytes = readTrace(info, TOMBSTONE_MAX)
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        val text = Tombstone.toText(bytes)
+                        if (text != null) sb.append("\nTombstone:\n").append(text)
+                        else sb.append("\nTrace (first ${TRACE_MAX / 1024} KB):\n").append(printable(bytes, TRACE_MAX))
+                    }
                 }
                 record("Exit reason", sb.toString(), bad)
             }
@@ -192,6 +189,27 @@ object CrashLog {
             // Best effort: an older or unusual system just has less to say.
         }
     }
+
+    /** The exit's trace, at most `max` bytes of it, or null. */
+    private fun readTrace(info: ApplicationExitInfo, max: Int): ByteArray? = try {
+        info.traceInputStream?.use { s ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (out.size() < max) {
+                val r = s.read(buf, 0, minOf(buf.size, max - out.size()))
+                if (r < 0) break
+                out.write(buf, 0, r)
+            }
+            out.toByteArray()
+        }
+    }
+    catch (_: Exception) {
+        null
+    }
+
+    /** Text from bytes that may be partly binary: runs of anything unprintable become one space. */
+    private fun printable(bytes: ByteArray, max: Int): String =
+        String(bytes, Charsets.UTF_8).replace(Regex("[^\\p{L}\\p{N}\\p{P}\\p{S}\\n ]+"), " ").take(max)
 
     private fun exitReasonName(r: Int): String = when (r) {
         ApplicationExitInfo.REASON_ANR -> "not responding (ANR)"
