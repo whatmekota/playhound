@@ -110,6 +110,10 @@ function pickFromForum(name: string) {
       </template>
       <div class="flex flex-col gap-2" role="group" aria-label="Authors">
         <UiInput v-model="q" icon="i-carbon-search" placeholder="Find an author" clearable autofocus @enter="!rows.length && searchForum()" />
+        <div v-if="rows.length" class="text-[11px] text-fg-faint flex gap-2 justify-between">
+          <span>Picking one fetches their posts from the forum</span>
+          <span v-tip="'Posts of theirs the app has seen so far'">seen</span>
+        </div>
         <ul class="flex flex-col max-h-72 overflow-y-auto -mx-1" role="listbox" aria-multiselectable="true" aria-label="Authors">
           <li v-for="a in rows.slice(0, ROWS)" :key="a.value" role="presentation">
             <button
@@ -122,7 +126,7 @@ function pickFromForum(name: string) {
             >
               <EroScriptsAvatar :name="a.label" :size="22" />
               <span class="flex-1 min-w-0 truncate">{{ a.label }}</span>
-              <span class="text-fg-muted num">{{ a.count }}</span>
+              <span class="text-fg-muted num" :aria-label="`${a.count} seen`">{{ a.count }}</span>
             </button>
           </li>
           <li v-for="n in forumRows" :key="`forum-${n}`" role="presentation">

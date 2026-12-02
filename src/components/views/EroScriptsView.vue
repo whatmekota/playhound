@@ -28,7 +28,7 @@ import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, 
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
-import { bookmarkTopics, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
+import { bookmarkTopics, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
 import { firstPostLike } from '~/lib/likes'
 import { oncePerTick } from '~/lib/oncePerTick'
 import { KEYS } from '~/lib/persist'
@@ -864,8 +864,9 @@ const items = computed(() => (onAll.value ? topicFilters.shown.value.slice(0, al
 // their posts, not one page of Recent: picking one there (or on Top, Hot or a
 // search) moves to All topics, and the list you were on comes back when the
 // last author is taken off. Their script posts are fetched from the forum into
-// the index, a few pages each, once a session.
-const AUTHOR_PAGES = 3
+// the index, once a session: up to AUTHOR_PAGES pages of 50, a page every
+// FORUM_READ_GAP_MS, each shown as it comes in.
+const AUTHOR_PAGES = 10
 const authorsFetched = new Set<string>()
 const authorsFetching = ref<ReadonlySet<string>>(new Set())
 let sortBeforeAuthors: typeof sort.value | null = null
@@ -884,6 +885,14 @@ async function fetchAuthorPosts(name: string) {
   authorsFetching.value = new Set(authorsFetching.value).add(name)
   try {
     for (const page of Array.from({ length: AUTHOR_PAGES }, (_, i) => i + 1)) {
+      if (page > 1) {
+        await new Promise(resolve => setTimeout(resolve, FORUM_READ_GAP_MS))
+        // Taken off meanwhile: the rest can wait until they're picked again.
+        if (!topicFilters.filters.value.creators.includes(name)) {
+          authorsFetched.delete(name)
+          break
+        }
+      }
       const data = await apiFetch(searchPath(searchQuery({ creator: name, order: 'newest' }), page), { quiet: true })
       const starters = searchStarters(data?.posts)
       const found = ((data?.topics ?? []) as SearchTopic[]).map(t => withCover({ ...t, creator: starters.get(t.id) ?? null }))
