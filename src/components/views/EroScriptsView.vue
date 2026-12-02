@@ -858,6 +858,72 @@ function updatedWhy(id: number) {
 }
 /** What is shown: all of it, except under All topics, which draws a window of it that grows as you scroll. */
 const items = computed(() => (onAll.value ? topicFilters.shown.value.slice(0, allLimit.value) : topicFilters.shown.value))
+
+// ─── Authors picked beside the search ─────────────────────────────────────────
+// The picker offers every author the app has seen, so the list has to hold all
+// their posts, not one page of Recent: picking one there (or on Top, Hot or a
+// search) moves to All topics, and the list you were on comes back when the
+// last author is taken off. Their script posts are fetched from the forum into
+// the index, a few pages each, once a session.
+const AUTHOR_PAGES = 3
+const authorsFetched = new Set<string>()
+const authorsFetching = ref<ReadonlySet<string>>(new Set())
+let sortBeforeAuthors: typeof sort.value | null = null
+
+/** Forum usernames matching `term`, their pictures kept for the picker. */
+async function findAuthorsOnForum(term: string): Promise<string[]> {
+  const data = await apiFetch(`/u/search/users.json?term=${encodeURIComponent(term)}&include_groups=false&limit=8`, { quiet: true })
+  rememberAvatars(data?.users)
+  return ((data?.users ?? []) as { username?: unknown }[]).flatMap(u => (typeof u.username === 'string' ? [u.username] : []))
+}
+
+async function fetchAuthorPosts(name: string) {
+  if (authorsFetched.has(name))
+    return
+  authorsFetched.add(name)
+  authorsFetching.value = new Set(authorsFetching.value).add(name)
+  try {
+    for (const page of Array.from({ length: AUTHOR_PAGES }, (_, i) => i + 1)) {
+      const data = await apiFetch(searchPath(searchQuery({ creator: name, order: 'newest' }), page), { quiet: true })
+      const starters = searchStarters(data?.posts)
+      const found = ((data?.topics ?? []) as SearchTopic[]).map(t => withCover({ ...t, creator: starters.get(t.id) ?? null }))
+      indexList(found)
+      if (!found.length || !searchHasMore(data))
+        break
+    }
+  }
+  catch {
+    // Not this time: picking them again tries again.
+    authorsFetched.delete(name)
+  }
+  finally {
+    const next = new Set(authorsFetching.value)
+    next.delete(name)
+    authorsFetching.value = next
+  }
+}
+
+function onAuthorPicked(name: string) {
+  if (!creator.value && sort.value !== 'all' && sort.value !== 'saved' && sort.value !== 'downloaded') {
+    sortBeforeAuthors = sort.value
+    sort.value = 'all'
+  }
+  void fetchAuthorPosts(name)
+}
+// The last author taken off: back to the list they moved you from.
+watch(() => topicFilters.filters.value.creators.length, (n) => {
+  if (n || !sortBeforeAuthors)
+    return
+  const back = sortBeforeAuthors
+  sortBeforeAuthors = null
+  if (sort.value === 'all')
+    sort.value = back
+})
+// Picking another list yourself means staying there.
+watch(sort, (s) => {
+  if (s !== 'all')
+    sortBeforeAuthors = null
+})
 watch([sort, allSort, query, topicFilters.filters], () => { allLimit.value = ALL_PAGE })
 
 // Stars are mirrored as forum bookmarks: one click, one forum request.
@@ -1622,7 +1688,7 @@ onBeforeUnmount(() => {
               <UiSpinner v-if="searchLoading" :size="13" class="text-fg-faint mr-2" />
             </template>
           </UiInput>
-          <EroScriptsAuthors v-if="!creator" :f="topicFilters" />
+          <EroScriptsAuthors v-if="!creator" :f="topicFilters" :find-on-forum="findAuthorsOnForum" :fetching="authorsFetching" @picked="onAuthorPicked" />
           <EroScriptsActiveFilters v-if="!showFilters || topicFilters.total.value === 0" :f="topicFilters" :count="onAll ? null : sort === 'saved' || sort === 'downloaded' ? 'shown' : 'loaded'" />
           <!-- Tags: beside the search, taking what is left of the row -->
           <div v-if="!creator && (searching || (sort !== 'saved' && sort !== 'all'))" class="flex flex-[1_1_22rem] gap-2 min-w-0 items-start" :class="compact ? 'basis-full' : ''">

@@ -105,6 +105,21 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
   /** One count per field, worked out only when something reads it (a closed panel reads none). */
   const facets = Object.fromEntries(PICK_FIELDS.map(k => [k, computed(() => facetCounts(records.value, filters.value, k, since))])) as Record<PickField, ComputedRef<Facet[]>>
 
+  /**
+   * A field's counts over every topic the index holds (the All topics list), not only the list
+   * on screen, under the other filters; a value on screen but not indexed yet is kept. For the
+   * author picker, which offers everyone the app has seen. Worked out on each call.
+   */
+  function facetsEverywhere(field: PickField): Facet[] {
+    const all = withDownloaded(Array.from(index.value.values(), r => ({ ...present(r), wishlisted: wished(r.id) })), downloadedMarks.value)
+    const out = new Map(facetCounts(all, filters.value, field, since).map(x => [x.value, x]))
+    for (const x of facets[field].value) {
+      if ((out.get(x.value)?.count ?? -1) < x.count)
+        out.set(x.value, x)
+    }
+    return [...out.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  }
+
   return {
     filters,
     openedLeave,
@@ -116,6 +131,7 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     unchecked,
     toCheck,
     facets: (field: PickField) => facets[field].value,
+    facetsEverywhere,
     toggle: (field: PickField, value: string) => set(toggleValue(filters.value, field, value)),
     setStatus: (s: Status[]) => set({ ...filters.value, status: s }),
     setDuration: (min: number | null, max: number | null) => set({ ...filters.value, minDuration: min, maxDuration: max }),

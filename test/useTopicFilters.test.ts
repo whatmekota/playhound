@@ -30,6 +30,13 @@ beforeEach(async () => {
 })
 
 describe('useTopicFilters', () => {
+  it('offers authors from the whole index, not only the list on screen', () => {
+    // The list holds only t3 (not indexed yet); the index holds Ann's and Bob's posts.
+    const f = m.useTopicFilters(() => [t3])
+    expect(f.facets('creators').map(x => x.label)).toEqual(['Ann'])
+    expect(f.facetsEverywhere('creators').map(x => [x.label, x.count])).toEqual([['Ann', 1], ['Bob', 1]])
+  })
+
   it('shows the list as it is while no filter is on', () => {
     const f = m.useTopicFilters(() => [t1, t2, t3])
     expect(f.shown.value.map(t => t.id)).toEqual([1, 2, 3])
