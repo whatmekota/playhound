@@ -570,6 +570,13 @@ input[type='number']::-webkit-inner-spin-button {
   }
 }
 
+/* The video on its own (fullscreen or popped out): nothing outside the player
+   animates, or some GPUs' decoders stall the video (src/lib/videoSolo.ts).
+   The player itself, and the pop-out's own document, carry on. */
+html.ph-video-solo body *:not(.ph-solo-keep, .ph-solo-keep *) {
+  animation-play-state: paused !important;
+}
+
 /* Skeleton placeholder shimmer */
 .skeleton {
   background: linear-gradient(90deg, var(--bg-800) 25%, var(--bg-700) 50%, var(--bg-800) 75%);

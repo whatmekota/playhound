@@ -2,6 +2,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { axisOutput, axisOutputAt } from '~/composables/useTCode'
 import { traceSampleTime } from '~/lib/traceSample'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
 
 /**
@@ -111,7 +112,7 @@ function draw(ch: string, el: HTMLCanvasElement, t: number) {
 let raf: number | null = null
 let frameNo = 0
 function frame(t: number) {
-  raf = requestAnimationFrame(frame)
+  raf = requestPaint(frame)
   const recent: string[] = []
   for (const ch of new Set([...channels.value, ...Object.keys(axisOutputAt)])) {
     const at = axisOutputAt[ch]
@@ -145,11 +146,11 @@ function frame(t: number) {
 
 function start() {
   if (raf === null)
-    raf = requestAnimationFrame(frame)
+    raf = requestPaint(frame)
 }
 function stop() {
   if (raf !== null)
-    cancelAnimationFrame(raf)
+    cancelPaint(raf)
   raf = null
 }
 onMounted(start)

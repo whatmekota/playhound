@@ -3,6 +3,7 @@ import type { FaceMessage } from '~/lib/faceState'
 import type { KerfusColor } from '~/lib/kerfus'
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { KERFUS as K, KERFUS_BLUSH, KERFUS_BOX, KERFUS_COLORS, kerfusPose } from '~/lib/kerfus'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 
 /**
  * The Kerfus face, drawn from the same frames the CYD gets.
@@ -69,7 +70,7 @@ function approach(cur: number, target: number, rate: number, dt: number) {
 const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo)
 
 function frame(t: number) {
-  raf = requestAnimationFrame(frame)
+  raf = requestPaint(frame)
   if (last && t - last < FRAME_MS - 2)
     return
   const dt = Math.min(0.1, (t - (last || t)) / 1000)
@@ -113,9 +114,9 @@ function frame(t: number) {
 }
 
 onMounted(() => {
-  raf = requestAnimationFrame(frame)
+  raf = requestPaint(frame)
 })
-onBeforeUnmount(() => cancelAnimationFrame(raf))
+onBeforeUnmount(() => cancelPaint(raf))
 
 // ─── Shapes ──────────────────────────────────────────────────────────────────
 const eyes = [{ cx: K.eyeL, side: -1 }, { cx: K.eyeR, side: 1 }] as const

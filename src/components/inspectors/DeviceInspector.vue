@@ -24,6 +24,7 @@ import { HANDY_OTA_URL } from '~/lib/handy'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
 import { DEFAULT_VIBE, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
@@ -420,15 +421,15 @@ function frame() {
     shown[ch] = next
     el.style.left = `${next * 100}%`
   }
-  raf = requestAnimationFrame(frame)
+  raf = requestPaint(frame)
 }
 function startFrames() {
   if (raf === null)
-    raf = requestAnimationFrame(frame)
+    raf = requestPaint(frame)
 }
 function stopFrames() {
   if (raf !== null)
-    cancelAnimationFrame(raf)
+    cancelPaint(raf)
   raf = null
 }
 onMounted(startFrames)

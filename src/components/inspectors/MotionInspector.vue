@@ -15,6 +15,7 @@ import { synthTargets } from '~/lib/axisSynth'
 import { paceStrokesPerBeat } from '~/lib/musicMotion'
 import { formatTime } from '~/lib/time'
 import { traceSampleTime } from '~/lib/traceSample'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { CEILING_MAX, CEILING_MAX_UNLOCKED, MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
@@ -224,16 +225,16 @@ function frame(now: number) {
     estimate(now)
   }
   draw(now)
-  raf = requestAnimationFrame(frame)
+  raf = requestPaint(frame)
 }
 
 function start() {
   if (raf === null)
-    raf = requestAnimationFrame(frame)
+    raf = requestPaint(frame)
 }
 function stop() {
   if (raf !== null)
-    cancelAnimationFrame(raf)
+    cancelPaint(raf)
   raf = null
 }
 onMounted(start)

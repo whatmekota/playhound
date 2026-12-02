@@ -413,7 +413,8 @@ function draw(t: number) {
   ctx.fill()
 }
 
-const { redraw } = useSmoothPlayhead(draw)
+// The fullscreen and pop-out bar moves smoothly; the dock holds still behind the video (lib/videoSolo).
+const { redraw } = useSmoothPlayhead(draw, props.variant === 'overlay')
 
 watch(
   [

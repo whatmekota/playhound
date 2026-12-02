@@ -33,6 +33,7 @@ import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { cueHtml, isSubtitleName } from '~/lib/subtitles'
 import { ensureThumb, prefetchThumbs } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import { setVideoSolo } from '~/lib/videoSolo'
 import { vrFormat } from '~/lib/vrFormat'
 import { vPictureFx } from '~/plugins/pictureFx'
 import { useClipRunStore } from '~/stores/clipRunStore'
@@ -499,6 +500,12 @@ function playerDoc() {
 
 /** The phone layout (Android app): touch first (onSurfaceClick, onPointerLeave), and fullscreen is the whole page. */
 const compact = useCompactLayout()
+
+// Fullscreen or popped out, the video is on its own: nothing else in the main
+// window repaints every frame meanwhile, or some GPUs' decoders stall (see
+// lib/videoSolo). Phone fullscreen is the whole page, so not there.
+watchEffect(() => setVideoSolo(popped.value || (player.isFullscreen && !compact.value)))
+onBeforeUnmount(() => setVideoSolo(false))
 
 /**
  * Popped out, full screen is the pop-out window's (usePopout): it fills its
@@ -1229,7 +1236,7 @@ const miniBar = ref<HTMLElement | null>(null)
 const { redraw: redrawMiniBar } = useSmoothPlayhead((t) => {
   const d = player.videoDuration
   miniBar.value?.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
-})
+}, true)
 watch(miniBar, el => el && redrawMiniBar())
 
 function closeMini() {
@@ -1334,7 +1341,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   <Teleport :to="rootTo" :disabled="!popped">
     <div
       ref="rootEl"
-      class="group/vp bg-black h-full w-full select-none relative overflow-hidden"
+      class="ph-solo-keep group/vp bg-black h-full w-full select-none relative overflow-hidden"
       :class="hideCursor ? 'cursor-none' : ''"
       :data-ph-controls="chromeVisible || popChrome ? 'shown' : 'hidden'"
       :style="controlsInset"
@@ -1426,7 +1433,8 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
       <!-- Buffering -->
       <Transition name="t-fade">
         <div v-if="showSpinner && hasVideo" class="text-white/85 center pointer-events-none inset-0 absolute z-[5]">
-          <div class="rounded-full bg-black/45 center backdrop-blur-md" :class="isMini ? 'h-10 w-10' : 'h-16 w-16'">
+          <!-- No backdrop blur: over a stalled video on some GPUs it kept the video from recovering. -->
+          <div class="rounded-full bg-black/60 center" :class="isMini ? 'h-10 w-10' : 'h-16 w-16'">
             <UiSpinner :size="isMini ? 18 : 28" />
           </div>
         </div>
