@@ -398,9 +398,16 @@ The ones you'll use most:
 The **EroScripts** view browses the forum's Free Scripts from inside the app, and
 turns a post into something you can play: its video, its scripts, together.
 
-**Browsing.** Latest, Top and Hot, filtered by tag, or search; as a grid of
-covers or a compact list. Star a post to keep it under **Saved**, with your
-own data (Backup carries it), and come back to it later.
+**Browsing.** Recent, Top and Hot, or **All topics**: every post the app has
+seen, searched and filtered without asking the forum again (**Load older
+topics** reads further back). Filter by tag, author, axes, format, length,
+category, free or paid, and posts with a video playhound can stream; or
+search. A grid of covers or a compact list, and a set of filters can be saved
+as a view. Star a post to keep it under **Saved** (and, signed in, as a forum
+bookmark), and the heart likes it on the forum. Hide a post, or always hide a
+creator, tag, category or title word, with a Hidden list to undo it. Posts
+you downloaded from are marked and listed under **Downloaded**. Your own data
+goes in Backup.
 
 **Signing in.** The forum only shows Free Scripts to members. In the Windows
 app, **Sign in** opens the forum's own login page in a window of the app, and
