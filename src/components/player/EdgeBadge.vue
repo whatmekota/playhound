@@ -8,7 +8,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
  * The edge button and, while an edge runs, its countdown.
  *
  * Idle it is a plain "Edge" button (dock only — over the video nothing shows
- * until one is called). Live it becomes a pill: a ring for what is left of
+ * until one is called), and none at all with edges off in Settings → Edges. Live it becomes a pill: a ring for what is left of
  * the whole edge, how many this session, the phase with its own countdown,
  * and "I'm OK" to end the hold early. Pressing the pill itself means "still
  * close" and restarts the hold.
@@ -50,7 +50,7 @@ const C = 2 * Math.PI * R
 <template>
   <!-- Idle: the button -->
   <button
-    v-if="!live && props.variant === 'dock'"
+    v-if="!live && props.variant === 'dock' && ctl.settings.enabled"
     v-tip="{ text: 'Edge — back everything off for a while', kbd: 'E' }"
     type="button"
     class="eb-idle text-[11.5px] font-medium px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-7 whitespace-nowrap pressable items-center"
