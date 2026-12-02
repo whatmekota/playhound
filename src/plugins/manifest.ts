@@ -29,7 +29,7 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * position; 7 achievements of its own; 8 setting a video's creator; 9 the
  * user's clips and clip lists. Plugins written for older ones run as before.
  */
-export const PLUGIN_API = 9
+export const PLUGIN_API = 10
 
 export interface PermissionInfo {
   id: PluginPermission

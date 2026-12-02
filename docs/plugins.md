@@ -437,8 +437,8 @@ const stash = await ctx.library.provide({
   user has turned the knob since.
 - Reading needs only `player` (or `session`): `edgeState()` gives `{ phase:
 'idle' | 'falling' | 'holding' | 'rebuilding', remainingSec, holdBack,
-effective }`, `effective` being what actually comes through, the knob
-  times what the edge leaves; `onEdge(fn)` hears every edge, `byPlugin`
+effective, enabled }`, `effective` being what actually comes through, the knob
+  times what the edge leaves, and _(10)_ `enabled` whether edges are on at all; `onEdge(fn)` hears every edge, `byPlugin`
   marking those a plugin called; `onFinish(fn)` hears the user mark "I
   came"; `intensity.get / max / onChange`.
 
@@ -740,6 +740,20 @@ for (const id of lists[0]?.clipIds ?? []) {
   const inside = p?.strokes.filter(s => s.at >= c.start * 1000 && s.end <= c.end * 1000) ?? []
   ctx.log(c?.label, inside.length, 'strokes')
 }
+```
+
+## API 10
+
+API 10 (playhound 2.3.3) tells a plugin whether the user has **edges** on:
+`session.edgeState().enabled`, false when Settings → Edges is off. Then
+`session.edge()` does nothing and playhound shows no edge buttons, so leave
+edges out of your plugin too, and don't mention them: no edge tiles, rules or
+counters. Read it when you build something that would use edges (it can
+change while your plugin runs). Before API 10 the field is absent: treat that
+as unknown and keep edges out unless the user picks them.
+
+```js
+const edgesOn = ctx.session.edgeState().enabled === true
 ```
 
 ## An example

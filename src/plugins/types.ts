@@ -616,6 +616,12 @@ export interface EdgeState {
   holdBack: number
   /** What actually reaches the device and the senses: the knob × (1 − holdBack), 0–1. */
   effective: number
+  /**
+   * (API 10) Edges are on (Settings → Edges). Off, `edge()` does nothing and
+   * playhound shows no edge buttons: a plugin should leave edges out too, and
+   * not mention them. Absent before API 10.
+   */
+  enabled: boolean
 }
 
 // ─── API 4 ───────────────────────────────────────────────────────────────────

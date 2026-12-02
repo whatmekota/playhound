@@ -2147,7 +2147,7 @@ export const usePluginStore = defineStore('plugins', () => {
           if (!safety.panicked && control.phase !== 'idle')
             control.release()
         }),
-        edgeState: gateRead('session.edgeState', () => ({ phase: control.phase, remainingSec: control.remainingSec, holdBack: control.holdBack, effective: control.effectiveIntensity })),
+        edgeState: gateRead('session.edgeState', () => ({ phase: control.phase, remainingSec: control.remainingSec, holdBack: control.holdBack, effective: control.effectiveIntensity, enabled: control.settings.enabled })),
         onEdge: gateRead('session.onEdge', (fn: (e: { at: number, videoTime: number | null, byPlugin: boolean }) => void) => {
           let seen = control.edges.length
           const stop = watch(() => control.edges.length, (n) => {

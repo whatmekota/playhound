@@ -228,7 +228,12 @@ describe('the API holds a plugin to its permissions', () => {
     expect(ctx.session.intensity.max()).toBe(0.8)
     // Asked for more than the user allows plugins: held to the limit.
     expect(ctx.session.intensity.set(1)).toBe(0.8)
-    expect(ctx.session.edgeState()).toMatchObject({ phase: 'idle', effective: 1 })
+    expect(ctx.session.edgeState()).toMatchObject({ phase: 'idle', effective: 1, enabled: true })
+    // Edges switched off in Settings → Edges: the plugin is told, so it can leave them out.
+    const { useSessionControlStore } = await import('~/stores/sessionControlStore')
+    const control = useSessionControlStore()
+    control.settings = { ...control.settings, enabled: false }
+    expect(ctx.session.edgeState().enabled).toBe(false)
     // Past the permission, the desktop app is what's missing here.
     expect(ctx.net.socketAvailable).toBe(false)
     await expect(ctx.net.socket({ host: 'localhost', port: 23554 })).rejects.toThrow('desktop app')
