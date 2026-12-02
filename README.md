@@ -193,6 +193,10 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
     which clips may appear; every cut lands on the beat, each clip stroking at
     the song's tempo, with your device following. Works best with steady
     scripts.
+  - [phboard](https://github.com/whatmekota/phboard): a board game over your
+    library. Roll the die and move along a random winding path; every tile
+    plays a video, changes the speed or intensity, or gives you a rest or a
+    task. Board, die and tile mix are all yours to set, or shuffled.
 
   Writing one is described in [docs/plugins.md](docs/plugins.md), including a
   dev mode that reloads your plugin as you save.
