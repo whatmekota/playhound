@@ -25,7 +25,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "up": "taze major -I",
-    "postinstall": "npx simple-git-hooks"
+    "postinstall": "simple-git-hooks"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "catalog:mobile",
