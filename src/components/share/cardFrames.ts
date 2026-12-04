@@ -1,4 +1,5 @@
 import type { Pic } from './drawCard'
+import { freeDecoder } from '~/lib/releaseMedia'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
 /**
@@ -84,11 +85,7 @@ export async function openGrabber(media: FrameMedia): Promise<FrameGrabber | nul
   v.playsInline = true
   if (media.cross)
     v.crossOrigin = 'anonymous'
-  const close = () => {
-    v.removeAttribute('src')
-    v.load()
-    media.release?.()
-  }
+  const close = () => freeDecoder(v, media.release)
   try {
     const meta = wait(v, 'loadedmetadata', META_TIMEOUT_MS)
     v.src = media.url

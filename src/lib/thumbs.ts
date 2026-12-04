@@ -28,6 +28,7 @@ import { tileActions, tileColumns, tileHeat, tileHue } from '~/lib/audioTile'
 import { hottestMoment } from '~/lib/hotMoment'
 import { metaDb, thumbDb, videoMetaDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
+import { freeDecoder } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
 import { frameLayout, looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
@@ -197,10 +198,7 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
         return
       settled = true
       clearTimeout(timer)
-      video.pause()
-      video.removeAttribute('src')
-      video.load()
-      URL.revokeObjectURL(url)
+      freeDecoder(video, () => URL.revokeObjectURL(url))
       if (err || !grab)
         reject(err ?? new Error('no frame'))
       else
@@ -661,9 +659,7 @@ function probeDuration(entry: VideoEntry): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const done = () => {
       clearTimeout(timer)
-      video.removeAttribute('src')
-      video.load()
-      URL.revokeObjectURL(url)
+      freeDecoder(video, () => URL.revokeObjectURL(url))
       resolve()
     }
     timer = setTimeout(done, DECODE_TIMEOUT_MS)

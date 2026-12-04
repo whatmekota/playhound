@@ -19,6 +19,7 @@ import { isAndroidApp } from '~/lib/android/detect'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { previewDb } from '~/lib/idb'
 import { isAudioName } from '~/lib/mediaFiles'
+import { freeDecoder } from '~/lib/releaseMedia'
 import { whenIdle } from '~/lib/thumbs'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
@@ -417,10 +418,7 @@ async function buildStrip(src: PreviewSource, signal: AbortSignal): Promise<Prev
     return { v: FORMAT, blob, cols, rows, frameW: FRAME_W, frameH: FRAME_H, interval, count, at: Date.now() }
   }
   finally {
-    video.pause()
-    video.removeAttribute('src')
-    video.load()
-    URL.revokeObjectURL(url)
+    freeDecoder(video, () => URL.revokeObjectURL(url))
   }
 }
 
