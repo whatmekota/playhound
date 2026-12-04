@@ -38,6 +38,7 @@ import { effectiveMeta, formatDate, formatSize, plural, scriptBadge } from '~/li
 import { KEYS } from '~/lib/persist'
 import { cancelGenerateAll, generateAllThumbs, hydrateLibrary, thumbBusy, thumbFailed, thumbJob, thumbsFor } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import { useConvertStore } from '~/stores/convertStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -191,6 +192,8 @@ function showNew() {
 
 const unanalysed = computed(() => scripts.coverage.total - scripts.coverage.done)
 
+const convert = useConvertStore()
+
 const folderMenu = computed<MenuItem[]>(() => [
   thumbJob.running
     ? { label: 'Stop generating previews', icon: 'i-carbon-stop', run: cancelGenerateAll }
@@ -198,6 +201,12 @@ const folderMenu = computed<MenuItem[]>(() => [
   scripts.sweeping
     ? { label: 'Stop analysing scripts', icon: 'i-carbon-stop', run: scripts.cancelAnalyse }
     : { label: unanalysed.value ? `Analyse all scripts (${unanalysed.value.toLocaleString()})` : 'All scripts analysed', icon: 'i-carbon-chart-average', run: () => void scripts.analyseAll(), disabled: !unanalysed.value },
+  // The desktop app: WMV, AVI, HEVC the graphics card can't decode… to H.264 (stores/convertStore).
+  ...(convert.available
+    ? [convert.running
+        ? { label: `Converting videos (${convert.doneCount} done)…`, icon: 'i-carbon-renew', run: () => (convert.open = true) }
+        : { label: 'Convert videos that can\'t play…', icon: 'i-carbon-video-chat', run: () => void convert.openScan(), disabled: !library.hasVideos }]
+    : []),
   { separator: true },
   library.isWatching
     ? { label: 'Stop watching for new videos', icon: 'i-carbon-view-off', run: () => library.setWatching(false) }

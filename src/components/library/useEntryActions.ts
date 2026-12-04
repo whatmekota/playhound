@@ -3,9 +3,11 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import type { Playlist } from '~/stores/playlistStore'
 import { ref } from 'vue'
 import { toast } from '~/composables/useToast'
+import { codecNotes } from '~/lib/codecNotes'
 import { plural } from '~/lib/entryInfo'
 import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
+import { useConvertStore } from '~/stores/convertStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlaylistStore } from '~/stores/playlistStore'
@@ -200,12 +202,21 @@ export function useEntryActions(opts: {
     return items
   }
 
-  /** Rename… (one video) and Delete…, for videos whose files the library can change. */
+  /**
+   * Rename… (one video) and Delete…, for videos whose files the library can
+   * change, and in the desktop app Convert to H.264… for those known not to
+   * play here (their card names the codec).
+   */
   function fileItems(targets: VideoEntry[]): MenuItem[] {
     if (!targets.length || !targets.every(t => library.canChangeFiles(t)))
       return []
+    const convert = useConvertStore()
+    const unplayable = targets.filter(t => !!codecNotes.get(t.name) && convert.canConvert(t))
     return [
       { separator: true },
+      ...(unplayable.length
+        ? [{ label: unplayable.length === 1 ? 'Convert to H.264…' : `Convert ${unplayable.length} to H.264…`, icon: 'i-carbon-video-chat', run: () => convert.openFor(unplayable) }]
+        : []),
       ...(targets.length === 1 ? [{ label: 'Rename…', icon: 'i-carbon-edit', run: () => (renameFor.value = targets[0]) }] : []),
       { label: 'Delete…', icon: 'i-carbon-trash-can', danger: true, run: () => (deleteFor.value = targets) },
     ]

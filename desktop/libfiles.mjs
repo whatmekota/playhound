@@ -162,6 +162,10 @@ export function setupLibraryFiles({ ipcMain, allowed, window, shell, watch = fs.
   })
 
   return {
+    /** Whether `target` (absolute) is in one of the library's folders. */
+    inLibrary(target) {
+      return typeof target === 'string' && path.isAbsolute(target) && roots.some(r => r && isInside(r, target))
+    },
     /** A folder the page was given: picked by the user, or restored from last time. */
     folder(p) {
       if (typeof p === 'string' && path.isAbsolute(p))

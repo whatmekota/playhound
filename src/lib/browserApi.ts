@@ -352,6 +352,29 @@ export interface DesktopInfo {
   tcode?: DesktopTcode
   /** The headset player's HTTPS server (desktop/xr.mjs). Main window only; absent before 2.3. */
   xr?: DesktopXr
+  /** Converting videos to H.264 with ffmpeg (desktop/ffmpeg.mjs). Main window only; absent before 2.3.4. */
+  convert?: DesktopConvert
+}
+
+export interface FfmpegStatus {
+  installed: boolean
+  installing: boolean
+  version: string | null
+  /** playhound's own copy, rather than one installed on the system. */
+  own: boolean
+  /** Whether there is an official build to fetch here, and about how big it is (MB). */
+  canFetch: boolean
+  mb: number | null
+}
+
+export interface DesktopConvert {
+  status: () => Promise<FfmpegStatus | null>
+  install: () => Promise<FfmpegStatus | { error: string }>
+  run: (path: string) => Promise<{ ok: true, error?: undefined } | { error: string, code?: string | null }>
+  finish: (path: string) => Promise<{ name: string, keptOriginal: boolean, error: string } | { error: string, name?: undefined }>
+  discard: (path: string) => Promise<void>
+  cancel: () => void
+  onProgress: (cb: (path: string, fraction: number | null, speed: number | null) => void) => () => void
 }
 
 /** The headset player's server, as the main window sees it. */

@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, screen, sess
 import { startProxy } from '../es-proxy.mjs'
 import { setupBluetooth, setupDevices } from './devices.mjs'
 import { setupDevPlugins } from './devplugins.mjs'
+import * as ffmpeg from './ffmpeg.mjs'
 import { setupLibraryFiles } from './libfiles.mjs'
 import { setupNetBridge } from './netbridge.mjs'
 import { setupNetSockets } from './netsocket.mjs'
@@ -390,6 +391,65 @@ async function boot() {
   })
   // The library's folders: watched for new and removed videos, and Show in folder.
   libFiles = setupLibraryFiles({ ipcMain, allowed: fromMainWindow, window: () => win, shell })
+  // Converting videos that can't play here to H.264 (desktop/ffmpeg.mjs).
+  // Videos in the library's folders only, one at a time, main window only;
+  // the original goes to the Recycle Bin, never straight off the disk.
+  ffmpeg.setBinDir(path.join(app.getPath('userData'), 'bin'))
+  const convertible = (p) => {
+    try {
+      return typeof p === 'string' && path.isAbsolute(p) && !!libFiles?.inLibrary(p) && fs.statSync(p).isFile()
+    }
+    catch {
+      return false
+    }
+  }
+  const failure = err => ({ error: err?.message ?? String(err), code: err?.code ?? null })
+  ipcMain.handle('ph:convert:status', event => (fromMainWindow(event) ? ffmpeg.status() : null))
+  ipcMain.handle('ph:convert:install', async (event) => {
+    if (!fromMainWindow(event))
+      return { error: 'not allowed' }
+    try {
+      await ffmpeg.install()
+      return await ffmpeg.status()
+    }
+    catch (err) {
+      return failure(err)
+    }
+  })
+  ipcMain.handle('ph:convert:run', async (event, src) => {
+    if (!fromMainWindow(event))
+      return { error: 'not allowed' }
+    if (!convertible(src))
+      return { error: 'Only videos in your library folders can be converted' }
+    try {
+      await ffmpeg.convert(src, (fraction, speed) => {
+        if (win && !win.isDestroyed())
+          win.webContents.send('ph:convert:progress', src, fraction, speed)
+      })
+      return { ok: true }
+    }
+    catch (err) {
+      return failure(err)
+    }
+  })
+  ipcMain.handle('ph:convert:finish', async (event, src) => {
+    if (!fromMainWindow(event) || !convertible(src))
+      return { error: 'not allowed' }
+    try {
+      return await ffmpeg.finish(src, p => shell.trashItem(p))
+    }
+    catch (err) {
+      return failure(err)
+    }
+  })
+  ipcMain.handle('ph:convert:discard', (event, src) => {
+    if (fromMainWindow(event) && typeof src === 'string')
+      ffmpeg.discard(src)
+  })
+  ipcMain.on('ph:convert:cancel', (event) => {
+    if (fromMainWindow(event))
+      ffmpeg.cancel()
+  })
   ipcMain.handle('ph:es:status', async event => (fromMainWindow(event) ? { signedIn: await esSignedIn() } : null))
   ipcMain.handle('ph:es:login', (event) => {
     if (fromMainWindow(event))
@@ -939,4 +999,5 @@ app.on('will-quit', () => {
   pluginHttp?.close()
   sockets?.closeAll()
   void xr?.close()
+  ffmpeg.cancel()
 })

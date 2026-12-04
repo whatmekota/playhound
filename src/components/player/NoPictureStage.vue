@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import { copyText } from '~/composables/useNoPicture'
+import { useConvertStore } from '~/stores/convertStore'
+import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 
 /**
  * In place of the picture, for a video file that has none here
  * (player.noPicture): what it is, why, and the ffmpeg line that converts
- * it. The sound, when there is any, plays on underneath; clicks go through
- * to the player but for the copy button.
+ * it, or in the desktop app a button that converts it. The sound, when
+ * there is any, plays on underneath; clicks go through to the player but
+ * for the buttons.
  */
 defineProps<{
   /** The mini player: only an icon and a word or two. */
@@ -16,7 +20,11 @@ defineProps<{
 }>()
 
 const player = usePlayerStore()
+const playback = usePlaybackStore()
+const convert = useConvertStore()
 const info = computed(() => player.noPicture)
+/** Converting helps (not a damaged file) and can be done from here. */
+const canConvert = computed(() => !!info.value?.command && convert.canConvert(playback.currentEntry))
 const short = computed(() => [info.value?.failed ? 'Won\'t play' : 'No picture', info.value?.short].filter(Boolean).join(' · '))
 </script>
 
@@ -36,6 +44,16 @@ const short = computed(() => [info.value?.failed ? 'Won\'t play' : 'No picture',
       <p class="text-[12.5px] text-white/65 leading-relaxed">
         {{ info.detail }}
       </p>
+      <UiButton
+        v-if="canConvert && playback.currentEntry"
+        variant="primary"
+        size="sm"
+        icon="i-carbon-video-chat"
+        class="pointer-events-auto"
+        @click="convert.openFor([playback.currentEntry])"
+      >
+        Convert to H.264
+      </UiButton>
       <div
         v-if="info.command"
         class="py-1 pl-3 pr-1 rounded-[var(--radius-md)] bg-white/6 flex gap-1 max-w-full pointer-events-auto ring-1 ring-white/10 items-center"

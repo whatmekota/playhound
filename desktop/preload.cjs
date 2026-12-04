@@ -498,6 +498,14 @@ if (winState) {
   ipcRenderer.on('ph:files:changed', (_event, root, paths) => fanOut(fileChangeListeners, 'library change', String(root), Array.isArray(paths) ? paths.map(String) : null))
 }
 
+// ── Converting videos to H.264 (main window only) ───────────────────────────
+// ffmpeg runs in the main process (desktop/ffmpeg.mjs), on videos in the
+// library's folders; it says how far it is.
+const convertListeners = new Set()
+if (winState) {
+  ipcRenderer.on('ph:convert:progress', (_event, src, fraction, speed) => fanOut(convertListeners, 'convert progress', String(src), typeof fraction === 'number' ? fraction : null, typeof speed === 'number' ? speed : null))
+}
+
 const webApi = winState
   ? Object.freeze({
       /** A new view, hidden until laid out: { id } or { error }. */
@@ -576,6 +584,24 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
         reveal: p => ipcRenderer.invoke('ph:files:reveal', String(p)),
         /** Calls `cb(root, paths)` when files under a watched folder change (paths null: too many to list); returns an unsubscribe. */
         onChange: listen(fileChangeListeners),
+      })
+    : undefined,
+  convert: winState
+    ? Object.freeze({
+        /** { installed, installing, version, own, canFetch, mb }. */
+        status: () => ipcRenderer.invoke('ph:convert:status'),
+        /** Fetch the official ffmpeg build: the status after, or { error }. */
+        install: () => ipcRenderer.invoke('ph:convert:install'),
+        /** Convert a video (absolute path, in a library folder) beside itself: { ok } or { error, code }. */
+        run: src => ipcRenderer.invoke('ph:convert:run', String(src)),
+        /** The converted file into the original's place: { name, keptOriginal, error } or { error }. */
+        finish: src => ipcRenderer.invoke('ph:convert:finish', String(src)),
+        /** Throw a finished conversion away. */
+        discard: src => ipcRenderer.invoke('ph:convert:discard', String(src)),
+        /** Stop the conversion running. */
+        cancel: () => ipcRenderer.send('ph:convert:cancel'),
+        /** Calls `cb(src, fraction, speed)` as a conversion goes; returns an unsubscribe. */
+        onProgress: listen(convertListeners),
       })
     : undefined,
 }))
