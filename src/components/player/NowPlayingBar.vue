@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
+import type { DockItem } from '~/lib/playerControls'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
 import { computed, defineComponent, h, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
+import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiKbd from '~/components/ui/UiKbd.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
+import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
@@ -13,13 +17,16 @@ import { useAnyDevice } from '~/composables/useAnyDevice'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useBinauralBeats } from '~/composables/useBinauralBeats'
 import { heartRate } from '~/composables/useHeartRate'
+import { usePlayerControls } from '~/composables/usePlayerControls'
 import { usePopout } from '~/composables/usePopout'
+import { useQuickControls } from '~/composables/useQuickControls'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { toast } from '~/composables/useToast'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
+import { DOCK_PRESETS, dockRoomFreed, TEMPO_STEPS, TEMPO_TEXT } from '~/lib/playerControls'
 import { getStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { ensureThumb } from '~/lib/thumbs'
@@ -54,6 +61,8 @@ import VrControls from './VrControls.vue'
  * elsewhere a slim progress line does.
  * The right side gives way as the window narrows: tools go into an overflow
  * menu first, then the status readouts, then the volume slider.
+ * Each control can be hidden, or a preset picked (lib/playerControls):
+ * Settings → Player controls, or right-click the dock.
  */
 const ui = useUiStore()
 const popout = usePopout()
@@ -73,6 +82,28 @@ const sessionActions = useSessionActions()
 const rec = useRecordingStore()
 
 const heatmap = useLocalStorage(KEYS.timelineHeatmap.key, true)
+const controls = usePlayerControls()
+const show = (id: DockItem) => controls.dock.value.has(id)
+const quick = useQuickControls()
+/** Plugins' commands picked as buttons (Settings → Player controls). */
+const pluginButtons = computed(() => controls.pluginDock.value)
+
+// ─── Strokes: as written, doubled, halved (the stroke script's tweak) ────────
+const showTempo = computed(() => show('tempo') && !!scriptStore.primaryScript)
+const tempoTip = computed(() => ({
+  'as-is': 'Strokes as written · click for double, then half (the script\'s own tempo)',
+  'double': 'Double strokes · click for half',
+  'half': 'Half strokes · click for as written',
+})[quick.tempo.value])
+const TEMPO_OPTIONS = TEMPO_STEPS.map(value => ({ value, label: { 'as-is': 'As written', 'double': 'Double', 'half': 'Half' }[value] }))
+const tempoModel = computed({
+  get: () => quick.tempo.value,
+  set: (v: typeof TEMPO_STEPS[number]) => {
+    const s = scriptStore.primaryScript
+    if (s)
+      scriptStore.setTweaks(s.channel, { strokes: v })
+  },
+})
 
 const hasTrack = computed(() => !!player.videoUrl)
 const title = computed(() => {
@@ -301,8 +332,10 @@ const scrubCardHalf = computed(() => (scrubStrip.value ? 82 : 48))
 const rightEl = ref<HTMLElement | null>(null)
 const rightW = useElementSize(rightEl).width
 const level = computed(() => {
-  // A running edge's countdown pill is wider than the idle button.
-  const w = rightW.value - (control.phase !== 'idle' ? 170 : 0)
+  // A running edge's countdown pill is wider than the idle button; what the
+  // viewer hid leaves its room to the rest.
+  const plugged = pluginButtons.value.length ? pluginButtons.value.length * 30 + 13 : 0
+  const w = rightW.value - (control.phase !== 'idle' ? 170 : 0) + dockRoomFreed(controls.dock.value) - plugged
   if (!rightW.value)
     return 0
   if (w >= 800)
@@ -317,7 +350,41 @@ const showTools = computed(() => level.value === 0)
 const showStatus = computed(() => level.value <= 1)
 const showVolumeSlider = computed(() => level.value <= 2)
 const showModes = computed(() => level.value <= 2)
-const needsOverflow = computed(() => level.value > 0)
+const TOOLS: DockItem[] = ['speed', 'tempo', 'loop', 'offset', 'vr']
+const STATUS: DockItem[] = ['device', 'motion', 'binaural']
+const anyTools = computed(() => TOOLS.some(show))
+const anyStatus = computed(() => STATUS.some(show))
+/** What the overflow menu holds: the controls shown that the width folded away. */
+const more = computed(() => ({
+  modes: !showModes.value && (show('shuffle') || show('repeat')),
+  knob: !showStatus.value && show('intensity'),
+  status: !showStatus.value && anyStatus.value,
+  tools: !showTools.value && anyTools.value,
+}))
+const needsOverflow = computed(() => Object.values(more.value).some(Boolean))
+
+// ─── Customizing: right-click the dock ───────────────────────────────────────
+const menu = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
+
+function openCustomize() {
+  ui.settingsSection = 'controls'
+  ui.settingsOpen = true
+}
+
+function onDockMenu(e: MouseEvent) {
+  const preset = controls.prefs.value.dock.preset
+  menu.value = {
+    x: e.clientX,
+    y: e.clientY,
+    items: [
+      { label: 'The bar shows', heading: true },
+      ...DOCK_PRESETS.map(p => ({ label: p.label, hint: p.hint, checked: preset === p.id, run: () => controls.setDockPreset(p.id) })),
+      { label: 'Your own', checked: preset === 'custom', run: () => controls.setDockPreset('custom') },
+      { separator: true },
+      { label: 'Customize the bar…', icon: 'i-carbon-settings-adjust', run: openCustomize },
+    ],
+  }
+}
 </script>
 
 <template>
@@ -372,75 +439,80 @@ const needsOverflow = computed(() => level.value > 0)
             <FunscriptTimeline class="flex-1 h-11" :heatmap="heatmap" />
 
             <!-- Chapters: skip either way, or pick from the list -->
-            <div v-if="chapters.length > 1" class="flex shrink-0 gap-0.5 items-center">
-              <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" kbd="," size="xs" @click="skipChapter(-1)" />
-              <UiPopover placement="top" align="end" width="320px">
-                <template #trigger="{ toggle, open }">
-                  <button
-                    type="button"
-                    class="text-[11.5px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-6 max-w-36 pressable items-center"
-                    :class="open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
-                    :aria-label="`Chapters: ${currentChapter?.name ?? 'none'}`"
-                    @click="toggle"
-                  >
-                    <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="currentChapter ? KIND_DOT[currentChapter.kind] : 'bg-fg-faint'" />
-                    <Transition name="t-fade" mode="out-in">
-                      <span :key="currentChapter?.index ?? -1" class="truncate">{{ currentChapter?.name ?? 'Chapters' }}</span>
-                    </Transition>
-                    <span v-if="currentChapter" class="text-fg-faint num shrink-0">{{ currentChapter.index + 1 }}/{{ chapters.length }}</span>
-                  </button>
-                </template>
-
-                <div class="flex flex-col gap-2">
-                  <div class="px-1 flex gap-2 items-baseline justify-between">
-                    <span class="eyebrow">Chapters</span>
-                    <span class="hint">{{ chaptersByAuthor ? 'Written by the script\'s author' : 'Found in the script' }}</span>
-                  </div>
-                  <div class="scroll-y flex flex-col gap-0.5 max-h-[50vh]">
-                    <div
-                      v-for="c in chapters"
-                      :key="c.index"
-                      class="group/ch pr-1 rounded-[var(--radius-sm)] flex gap-1 transition-colors items-center"
-                      :class="c === currentChapter ? 'bg-accent-soft' : 'hover:bg-fg/6'"
+            <div v-if="chapters.length > 1 && (show('chapters') || show('peaks'))" class="flex shrink-0 gap-0.5 items-center">
+              <template v-if="show('chapters')">
+                <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" kbd="," size="xs" @click="skipChapter(-1)" />
+                <UiPopover placement="top" align="end" width="320px">
+                  <template #trigger="{ toggle, open }">
+                    <button
+                      type="button"
+                      class="text-[11.5px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-6 max-w-36 pressable items-center"
+                      :class="open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
+                      :aria-label="`Chapters: ${currentChapter?.name ?? 'none'}`"
+                      @click="toggle"
                     >
-                      <button
-                        type="button"
-                        class="pl-2 text-left focusable rounded-[var(--radius-sm)] flex flex-1 gap-2 h-8 min-w-0 items-center"
-                        @click="playback.seek(c.start / 1000)"
-                      >
-                        <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="KIND_DOT[c.kind]" />
-                        <span class="text-[12.5px] flex-1 truncate" :class="c === currentChapter ? 'text-accent-300 font-medium' : 'text-fg'">{{ c.name }}</span>
-                        <span
-                          v-tip="`Average speed ${Math.round(c.avgSpeed * 100)}${c.avgSpm ? ` · ${Math.round(c.avgSpm)} strokes/min` : ''}`"
-                          class="rounded-full bg-fg/8 shrink-0 h-1 w-8 overflow-hidden"
-                        >
-                          <span class="rounded-full h-full block" :class="KIND_DOT[c.kind]" :style="{ width: `${Math.min(100, (c.avgSpeed / fastestChapter) * 100)}%` }" />
-                        </span>
-                        <span class="text-[11px] text-fg-faint num text-right shrink-0 w-10">{{ formatTime(c.start / 1000) }}</span>
-                      </button>
-                      <UiIconButton
-                        icon="i-carbon-repeat"
-                        :label="isLooping(c) ? 'Stop looping' : 'Loop this chapter'"
-                        size="xs"
-                        :active="isLooping(c)"
-                        :class="isLooping(c) ? '' : 'opacity-0 group-hover/ch:opacity-100 focus-visible:opacity-100'"
-                        @click="loopChapter(c)"
-                      />
+                      <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="currentChapter ? KIND_DOT[currentChapter.kind] : 'bg-fg-faint'" />
+                      <Transition name="t-fade" mode="out-in">
+                        <span :key="currentChapter?.index ?? -1" class="truncate">{{ currentChapter?.name ?? 'Chapters' }}</span>
+                      </Transition>
+                      <span v-if="currentChapter" class="text-fg-faint num shrink-0">{{ currentChapter.index + 1 }}/{{ chapters.length }}</span>
+                    </button>
+                  </template>
+
+                  <div class="flex flex-col gap-2">
+                    <div class="px-1 flex gap-2 items-baseline justify-between">
+                      <span class="eyebrow">Chapters</span>
+                      <span class="hint">{{ chaptersByAuthor ? 'Written by the script\'s author' : 'Found in the script' }}</span>
                     </div>
+                    <div class="scroll-y flex flex-col gap-0.5 max-h-[50vh]">
+                      <div
+                        v-for="c in chapters"
+                        :key="c.index"
+                        class="group/ch pr-1 rounded-[var(--radius-sm)] flex gap-1 transition-colors items-center"
+                        :class="c === currentChapter ? 'bg-accent-soft' : 'hover:bg-fg/6'"
+                      >
+                        <button
+                          type="button"
+                          class="pl-2 text-left focusable rounded-[var(--radius-sm)] flex flex-1 gap-2 h-8 min-w-0 items-center"
+                          @click="playback.seek(c.start / 1000)"
+                        >
+                          <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="KIND_DOT[c.kind]" />
+                          <span class="text-[12.5px] flex-1 truncate" :class="c === currentChapter ? 'text-accent-300 font-medium' : 'text-fg'">{{ c.name }}</span>
+                          <span
+                            v-tip="`Average speed ${Math.round(c.avgSpeed * 100)}${c.avgSpm ? ` · ${Math.round(c.avgSpm)} strokes/min` : ''}`"
+                            class="rounded-full bg-fg/8 shrink-0 h-1 w-8 overflow-hidden"
+                          >
+                            <span class="rounded-full h-full block" :class="KIND_DOT[c.kind]" :style="{ width: `${Math.min(100, (c.avgSpeed / fastestChapter) * 100)}%` }" />
+                          </span>
+                          <span class="text-[11px] text-fg-faint num text-right shrink-0 w-10">{{ formatTime(c.start / 1000) }}</span>
+                        </button>
+                        <UiIconButton
+                          icon="i-carbon-repeat"
+                          :label="isLooping(c) ? 'Stop looping' : 'Loop this chapter'"
+                          size="xs"
+                          :active="isLooping(c)"
+                          :class="isLooping(c) ? '' : 'opacity-0 group-hover/ch:opacity-100 focus-visible:opacity-100'"
+                          @click="loopChapter(c)"
+                        />
+                      </div>
+                    </div>
+                    <p class="hint px-1">
+                      <UiKbd>,</UiKbd> <UiKbd>.</UiKbd> skip chapters · right-click the timeline to loop one
+                    </p>
                   </div>
-                  <p class="hint px-1">
-                    <UiKbd>,</UiKbd> <UiKbd>.</UiKbd> skip chapters · right-click the timeline to loop one
-                  </p>
-                </div>
-              </UiPopover>
-              <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" kbd="." size="xs" @click="skipChapter(1)" />
-              <div class="mx-1 divider-x" />
-              <UiIconButton icon="i-carbon-fire" label="Next peak" kbd="G" size="xs" @click="sessionActions.nextPeak()" />
-              <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" kbd="⇧G" size="xs" @click="sessionActions.finish()" />
-              <div class="mx-1 divider-x" />
+                </UiPopover>
+                <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" kbd="." size="xs" @click="skipChapter(1)" />
+                <div v-if="show('peaks') || show('heatmap')" class="mx-1 divider-x" />
+              </template>
+              <template v-if="show('peaks')">
+                <UiIconButton icon="i-carbon-fire" label="Next peak" kbd="G" size="xs" @click="sessionActions.nextPeak()" />
+                <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" kbd="⇧G" size="xs" @click="sessionActions.finish()" />
+                <div v-if="show('heatmap')" class="mx-1 divider-x" />
+              </template>
             </div>
 
             <UiIconButton
+              v-if="show('heatmap')"
               icon="i-carbon-chart-histogram"
               label="Speed heatmap on the timeline"
               size="xs"
@@ -452,7 +524,7 @@ const needsOverflow = computed(() => level.value > 0)
       </div>
     </Transition>
 
-    <div class="px-4 gap-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] h-[var(--dock-h)] items-center">
+    <div class="px-4 gap-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] h-[var(--dock-h)] items-center" @contextmenu.prevent="onDockMenu">
       <!-- ═══ Now playing ═══ -->
       <div class="flex gap-2 min-w-0 items-center">
         <template v-if="hasTrack">
@@ -525,7 +597,7 @@ const needsOverflow = computed(() => level.value > 0)
             </div>
           </button>
           <UiIconButton
-            v-if="playback.currentEntry"
+            v-if="playback.currentEntry && show('star')"
             :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
             :label="playback.currentEntry.starred ? 'Unstar' : 'Star'"
             kbd="S"
@@ -569,7 +641,7 @@ const needsOverflow = computed(() => level.value > 0)
       <div class="flex gap-1 items-center">
         <span class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'">{{ timeText }}</span>
         <UiIconButton
-          v-if="showModes"
+          v-if="showModes && show('shuffle')"
           icon="i-carbon-shuffle"
           :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'"
           kbd="⇧S"
@@ -589,7 +661,7 @@ const needsOverflow = computed(() => level.value > 0)
         </button>
         <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" kbd="N" size="md" :disabled="!canNext" @click="playback.next()" />
         <UiIconButton
-          v-if="showModes"
+          v-if="showModes && show('repeat')"
           :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
           :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
           kbd="⇧R"
@@ -615,10 +687,10 @@ const needsOverflow = computed(() => level.value > 0)
           {{ formatTime(rec.elapsed) }}
         </button>
         <!-- Session: the edge button and the intensity knob -->
-        <EdgeBadge />
-        <UiIconButton v-if="hasTrack" icon="i-carbon-rain-drop" label="I came — mark it" kbd="C" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
+        <EdgeBadge v-if="show('edge') || control.phase !== 'idle'" />
+        <UiIconButton v-if="hasTrack && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" kbd="C" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
         <div
-          v-if="showStatus"
+          v-if="showStatus && show('intensity')"
           v-tip="knobTip"
           class="pl-1.5 flex gap-1.5 items-center"
           @wheel="onKnobWheel"
@@ -627,10 +699,11 @@ const needsOverflow = computed(() => level.value > 0)
           <UiSlider v-model="knobModel" class="w-16" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
           <span class="text-[11.5px] num text-right w-8" :class="knobPct < 100 ? 'text-accent-300' : 'text-fg-muted'">{{ knobPct }}%</span>
         </div>
-        <div class="mx-1.5 divider-x" />
+        <div v-if="show('edge') || show('came') || (showStatus && show('intensity'))" class="mx-1.5 divider-x" />
 
-        <template v-if="showStatus">
+        <template v-if="showStatus && anyStatus">
           <button
+            v-if="show('device')"
             v-tip="anyDevice ? 'Device connected' : 'No device — open the device panel'"
             type="button"
             class="np-chip"
@@ -642,7 +715,7 @@ const needsOverflow = computed(() => level.value > 0)
           </button>
           <!-- Only once a monitor is paired; nothing to show otherwise. -->
           <button
-            v-if="heartRate.status === 'connected' || heartRate.status === 'reconnecting'"
+            v-if="show('device') && (heartRate.status === 'connected' || heartRate.status === 'reconnecting')"
             v-tip="heartRate.baseline ? `Heart rate · resting ${Math.round(heartRate.baseline)}` : 'Heart rate'"
             type="button"
             class="np-chip num"
@@ -653,6 +726,7 @@ const needsOverflow = computed(() => level.value > 0)
             <span>{{ heartRate.bpm ?? '—' }}</span>
           </button>
           <button
+            v-if="show('motion')"
             v-tip="`Motion: ${motionLabel}`"
             type="button"
             class="np-chip"
@@ -662,7 +736,7 @@ const needsOverflow = computed(() => level.value > 0)
             <MotionMeter />
             <MotionRate />
           </button>
-          <div class="flex items-center">
+          <div v-if="show('binaural')" class="flex items-center">
             <button
               v-tip="audio.isPlaying.value ? 'Stop binaural tone' : 'Play binaural tone'"
               type="button"
@@ -687,11 +761,22 @@ const needsOverflow = computed(() => level.value > 0)
           <div class="mx-1.5 divider-x" />
         </template>
 
-        <template v-if="showTools">
-          <SpeedControl />
-          <LoopControls />
-          <ScriptOffsetControl />
-          <UiPopover placement="top" align="end" width="260px">
+        <template v-if="showTools && anyTools">
+          <SpeedControl v-if="show('speed')" />
+          <button
+            v-if="showTempo"
+            v-tip="tempoTip"
+            type="button"
+            class="np-chip font-semibold num"
+            :class="quick.tempo.value !== 'as-is' ? '!text-accent-300 bg-accent-soft' : ''"
+            :aria-label="tempoTip"
+            @click="quick.stepTempo()"
+          >
+            {{ TEMPO_TEXT[quick.tempo.value] }}
+          </button>
+          <LoopControls v-if="show('loop')" />
+          <ScriptOffsetControl v-if="show('offset')" />
+          <UiPopover v-if="show('vr')" placement="top" align="end" width="260px">
             <template #trigger="{ toggle, open }">
               <button
                 v-tip="'Side-by-side VR view'"
@@ -711,11 +796,30 @@ const needsOverflow = computed(() => level.value > 0)
           <div class="mx-1.5 divider-x" />
         </template>
 
-        <SubtitleControl v-if="hasTrack" />
+        <!-- Plugins' commands the viewer put here -->
+        <template v-if="pluginButtons.length">
+          <button
+            v-for="b in pluginButtons"
+            :key="b.key"
+            v-tip="`${b.command.title} · ${b.plugin.manifest.name}`"
+            type="button"
+            class="np-plug"
+            :class="b.command.pressed ? 'is-on' : ''"
+            :aria-label="b.command.title"
+            :aria-pressed="b.command.pressed"
+            @click="controls.runPlugin(b)"
+          >
+            <span v-if="b.command.icon" class="plugin-icon" v-html="b.command.icon" />
+            <span v-else class="i-carbon-application" />
+          </button>
+          <div class="mx-1.5 divider-x" />
+        </template>
+
+        <SubtitleControl v-if="hasTrack && show('subtitles')" />
         <div class="flex gap-1 items-center" @wheel="onVolumeWheel">
           <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" size="sm" @click="playback.toggleMute()" />
           <UiSlider
-            v-if="showVolumeSlider"
+            v-if="showVolumeSlider && show('volume')"
             v-model="volumeModel"
             class="w-22"
             :class="player.isMuted ? 'opacity-50' : ''"
@@ -724,6 +828,7 @@ const needsOverflow = computed(() => level.value > 0)
         </div>
 
         <UiIconButton
+          v-if="show('queue')"
           icon="i-carbon-list-boxes"
           label="Queue"
           kbd="Q"
@@ -742,81 +847,84 @@ const needsOverflow = computed(() => level.value > 0)
           <template #trigger="{ toggle, open }">
             <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="sm" :active="open" @click="toggle" />
           </template>
-          <div class="p-1 flex flex-col gap-3 max-h-[70vh] overflow-y-auto">
-            <template v-if="!showModes">
-              <div class="flex flex-col gap-1.5">
-                <span class="eyebrow">Queue</span>
-                <UiSwitch :model-value="queue.shuffle" label="Shuffle" @update:model-value="playback.toggleShuffle()" />
-                <div class="flex items-center justify-between">
-                  <span class="text-[13px] text-fg">Repeat</span>
-                  <button
-                    type="button"
-                    class="text-[12px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-7 pressable items-center"
-                    :class="queue.repeatMode !== 'off' ? 'bg-accent-soft text-accent-300' : 'bg-fg/6 text-fg-muted hover:text-fg'"
-                    @click="playback.cycleRepeat()"
-                  >
-                    <span :class="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'" />
-                    {{ queue.repeatMode === 'off' ? 'Off' : queue.repeatMode === 'all' ? 'All' : 'One' }}
-                  </button>
-                </div>
+          <div class="np-more p-1 flex flex-col gap-3 max-h-[70vh] overflow-y-auto">
+            <section v-if="more.modes" class="flex flex-col gap-1.5">
+              <span class="eyebrow">Queue</span>
+              <UiSwitch v-if="show('shuffle')" :model-value="queue.shuffle" label="Shuffle" @update:model-value="playback.toggleShuffle()" />
+              <div v-if="show('repeat')" class="flex items-center justify-between">
+                <span class="text-[13px] text-fg">Repeat</span>
+                <button
+                  type="button"
+                  class="text-[12px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-7 pressable items-center"
+                  :class="queue.repeatMode !== 'off' ? 'bg-accent-soft text-accent-300' : 'bg-fg/6 text-fg-muted hover:text-fg'"
+                  @click="playback.cycleRepeat()"
+                >
+                  <span :class="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'" />
+                  {{ queue.repeatMode === 'off' ? 'Off' : queue.repeatMode === 'all' ? 'All' : 'One' }}
+                </button>
               </div>
-              <div class="divider-y" />
-            </template>
+            </section>
 
-            <template v-if="!showStatus">
-              <div class="flex flex-col gap-1.5">
-                <span class="eyebrow">Session</span>
-                <UiSlider
-                  v-model="knobModel"
-                  label="Intensity"
-                  :min="0.1" :max="1" :step="0.05" :reset="1"
-                  :format="v => `${Math.round(v * 100)}%`"
-                  hint="Shortens and slows scripts and generated motion · - / ="
+            <section v-if="more.knob" class="flex flex-col gap-1.5">
+              <span class="eyebrow">Session</span>
+              <UiSlider
+                v-model="knobModel"
+                label="Intensity"
+                :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1"
+                :format="v => `${Math.round(v * 100)}%`"
+                hint="Shortens and slows scripts and generated motion · - / ="
+              />
+            </section>
+            <section v-if="more.status" class="flex flex-col gap-1">
+              <span class="eyebrow mb-0.5">Status</span>
+              <button v-if="show('device')" type="button" class="np-row" @click="ui.toggleInspector('device')">
+                <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="anyDevice ? 'bg-ok' : 'bg-fg/25'" />
+                <span class="flex-1">{{ anyDevice ? 'Device connected' : 'No device' }}</span>
+                <span class="i-carbon-chevron-right text-fg-faint" />
+              </button>
+              <button v-if="show('motion')" type="button" class="np-row" @click="ui.toggleInspector('motion')">
+                <MotionMeter />
+                <span class="flex-1">Motion · {{ motionLabel }}</span>
+                <MotionRate />
+              </button>
+              <div v-if="show('binaural')" class="np-row !pr-1">
+                <span class="i-carbon-headphones text-fg-muted" />
+                <button type="button" class="text-left flex-1 hover:text-accent-300" @click="ui.toggleInspector('binaural')">
+                  Binaural <span class="text-fg-faint num">{{ binauralLabel }}</span>
+                </button>
+                <UiIconButton
+                  :icon="audio.isPlaying.value ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
+                  :label="audio.isPlaying.value ? 'Stop tone' : 'Play tone'"
+                  size="xs"
+                  :active="audio.isPlaying.value"
+                  @click="toggleBinaural"
                 />
               </div>
-              <div class="divider-y" />
-              <div class="flex flex-col gap-1">
-                <span class="eyebrow mb-0.5">Status</span>
-                <button type="button" class="np-row" @click="ui.toggleInspector('device')">
-                  <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="anyDevice ? 'bg-ok' : 'bg-fg/25'" />
-                  <span class="flex-1">{{ anyDevice ? 'Device connected' : 'No device' }}</span>
-                  <span class="i-carbon-chevron-right text-fg-faint" />
-                </button>
-                <button type="button" class="np-row" @click="ui.toggleInspector('motion')">
-                  <MotionMeter />
-                  <span class="flex-1">Motion · {{ motionLabel }}</span>
-                  <MotionRate />
-                </button>
-                <div class="np-row !pr-1">
-                  <span class="i-carbon-headphones text-fg-muted" />
-                  <button type="button" class="text-left flex-1 hover:text-accent-300" @click="ui.toggleInspector('binaural')">
-                    Binaural <span class="text-fg-faint num">{{ binauralLabel }}</span>
-                  </button>
-                  <UiIconButton
-                    :icon="audio.isPlaying.value ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
-                    :label="audio.isPlaying.value ? 'Stop tone' : 'Play tone'"
-                    size="xs"
-                    :active="audio.isPlaying.value"
-                    @click="toggleBinaural"
-                  />
-                </div>
-              </div>
-              <div class="divider-y" />
-            </template>
+            </section>
 
-            <template v-if="!showTools">
-              <SpeedControl inline />
-              <div class="divider-y" />
-              <LoopControls inline />
-              <div class="divider-y" />
-              <ScriptOffsetControl inline />
-              <div class="divider-y" />
-              <VrControls />
+            <template v-if="more.tools">
+              <section v-if="show('speed')">
+                <SpeedControl inline />
+              </section>
+              <section v-if="showTempo" class="flex flex-col gap-1.5">
+                <span class="eyebrow">Strokes</span>
+                <UiSegmented v-model="tempoModel" :options="TEMPO_OPTIONS" size="xs" />
+              </section>
+              <section v-if="show('loop')">
+                <LoopControls inline />
+              </section>
+              <section v-if="show('offset')">
+                <ScriptOffsetControl inline />
+              </section>
+              <section v-if="show('vr')">
+                <VrControls />
+              </section>
             </template>
           </div>
         </UiPopover>
 
         <UiIconButton
+          v-if="show('popout') || popout.active.value"
           :icon="popout.active.value ? 'i-carbon-pop-in' : 'i-carbon-popup'"
           :label="popout.active.value ? 'Back into playhound' : 'Pop out — a small window that stays on top'"
           kbd="O"
@@ -835,6 +943,7 @@ const needsOverflow = computed(() => level.value > 0)
         />
       </div>
     </div>
+    <UiContextMenu v-model="menu" />
   </footer>
 </template>
 
@@ -893,6 +1002,44 @@ button.np-row:hover {
 
 .np-fill {
   transform: scaleX(var(--p, 0));
+}
+
+/* A plugin's command, as a button. */
+.np-plug {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  color: var(--text-muted);
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--dur-fast);
+}
+.np-plug:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.np-plug:active {
+  transform: scale(0.94);
+}
+.np-plug:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.np-plug.is-on {
+  color: var(--accent-light);
+  background: var(--accent-soft);
+}
+
+/* The overflow menu's sections, a line between each. */
+.np-more > section + section {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 .np-knob {
   left: calc(var(--p, 0) * 100%);

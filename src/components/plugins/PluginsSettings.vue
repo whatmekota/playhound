@@ -417,9 +417,9 @@ async function retry(key: string) {
         <div class="px-4 flex flex-wrap gap-3 items-center">
           <div class="flex flex-1 flex-col gap-0.5 min-w-[180px]">
             <span class="text-[13px] text-fg">Plugins may set intensity up to</span>
-            <span class="hint">For plugins that change the intensity knob (a partner's, say). They move it a little at a time and you see when they do. Your own knob still goes to 100%.</span>
+            <span class="hint">For plugins that change the intensity knob (a partner's, or the board game's). They move it a little at a time and you see when they do. Past 100% the strokes stretch, as with your own knob, for plugins updated for it.</span>
           </div>
-          <UiSlider v-model="limitModel" class="w-32" :min="0.1" :max="1" :step="0.05" :reset="0.8" hide-value />
+          <UiSlider v-model="limitModel" class="w-32" :min="0.1" :max="2" :step="0.05" :reset="0.8" hide-value />
           <span class="text-[12.5px] text-fg num text-right w-10">{{ Math.round(limitModel * 100) }}%</span>
         </div>
 

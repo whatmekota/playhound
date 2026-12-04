@@ -14,9 +14,20 @@ export const DEFAULT_PLUGIN_INTENSITY_MAX = 0.8
 export const RAMP_UP_PER_SEC = 0.1
 /** Down is safe, so quicker. */
 export const RAMP_DOWN_PER_SEC = 0.25
-/** The knob's own range. */
+/** The knob's own range: past 1 it stretches the strokes. */
 export const KNOB_MIN = 0.1
-export const KNOB_MAX = 1
+export const KNOB_MAX = 2
+/** The plugin API from which a plugin sees and sets the knob past 1. */
+export const FULL_KNOB_API = 11
+
+/**
+ * The top of the knob as a plugin written for `api` sees it. Older ones see
+ * 0.1–1, as they were written for: one that adds to get() then never pulls
+ * a knob at 150% down to 100%.
+ */
+export function knobTop(api: number | undefined): number {
+  return (api ?? 0) >= FULL_KNOB_API ? KNOB_MAX : 1
+}
 
 /** The user's limit, kept within the knob's range. */
 export function clampLimit(max: unknown): number {

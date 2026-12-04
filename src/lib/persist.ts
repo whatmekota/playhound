@@ -183,6 +183,7 @@ export const KEYS = {
   clipsView: def('ph:ui.clips', 'ui', 'Clips: the list picked, and shuffle and repeat for playing them'),
   paletteRecent: def('ph:ui.palette.recent', 'ui', 'Recent commands'),
   timelineHeatmap: def('ph:ui.timeline.heatmap', 'ui', 'Timeline heatmap'),
+  playerControls: def('ph:ui.player.controls', 'setting', 'Player controls: the dock\'s, and the phone\'s bar and strip'),
   fsUpNext: def('ph:ui.player.fsUpNext', 'ui', 'Fullscreen up-next sheet'),
   scriptEditor: def('ph:ui.scriptEditor', 'ui', 'Script editor snapping, speed warning and height'),
   shareCard: def('ph:ui.shareCard', 'ui', 'Share card look, size, colours, frame and pictures'),

@@ -165,7 +165,7 @@ describe('plugins and the intensity knob', () => {
     expect(pluginTarget(0, 0.8)).toBe(0.1)
     expect(pluginTarget(Number.NaN, 0.8)).toBeNull()
     expect(pluginTarget('1', 0.8)).toBeNull()
-    expect(clampLimit(5)).toBe(1)
+    expect(clampLimit(5)).toBe(2)
     expect(clampLimit('x')).toBe(0.8)
   })
 
@@ -192,9 +192,9 @@ describe('the API holds a plugin to its permissions', () => {
     stop = null
   })
 
-  async function contextWith(permissions: string[]): Promise<PluginContext> {
+  async function contextWith(permissions: string[], api = 3): Promise<PluginContext> {
     const { usePluginStore } = await import('~/stores/pluginStore')
-    const c = usePluginStore().contextFor(readManifest({ id: 'demo', name: 'Demo', version: '1.0.0', api: 3, permissions }))
+    const c = usePluginStore().contextFor(readManifest({ id: 'demo', name: 'Demo', version: '1.0.0', api, permissions }))
     stop = c.stop
     return c.ctx
   }
@@ -243,6 +243,18 @@ describe('the API holds a plugin to its permissions', () => {
     expect(await ctx.library.mediaUrl('nope.mp4')).toBeNull()
     const reader = await contextWith(['player'])
     expect(reader.session.intensity.get()).toBe(1)
+  })
+
+  it('gives the knob past 100% only to plugins written for API 11', async () => {
+    const { usePluginStore } = await import('~/stores/pluginStore')
+    const { useSessionControlStore } = await import('~/stores/sessionControlStore')
+    usePluginStore().intensityMax = 1.5
+    useSessionControlStore().setIntensityScale(1.6)
+    const now = await contextWith(['session'], 11)
+    expect([now.session.intensity.get(), now.session.intensity.max()]).toEqual([1.6, 1.5])
+    expect(now.session.intensity.set(1.8)).toBe(1.5)
+    const older = await contextWith(['session'], 10)
+    expect([older.session.intensity.get(), older.session.intensity.max()]).toEqual([1, 1])
   })
 
   it('lowers the knob at once in a panic, never raises it, and restores the user\'s own level past the limit', async () => {

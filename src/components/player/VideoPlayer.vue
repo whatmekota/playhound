@@ -50,6 +50,7 @@ import EdgeBadge from './EdgeBadge.vue'
 import ExternalPlaybackCard from './ExternalPlaybackCard.vue'
 import FunscriptTimeline from './FunscriptTimeline.vue'
 import NowPlayingActions from './NowPlayingActions.vue'
+import PhoneStrip from './PhoneStrip.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import SbsViewer from './SbsViewer.vue'
 import SubtitleText from './SubtitleText.vue'
@@ -1626,6 +1627,9 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         >
           <EdgeBadge variant="overlay" />
         </div>
+
+        <!-- Phone: the quick buttons the viewer put over the side of the video -->
+        <PhoneStrip v-if="compact && !popped" :shown="chromeVisible" />
 
         <!-- Ended, nothing next: offer a replay -->
         <Transition name="t-pop">

@@ -27,9 +27,11 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * library videos' stroke profiles; 6 a status line of its own, heart rate
  * (read and supplied), button fields in its settings and every axis's
  * position; 7 achievements of its own; 8 setting a video's creator; 9 the
- * user's clips and clip lists. Plugins written for older ones run as before.
+ * user's clips and clip lists; 10 whether edges are on; 11 the intensity knob
+ * past 100%, and commands as buttons on the player. Plugins written for older
+ * ones run as before.
  */
-export const PLUGIN_API = 10
+export const PLUGIN_API = 11
 
 export interface PermissionInfo {
   id: PluginPermission

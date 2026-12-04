@@ -45,7 +45,7 @@ import { clearPictureFx, setPictureFx } from '~/plugins/pictureFx'
 import { cleanProvidedList, entryOf } from '~/plugins/provider'
 import { remoteScriptMatches } from '~/plugins/remoteScripts'
 import { axisKeyFor, cleanActions, snapshotOf } from '~/plugins/scripts'
-import { clampLimit, DEFAULT_PLUGIN_INTENSITY_MAX, KNOB_MAX, pluginTarget, rampStep } from '~/plugins/session'
+import { clampLimit, DEFAULT_PLUGIN_INTENSITY_MAX, knobTop, pluginTarget, rampStep } from '~/plugins/session'
 import { chordId, chordOf, parseKbd, reservedBy } from '~/plugins/shortcuts'
 import { openSocket, socketsAvailable } from '~/plugins/socket'
 import { addNewDefaults, DEFAULT_SOURCES, fetchRelease, newer, parseRepo, SourceError } from '~/plugins/sources'
@@ -138,6 +138,8 @@ export interface PluginCommand {
   hint?: string
   icon?: string
   kbd: Chord | null
+  /** An on/off command's state, for its button on the player (API 11). */
+  pressed?: boolean
   run: () => void | Promise<void>
 }
 
@@ -368,7 +370,7 @@ export const usePluginStore = defineStore('plugins', () => {
     const safety = useSafetyStore()
     const target = pluginTarget(want, ceiling ?? clampLimit(intensityMax.value))
     if (target === null)
-      throw new TypeError('session.intensity.set takes a number, 0.1–1')
+      throw new TypeError('session.intensity.set takes a number')
     if (!stillPlugins(owner, control.intensityScale))
       knobBefore.set(owner, { level: control.intensityScale, left: control.intensityScale })
     const mark = knobBefore.get(owner)!
@@ -1043,6 +1045,8 @@ export const usePluginStore = defineStore('plugins', () => {
   function makeContext(info: PluginInfo, r: Running, urls: Map<string, string>): PluginContext {
     const id = info.manifest.id
     const manifestName = info.manifest.name
+    // How far up the knob this plugin sees and sets: past 1 from API 11.
+    const top = knobTop(info.manifest.api)
     const ui = useUiStore()
     const player = usePlayerStore()
     const scripts = useScriptStore()
@@ -1769,6 +1773,7 @@ export const usePluginStore = defineStore('plugins', () => {
         hint: typeof def.hint === 'string' ? def.hint : undefined,
         icon: typeof def.icon === 'string' ? def.icon : undefined,
         kbd,
+        pressed: typeof def.pressed === 'boolean' ? def.pressed : undefined,
         run: def.run,
       }
       self().commands = markRaw([...self().commands.filter(c => c.id !== def.id), cmd])
@@ -2177,9 +2182,9 @@ export const usePluginStore = defineStore('plugins', () => {
           return later(stop)
         }),
         intensity: {
-          // 0.1–1, as the API says: past full, the knob only stretches scripts.
-          get: gateRead('session.intensity.get', () => Math.min(KNOB_MAX, control.intensityScale)),
-          set: gate('session', 'session.intensity.set', (level: number) => rampIntensity(id, manifestName, level)),
+          // 0.1–1 for plugins written before API 11, as they expect; from 11 the whole knob, to 2.
+          get: gateRead('session.intensity.get', () => Math.min(top, control.intensityScale)),
+          set: gate('session', 'session.intensity.set', (level: number) => rampIntensity(id, manifestName, level, Math.min(top, clampLimit(intensityMax.value)))),
           restore: gate('session', 'session.intensity.restore', (): number | null => {
             const mark = knobBefore.get(id)
             // Never moved it, or the user turned it since: it is theirs, leave it.
@@ -2193,9 +2198,9 @@ export const usePluginStore = defineStore('plugins', () => {
             }
             return rampIntensity(id, manifestName, mark.level, Math.max(mark.level, clampLimit(intensityMax.value)), true)
           }),
-          max: gateRead('session.intensity.max', () => clampLimit(intensityMax.value)),
+          max: gateRead('session.intensity.max', () => Math.min(top, clampLimit(intensityMax.value))),
           onChange: gateRead('session.intensity.onChange', (fn: (level: number) => void) => {
-            const stop = watch(() => Math.min(KNOB_MAX, control.intensityScale), (v) => {
+            const stop = watch(() => Math.min(top, control.intensityScale), (v) => {
               try {
                 fn(v)
               }

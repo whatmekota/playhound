@@ -6,8 +6,9 @@ import { playerChrome } from '~/composables/playerChrome'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useRailLayout } from '~/composables/useCompactLayout'
 import { usePhonePanel } from '~/composables/usePhonePanel'
+import { usePlayerControls } from '~/composables/usePlayerControls'
+import { useQuickControls } from '~/composables/useQuickControls'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
-import { useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
@@ -17,10 +18,10 @@ import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
-import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useUiStore } from '~/stores/uiStore'
 import FunscriptTimeline from './FunscriptTimeline.vue'
 import PhoneControls from './PhoneControls.vue'
+import PhoneQuick from './PhoneQuick.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 
 /**
@@ -28,8 +29,9 @@ import PlayPauseIcon from './PlayPauseIcon.vue'
  * desktop dock (NowPlayingBar), which keeps everything on one wide row.
  *
  * - Upright, on the player: the timeline across the full width with the time
- *   gone and left under it, then one row: Edge, previous / play / next,
- *   fullscreen and "…". Everything else (chapters, peaks, subtitles, volume,
+ *   gone and left under it, then one row: up to two quick buttons the viewer
+ *   picked (Edge unless told otherwise; Settings → Player controls),
+ *   previous / play / next, fullscreen and "…". Everything else (chapters, peaks, subtitles, volume,
  *   queue, speed, loop…) is in the "…" controls (PhoneControls); phones have
  *   volume buttons. They open beside the video, as tool panels do there
  *   (usePhonePanel), and in a sheet over it in phone fullscreen.
@@ -44,8 +46,6 @@ const ui = useUiStore()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const queue = useQueueStore()
-const control = useSessionControlStore()
-const session = useSessionActions()
 const director = useAutoDirector()
 const rail = useRailLayout()
 const panel = usePhonePanel()
@@ -149,12 +149,14 @@ const { redraw } = useSmoothPlayhead((t) => {
 })
 watch(progressEl, el => el && redraw())
 
-// ─── Edge ────────────────────────────────────────────────────────────────────
-const edgeLive = computed(() => control.phase !== 'idle')
-const holding = computed(() => control.phase === 'falling' || control.phase === 'holding')
-const edgeCountdown = computed(() => formatTime(Math.ceil(holding.value
-  ? Math.max(0, control.remainingSec - control.settings.rebuildSec)
-  : control.remainingSec), '0:00'))
+// ─── Quick buttons beside the transport ──────────────────────────────────────
+const controls = usePlayerControls()
+const quick = useQuickControls()
+/** A running edge's countdown needs the room: the other one steps aside. */
+const barItems = computed(() => {
+  const items = controls.phone.value.bar.filter(quick.usable)
+  return quick.edgeLive.value && items.includes('edge') ? ['edge' as const] : items
+})
 
 // ─── Chapters ────────────────────────────────────────────────────────────────
 const { analysis, source } = useScriptAnalysis()
@@ -229,20 +231,9 @@ function toggleControls() {
       </div>
 
       <div class="cd-row" :class="rail ? 'is-one-row' : ''">
-        <!-- Edge: a button of its own; while one runs, its countdown -->
+        <!-- Quick buttons: Edge (while one runs, its countdown) or what the viewer picked -->
         <div class="cd-side justify-start">
-          <button
-            v-if="control.settings.enabled"
-            type="button"
-            class="cd-edge"
-            :class="edgeLive ? 'is-live' : ''"
-            :aria-label="edgeLive ? `Edge running, ${edgeCountdown} left. Tap if still close` : 'Edge: back everything off'"
-            @click="session.edge('ui')"
-          >
-            <span class="i-carbon-temperature-hot text-[17px] shrink-0" />
-            <span v-if="edgeLive" class="num">{{ edgeCountdown }}</span>
-            <span v-else>Edge</span>
-          </button>
+          <PhoneQuick v-for="id in barItems" :id="id" :key="id" look="bar" :wide="barItems.length === 1" />
         </div>
 
         <div class="flex shrink-0 gap-1 items-center">
@@ -368,27 +359,6 @@ function toggleControls() {
 .cd-play.is-big :deep(svg) {
   width: 26px;
   height: 26px;
-}
-
-.cd-edge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 14px 0 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-}
-.cd-edge.is-live {
-  background: color-mix(in srgb, var(--warn) 20%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent);
-}
-.cd-edge:active {
-  background: color-mix(in srgb, var(--warn) 24%, transparent);
 }
 
 .cd-fill {

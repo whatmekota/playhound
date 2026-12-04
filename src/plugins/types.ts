@@ -364,6 +364,13 @@ export interface CommandDef {
    * when none is free is that logged.
    */
   kbd?: string | string[]
+  /**
+   * For an on/off command (API 11): whether it is on now. The user can put a
+   * command on the player as a button (Settings → Player controls), and this
+   * lights it up. Register the command again with the new value when it
+   * changes. Leave it out for a command that just does something.
+   */
+  pressed?: boolean
   run: () => void | Promise<void>
 }
 
@@ -1162,10 +1169,10 @@ export interface PluginContext {
     /** The user marked "I came". Returns an unsubscribe. */
     onFinish: (fn: (e: { at: number, videoTime: number | null }) => void) => () => void
     intensity: {
-      /** The knob, 0.1–1. */
+      /** The knob, 0.1–1; from API 11 up to 2 (past 1 it stretches the strokes). */
       get: () => number
       /**
-       * Move the knob toward `level` (0.1–1), a little at a time (about 10%
+       * Move the knob toward `level` (0.1–1, from API 11 up to 2), a little at a time (about 10%
        * a second up), never past the limit the user set for plugins.
        * Returns where it will stop. The user turning the knob, or panic,
        * stops the move. The user sees a notice saying which plugin did it.

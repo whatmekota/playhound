@@ -7,6 +7,7 @@ import { useLibraryPlay } from '~/components/library/useLibraryQuery'
 import { useShowAutoTags } from '~/components/library/useLibraryTags'
 import SubtitleText from '~/components/player/SubtitleText.vue'
 import PluginsSettings from '~/components/plugins/PluginsSettings.vue'
+import PlayerControlsSettings from '~/components/shell/PlayerControlsSettings.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiField from '~/components/ui/UiField.vue'
@@ -164,11 +165,12 @@ const updateLine = computed(() => {
 })
 const SCALE_OPTIONS = UI_SCALES.map(s => ({ value: s as number, label: `${Math.round(s * 100)}%` }))
 
-type SectionId = 'android' | 'appearance' | 'playback' | 'edges' | 'startup' | 'safety' | 'privacy' | 'library' | 'network' | 'keyboard' | 'discord' | 'plugins' | 'updates' | 'about'
+type SectionId = 'android' | 'appearance' | 'playback' | 'controls' | 'edges' | 'startup' | 'safety' | 'privacy' | 'library' | 'network' | 'keyboard' | 'discord' | 'plugins' | 'updates' | 'about'
 const ALL_SECTIONS: { id: SectionId, label: string, icon: string }[] = [
   { id: 'android', label: 'Android app', icon: 'i-carbon-mobile' },
   { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette' },
   { id: 'playback', label: 'Playback', icon: 'i-carbon-play-outline' },
+  { id: 'controls', label: 'Player controls', icon: 'i-carbon-settings-adjust' },
   { id: 'edges', label: 'Edges', icon: 'i-carbon-hourglass' },
   { id: 'startup', label: 'Startup', icon: 'i-carbon-rocket' },
   { id: 'safety', label: 'Safety', icon: 'i-carbon-security' },
@@ -535,6 +537,10 @@ function runSetup() {
                   hint="Lift them off the bottom, clear of hardcoded text or a watermark."
                 />
               </div>
+            </template>
+
+            <template v-else-if="section === 'controls'">
+              <PlayerControlsSettings />
             </template>
 
             <template v-else-if="section === 'edges'">

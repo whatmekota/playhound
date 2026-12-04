@@ -114,6 +114,13 @@ const volume = computed({
 
 /** A pop-out window needs Document Picture-in-Picture or Electron; the Android WebView has neither. */
 const canPopOut = !isAndroidApp
+
+/** Settings → Player controls: what goes on the bar and over the video. */
+function customize() {
+  close()
+  ui.settingsSection = 'controls'
+  ui.settingsOpen = true
+}
 </script>
 
 <template>
@@ -265,6 +272,12 @@ const canPopOut = !isAndroidApp
       <ScriptOffsetControl inline />
       <div class="divider-y" />
       <VrControls />
+      <div class="divider-y" />
+      <button type="button" class="pc-customize" @click="customize">
+        <span class="i-carbon-settings-adjust text-[18px]" />
+        <span class="flex-1">Buttons on the bar and over the video…</span>
+        <span class="i-carbon-chevron-right text-fg-faint" />
+      </button>
     </div>
   </div>
 </template>
@@ -368,5 +381,21 @@ const canPopOut = !isAndroidApp
 .pc-chip.is-on {
   color: var(--accent-light);
   background: var(--accent-soft);
+}
+
+.pc-customize {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.pc-customize:active {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 </style>
