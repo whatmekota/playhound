@@ -33,6 +33,8 @@ function run(bin, args, timeout = 60_000) {
   const { configured } = proxyInfo()
   if (configured)
     args = ['--proxy', configured, ...args]
+  // Its messages in UTF-8, not Windows' code page (which turned a ’ into �).
+  args = ['--encoding', 'utf-8', ...args]
   return new Promise((resolve, reject) => {
     execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, timeout, windowsHide: true }, (err, stdout, stderr) => {
       if (err)
@@ -102,6 +104,46 @@ function maybeUpdate() {
 const progressive = f => /^https?$/.test(f.protocol) && f.vcodec !== 'none' && f.acodec !== 'none' && f.url
 const hls = f => /m3u8/.test(f.protocol ?? '') && f.vcodec !== 'none' && f.url
 
+/** One source per height, best first. */
+function pick(list, kind) {
+  return list
+    .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))
+    .filter((f, i, all) => all.findIndex(g => (g.height ?? 0) === (f.height ?? 0)) === i)
+    .map(f => ({
+      label: f.height ? `${f.height}p` : (/[a-z]/i.test(f.format_note ?? '') ? f.format_note : 'Video'),
+      height: f.height ?? 0,
+      size: f.filesize ?? f.filesize_approx ?? null,
+      kind,
+      target: { type: kind === 'hls' ? 'hls' : 'http', url: f.url, headers: f.http_headers ?? {}, name: `x.${f.ext ?? 'mp4'}` },
+    }))
+}
+
+/**
+ * What the app can play of yt-dlp's formats: single files with sound and
+ * picture, else HLS (Pornhub, mostly), which the app plays with hls.js. HLS
+ * whose every variant is picture only (YouTube) plays from the master
+ * playlist they came from, which carries the sound too: one source, its
+ * quality picked by hls.js as it plays.
+ */
+export function sourcesFrom(formats) {
+  const files = pick(formats.filter(progressive), 'file')
+  if (files.length)
+    return files
+  const streams = formats.filter(hls)
+  const withSound = pick(streams.filter(f => f.acodec !== 'none'), 'hls')
+  const master = streams.find(f => f.manifest_url)
+  if (withSound.length || !master)
+    return withSound
+  const top = Math.max(0, ...streams.map(f => f.height ?? 0))
+  return [{
+    label: top ? `Auto, up to ${top}p` : 'Auto',
+    height: top,
+    size: null,
+    kind: 'hls',
+    target: { type: 'hls', url: master.manifest_url, headers: master.http_headers ?? {}, name: 'x.mp4' },
+  }]
+}
+
 /**
  * Ask yt-dlp about a page. Returns { title, sources: [{ label, height, kind,
  * target }] }, best first, or throws with yt-dlp's own complaint.
@@ -118,21 +160,7 @@ export async function extract(url) {
   const entry = info._type === 'playlist' ? info.entries?.find(Boolean) : info
   if (!entry)
     throw new Error('yt-dlp found nothing to play there')
-  const formats = entry.formats ?? [entry]
-  const pick = (list, kind) => list
-    .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))
-    .filter((f, i, all) => all.findIndex(g => (g.height ?? 0) === (f.height ?? 0)) === i)
-    .map(f => ({
-      label: f.height ? `${f.height}p` : (/[a-z]/i.test(f.format_note ?? '') ? f.format_note : 'Video'),
-      height: f.height ?? 0,
-      size: f.filesize ?? f.filesize_approx ?? null,
-      kind,
-      target: { type: kind === 'hls' ? 'hls' : 'http', url: f.url, headers: f.http_headers ?? {}, name: `x.${f.ext ?? 'mp4'}` },
-    }))
-  let sources = pick(formats.filter(progressive), 'file')
-  // Only HLS (Pornhub, mostly): fine, the app plays it with hls.js.
-  if (!sources.length)
-    sources = pick(formats.filter(hls), 'hls')
+  const sources = sourcesFrom(entry.formats ?? [entry])
   if (!sources.length)
     throw new Error('yt-dlp found no format a browser can play')
   return { title: entry.title ?? null, sources }

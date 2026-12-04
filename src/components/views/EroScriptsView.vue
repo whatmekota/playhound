@@ -37,7 +37,7 @@ import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScrip
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
-import { detectStreamHost } from '~/lib/streamHosts'
+import { crawledLinkTitle, detectStreamHost } from '~/lib/streamHosts'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
@@ -1251,11 +1251,13 @@ async function loadDetail(topic: ESTopic) {
     for (const vl of topic.videoLinks)
       vl.match = entries.map(e => e.filename)
 
-    // Link titles from the forum's link crawler beat a bare URL.
+    // Link titles from the forum's link crawler beat a bare URL, unless they
+    // only name the host (Gofile's, MEGA's): then the file's own name does.
     for (const lc of first.link_counts ?? []) {
-      const vl = lc.title && topic.videoLinks.find(v => v.originalUrl === lc.url)
-      if (vl)
-        vl.title = lc.title!.replace(/\s*~\s*\w+$/, '').replace(/\.[a-z0-9]{2,4}$/i, '').trim()
+      const vl = topic.videoLinks.find(v => v.originalUrl === lc.url)
+      const title = vl && crawledLinkTitle(lc.title, vl.host)
+      if (vl && title)
+        vl.title = title
     }
 
     // Hosts with a resolver of our own are resolved straight away (it only

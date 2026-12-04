@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { detectStreamHost, friendlyResolveError } from '../src/lib/streamHosts'
+import { sourcesFrom } from '../server/ytdlp.mjs'
+import { crawledLinkTitle, detectStreamHost, friendlyResolveError } from '../src/lib/streamHosts'
 
 const id = (href: string) => detectStreamHost(href)?.id ?? null
 
@@ -50,5 +51,30 @@ describe('friendlyResolveError', () => {
 
   it('leaves other errors alone', () => {
     expect(friendlyResolveError('Pixeldrain: no video there')).toBe('Pixeldrain: no video there')
+  })
+})
+
+describe('yt-dlp formats', () => {
+  it('plays YouTube\'s picture-only HLS from its master playlist, which has the sound', () => {
+    const v = (height: number) => ({ protocol: 'm3u8_native', vcodec: 'avc1', acodec: 'none', height, url: `v${height}`, manifest_url: 'master' })
+    expect(sourcesFrom([{ protocol: 'https', vcodec: 'none', acodec: 'mp4a', url: 'a' }, v(720), v(1080)]))
+      .toMatchObject([{ label: 'Auto, up to 1080p', kind: 'hls', target: { type: 'hls', url: 'master' } }])
+    // Variants with sound in them (Pornhub): one source each, best first.
+    const p = (height: number) => ({ protocol: 'm3u8_native', vcodec: 'avc1', height, url: `p${height}`, manifest_url: 'master' })
+    expect(sourcesFrom([p(480), p(720)]).map(s => s.target.url)).toEqual(['p720', 'p480'])
+  })
+
+  it('says what YouTube\'s bot check means', () => {
+    expect(friendlyResolveError('ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser')).toContain('sign in first')
+  })
+})
+
+describe('link titles from the forum\'s crawler', () => {
+  it('keeps a real name, and drops what only names the host', () => {
+    expect(crawledLinkTitle('Bouncy Ride v2.mp4 ~ pixeldrain')).toBe('Bouncy Ride v2')
+    expect(crawledLinkTitle('Mega Milk Compilation')).toBe('Mega Milk Compilation')
+    for (const generic of ['Gofile — Cloud Storage Made Simple', '89.99 MB file on MEGA', 'MEGA', 'Just a moment...'])
+      expect(crawledLinkTitle(generic)).toBeNull()
+    expect(crawledLinkTitle('Iwara', { label: 'Iwara' })).toBeNull()
   })
 })

@@ -105,6 +105,29 @@ const MEGA_ERRORS: [codes: number[], text: string][] = [
   [[-14], 'The link\'s key does not open this file: the part after # is wrong or cut off.'],
 ]
 
+/** Page titles that only describe the host or a check page, never the video. */
+const HOST_TITLES = [
+  // Gofile and MEGA pages load the file with script, so a crawler sees only these.
+  /^gofile\b/i,
+  /\bon MEGA$/i,
+  /^MEGA(?:\s+[-–—|:]|$)/,
+  /^(?:just a moment|attention required|access denied|403 forbidden|404\b|page not found|not found$|sign in\b|log in\b|loading\b)/i,
+]
+
+/**
+ * A link's title from the forum's link crawler, tidied ("Name.mp4 ~
+ * pixeldrain" to "Name"), or null when it only describes the host:
+ * "Gofile — Cloud Storage Made Simple", "89.99 MB file on MEGA", a
+ * Cloudflare check. The file's own name, from resolving the link, is better
+ * then (it names the video, and a download is saved under it).
+ */
+export function crawledLinkTitle(raw: string | null | undefined, host?: Pick<StreamHost, 'label'> | null): string | null {
+  const title = (raw ?? '').replace(/\s*~\s*\w+$/, '').replace(/\.[a-z0-9]{2,4}$/i, '').trim()
+  if (!title || HOST_TITLES.some(re => re.test(title)) || title.toLowerCase() === host?.label.toLowerCase())
+    return null
+  return title
+}
+
 /** A resolver's error, in words a person can act on. Anything not recognised is kept as it is. */
 export function friendlyResolveError(message: string): string {
   const mega = /^E[A-Z]+ \((-\d+)\)/.exec(message.trim())
@@ -112,5 +135,8 @@ export function friendlyResolveError(message: string): string {
     const code = Number(mega[1])
     return MEGA_ERRORS.find(([codes]) => codes.includes(code))?.[1] ?? `MEGA refused the link (error ${code}).`
   }
+  // yt-dlp's long YouTube complaint, when YouTube doubts the connection (a VPN or proxy, mostly).
+  if (/confirm you.re not a bot/i.test(message))
+    return 'YouTube wants this connection to sign in first (it asks that of many VPNs and proxies), and playhound doesn\'t sign in to YouTube.'
   return message
 }
