@@ -17,14 +17,39 @@
 </p>
 
 A funscript video player and audiovisual session engine for your own library and
-your own hardware: OSR2/SR6 strokers over TCode, the Handy over WiFi or
-Bluetooth, Intiface/Buttplug toys, and an on-screen emulator when nothing is
-plugged in.
+your own hardware. **[Try it in your browser](https://whatmekota.github.io/playhound/)**
+with no install, or get [the app for Windows, macOS, Linux or Android](https://github.com/whatmekota/playhound/releases/latest).
 
-It plays your videos with their scripts, finds the good parts, follows the music
-when there's no script, and can run a whole session by itself, with binaural
-audio, a hypnotic overlay, a heart-rate monitor and a phone in your other hand
-as the remote.
+## In short
+
+- **Plays your scripts properly:** videos and scripts paired by name,
+  multi-axis included, with latency calibration, A–B loops, clips, subtitles
+  and per-video tweaks that never touch the file
+- **Every common device:** OSR2/SR6 over TCode (USB, WebSocket or UDP), the
+  Handy over WiFi or Bluetooth, anything Intiface supports, e-stim through
+  restim or a stim box (experimental), and an on-screen 3D OSR when nothing is
+  plugged in
+- **No script? It follows the music**, or writes a real `.funscript` from the
+  soundtrack. Or tap the beat yourself
+- **A built-in EroScripts browser:** search and filter the forum, like and
+  bookmark posts, play a post's video with its scripts straight from the
+  thread, or download both under one name
+- **You stay in control:** an edge button with the backing-off you like (or
+  none at all), an intensity knob, and panic on **Esc**
+- **Whole sessions it runs for you:** programmes, rules, binaural audio, hypno,
+  a heart-rate monitor
+- **A script editor and recorder** right under the video
+- **Your library:** tags, creators, playlists and smart playlists, clips,
+  stats, insights and achievements
+- **VR:** 180° to 360° video in the player, or your library in your headset
+  with the device in sync (desktop app)
+- **Plugins** from a built-in store: an AI partner, together mode over the
+  internet, a PMV maker, a board game, Stash, VR player sync and more
+- **Remotes:** your phone, a gamepad, or a little ESP32 face on your desk
+- **Private:** no accounts, no analytics, nothing goes online unless a feature
+  needs it, and a PIN lock if you want one
+- **Runs anywhere:** in your browser with no install, or as an app for Windows,
+  macOS, Linux and (early) Android
 
 I built this for myself initially. I wanted my own player, I had a few
 half-finished pet projects lying around (binaural beats with visuals, and a
@@ -58,7 +83,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 
 ---
 
-## Highlights
+## Everything in detail
 
 - **Plays scripts properly.** Multi-axis funscripts (`.pitch`, `.roll`, `.twist`,
   `.surge`, `.sway`, …) are matched to videos automatically. You get latency
@@ -68,13 +93,23 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   linked axes follow the stroke, or another axis, with their own delay, invert
   and travel (a few setups built in, and your own saved), and the Motion panel
   draws every axis live, device or not.
+- **Player controls your way.** Hide any part of the bottom bar, or pick a
+  preset (Everything, Simple, Session, Script work); right-click the bar to
+  switch. On a phone, put two quick buttons beside play and a strip down the
+  side of the video: intensity (− and + or a slider), next peak, Finish,
+  chapters, ±10 s, speed, double or half strokes, A–B loop, and Keep longer /
+  Next clip in a highlight reel. Plugins' commands can be buttons too, on
+  either: roll the board game's die, pull the gacha, switch stroke effects or
+  the beat bar off and on.
 - **The Handy, built in.** Connect over WiFi with the key from the Handy app, or
   straight over Bluetooth with no internet at all. The script is streamed a few
   seconds ahead and the Handy plays it on its own clock, kept in step with the
   video, so fast scripts play as written, and edges and the intensity knob
   still apply.
 - **Edit scripts in the app.** Per-video tweaks that never touch the file:
-  range, invert, a speed limit, smoothing and the offset. A point editor under
+  range, invert, a speed limit, smoothing (or only above a speed), the offset,
+  double or half the strokes, humanise for a less mechanical feel, and repeat
+  a stretch for a script that stops early. A point editor under
   the video: click, box-select, drag a whole selection, nudge with the arrows,
   undo, and save back next to the video (the original is kept as a `.bak`).
   **Shift+I** fills between two points with strokes (the generator's own
@@ -127,7 +162,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   the device follows.
 - **Stays in control.** **E** edges: everything backs off for a while and eases
   back in. Settings → Edges sets how fast, how far (down to a full stop) and
-  for how long, with presets, or turns edges off. An intensity knob scales every source. **G** jumps to the next
+  for how long, with presets, or turns edges off. An intensity knob scales
+  every source, up to 200% to stretch short strokes. **G** jumps to the next
   peak and **Shift+G** to the most intense part. **Esc** is panic.
 - **Programmes.** Plan a session in phases (warm-up, build, edges, peak,
   cool-down). playhound then picks chapters across your library to match the
@@ -157,6 +193,12 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   tags end in a finish, what ends a session, your heart rate at edges and
   finishes. Each finding says how many sessions it rests on, and stays hidden
   until there are enough.
+- **A built-in EroScripts browser.** Recent, Top and Hot, any of the forum's
+  tags, search, and **All topics**: every post the app has seen, filtered
+  without asking the forum again (free or paid, axes, format, length, tags,
+  authors). Like posts, star them (a forum bookmark when you're signed in),
+  hide what you don't want, and find what you downloaded from. See
+  [The EroScripts browser](#the-eroscripts-browser).
 - **Streams straight from the post.** Pixeldrain, Gofile, MEGA, Iwara,
   Rule34Video and PMVHaven links play without downloading anything first, with
   seeking and a quality choice; Pornhub, XVideos, Hanime1, rule34.xyz and many
@@ -166,8 +208,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   gamepad, or an [ESP32 "Cheap Yellow Display"](firmware/cyd-face) face that
   watches the session and reacts. The face also comes as Kerfus, the cat robot,
   and can fill a second monitor instead of a board.
-- **Plugins.** Extra features from a plugin store (GitHub repositories you
-  follow) or a zip. Each says what it needs before you install it, and can add
+- **Plugins.** Extra features from the plugin store (**Settings → Plugins →
+  Discover**; GitHub repositories you follow) or a zip. Each says what it needs before you install it, and can add
   a panel, a full page, commands and shortcuts. The official ones:
   - [playmate](https://github.com/whatmekota/playmate): an AI partner that
     talks, moves the device and can run a whole session.
@@ -197,6 +239,13 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
     library. Roll the die and move along a random winding path; every tile
     plays a video, changes the speed or intensity, or gives you a rest or a
     task. Board, die and tile mix are all yours to set, or shuffled.
+  - [phgacha](https://github.com/whatmekota/phgacha): a gacha machine for your
+    library. Pull for the next video by rarity, with a random twist on top,
+    and collect them.
+  - [phsounds](https://github.com/whatmekota/phsounds): stroke sounds, a slap
+    at the bottom of every stroke in time with the picture, louder the faster
+    and deeper it goes. For muted videos, the slideshow and motion with no
+    video.
 
   Writing one is described in [docs/plugins.md](docs/plugins.md), including a
   dev mode that reloads your plugin as you save.
@@ -222,6 +271,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | Streaming from file hosts and yt-dlp sites                  |                                                    |                                ✓                                |      ✓      |
 | Kerfus face on a second monitor                             |                         ✓                          |                                ✓                                |      ✓      |
 | Remembers your library folder without a click               |                                                    |                                ✓                                |             |
+| Converts videos that can't play here to H.264               |                                                    |                                ✓                                |             |
 | Keeps driving the device while minimised                    |                                                    |                                ✓                                |             |
 | Discord Rich Presence                                       |                                                    |                                ✓                                |             |
 
@@ -512,7 +562,10 @@ it full screen on your second display, and it needs no relay or setup.
   inside playhound, so install only ones you trust.
 - **Library:** one folder or several (a collection split across drives),
   search (`tag:name`, `creator:name` and `type:audio` too), filter chips, tags and
-  creators, rename or delete a video (its scripts and subtitles go with it), sort by folder, script intensity and speed sparklines,
+  creators, rename or delete a video (its scripts and subtitles go with it),
+  **convert videos that can't play here** (WMV, AVI, MPEG-2, HEVC your graphics
+  card can't decode) to H.264 MP4 in one go, under the same names, the originals
+  into the Recycle Bin (desktop app; it fetches ffmpeg once, with your OK), sort by folder, script intensity and speed sparklines,
   hover-scrub previews, a scripted video's picture taken where its script is
   hottest (a switch in Settings → Library), a **Your type** sort that puts first
   the videos most like the ones you finish to and star (their tags, creators,
@@ -764,17 +817,20 @@ Conventions that keep it in one piece:
 
 This is a personal project, built for and tested on one setup (Windows, Chrome,
 an OSR2). Forum testers have since run the Handy on real hardware: a Handy 2
-over WiFi and Bluetooth, and a Handy 1 over WiFi. The macOS app has been tried
+over WiFi and Bluetooth, and a Handy 1 over WiFi, and vibrators through
+Intiface work too. The macOS app has been tried
 on an Apple silicon Mac; the Linux app is built but untested. Still waiting on
 real hardware:
 
 - the Handy's Live mode and generated motion over WiFi (fixed in 1.4.0, not yet
   confirmed)
-- vibrators through Intiface, and the Handy through Intiface
+- the Handy through Intiface
 - an ESP32 OSR build over the network, new in 2.2 (restim has been checked:
   it follows playhound over WebSocket and UDP)
 - e-stim audio on a real stim box, new in 2.2: the signal is checked against
   restim's own maths, but how it feels is up to you
+- the headset player, new in 2.3, on a real headset: so far it has only met
+  a headset emulator
 - the phvr plugin on a real headset (HereSphere, DeoVR); it was tested
   against a stand-in
 
