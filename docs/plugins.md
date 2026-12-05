@@ -52,7 +52,7 @@ A single folder wrapping all of this is fine; it's taken off.
   `blob:` URL, so relative imports don't resolve. Bundle everything into it
   (esbuild, rollup, vite in library mode).
 - `api`: the plugin API the plugin is written for, a whole number. Without it,
-  1. This playhound speaks 7; a plugin that needs a newer one is refused, with
+  1. This playhound speaks 12; a plugin that needs a newer one is refused, with
      a message saying to update playhound. Plugins written for older ones run
      as they did. API 3 added [playing in another app](#playing-in-another-app),
      [sockets](#sockets), [serving on the network](#serving-on-the-network),
@@ -76,7 +76,7 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 
 | Permission       | Shown to the user as                                                                      | Opens                                                                                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device`         | Move your device, and reshape scripts on their way to it                                  | `motion.take`, `motion.filter`                                                                                                                                                          |
+| `device`         | Move your device, and reshape scripts on their way to it                                  | `motion.take`, `motion.direct`, `motion.filter`                                                                                                                                         |
 | `scripts`        | Read the loaded scripts and load its own                                                  | `scripts.*`                                                                                                                                                                             |
 | `player`         | See what is playing, where, the picture, and your edges and intensity                     | `player.state / onChange / script / frame / clock / picture / onPicture / video`, `playback.onEnded`, `session.edgeState / onEdge / onFinish`, `session.intensity.get / max / onChange` |
 | `playback`       | Play, pause, seek and change the speed of videos                                          | `playback.play / pause / resume / playFingerprint / next / previous`, `player.seek / setRate`                                                                                           |
@@ -790,6 +790,60 @@ toggle()
 
 Older playhound ignores `pressed`, so a plugin can send it without asking
 for API 11.
+
+## API 12
+
+API 12 (playhound 2.4.0) lets a plugin **move the stroke itself**, point by
+point: `motion.direct()` (permission `device`). Use it for patterns of your
+own, for moves that react to something live, or for anything the built-in
+generator's speed, depth and shape can't express.
+
+- `move(pos, inMs)` goes to `pos`, 0 (bottom) to 1 (top), in `inMs`
+  milliseconds, from wherever the stroke is.
+- `play(actions, { loop })` plays funscript-like points: `at` is milliseconds
+  **from now** and `pos` is 0 to 100, as in a .funscript. The stroke travels
+  from where it is to the first point by that point's time. With `loop` the
+  points repeat every `at`-of-the-last-point milliseconds, each round leading
+  in from the last point, so end a pattern where it starts.
+- Both replace whatever was playing and return a promise. It resolves with
+  `'done'` when the move or pattern finishes (a loop never does),
+  `'replaced'` when another `move`/`play` takes over, `'stopped'` by `stop()`,
+  or `'released'` when the plugin lost the stroke.
+- `stop()` holds where it is, `position()` says where it's told to be now,
+  and `release()` hands it back.
+
+It goes through the same safety as everything else. The speed ceiling
+holds: a path faster than it is followed as fast as it allows, never
+faster. The intensity knob, the user's range and invert, and edges all
+apply. A playing script outranks it: the path waits meanwhile, and its clock
+runs on. Panic, or the user picking another motion source, lets go of it
+(`'released'`), and nothing starts moving again by itself afterwards. It
+holds the Manual source as `motion.take()` does, so it's one plugin at a time,
+and taking either again hands the other back.
+
+```js
+const d = ctx.motion.direct()
+if (d) {
+  // A slow tease, then a fast flutter, over and over.
+  d.play([
+    { at: 0, pos: 10 },
+    { at: 1500, pos: 90 },
+    { at: 3000, pos: 10 },
+    { at: 3200, pos: 60 },
+    { at: 3400, pos: 10 },
+    { at: 3600, pos: 60 },
+    { at: 3800, pos: 10 },
+  ], { loop: true })
+}
+// Later, from your own logic:
+d?.move(0.5, 400)
+```
+
+For a whole script that follows a clock, `scripts.load` (a video playing in
+playhound) and [`playback.external`](#playing-in-another-app) (your own
+clock, no video needed) still fit better: they get the device's latency
+compensation and the Handy's streaming. `motion.direct` is live: each point
+is sent as its moment comes. Write `"api": 12` and `"minPlayhound": "2.4.0"`.
 
 ## An example
 

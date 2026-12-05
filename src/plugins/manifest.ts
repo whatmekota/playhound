@@ -28,10 +28,11 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * (read and supplied), button fields in its settings and every axis's
  * position; 7 achievements of its own; 8 setting a video's creator; 9 the
  * user's clips and clip lists; 10 whether edges are on; 11 the intensity knob
- * past 100%, and commands as buttons on the player. Plugins written for older
- * ones run as before.
+ * past 100%, and commands as buttons on the player; 12 moving the stroke
+ * point by point (motion.direct). Plugins written for older ones run as
+ * before.
  */
-export const PLUGIN_API = 11
+export const PLUGIN_API = 12
 
 export interface PermissionInfo {
   id: PluginPermission
@@ -43,7 +44,7 @@ export interface PermissionInfo {
 
 /** Every permission, in the order the install screen lists them. */
 export const PERMISSIONS: PermissionInfo[] = [
-  { id: 'device', label: 'Move your device, and reshape scripts on their way to it', api: 'motion.take, motion.filter' },
+  { id: 'device', label: 'Move your device, and reshape scripts on their way to it', api: 'motion.take, motion.direct, motion.filter' },
   { id: 'scripts', label: 'Read the loaded scripts and load its own', api: 'scripts.*' },
   { id: 'player', label: 'See what is playing, where, the picture, and your edges and intensity', api: 'player.state, player.onChange, player.script, player.frame, player.video, player.clock, playback.onEnded, session.edgeState, session.onEdge, session.intensity.get / max / onChange' },
   { id: 'playback', label: 'Play, pause, seek and change the speed of videos', api: 'playback.play, pause, resume, playFingerprint, player.seek, player.setRate' },

@@ -1,5 +1,6 @@
 import { computed, watch } from 'vue'
 import { activeLinks, createStrokeHistory, linkedPosition } from '~/lib/axisLink'
+import { directDrive } from '~/lib/directPath'
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
 import { clampLatency } from '~/lib/latency'
 import {
@@ -327,7 +328,9 @@ export function useMotionEngine() {
     // position. Still ramped, so a flick of the thumb cannot snap the axis.
     let pos: number
     if (motion.source === 'manual' && motion.manualMode === 'direct') {
-      const full = applyDepth(motion.gamepadPosition, motion.center, 1)
+      // A plugin's path (motion.direct), unless a finger on the stroke pad has it.
+      const feed = motion.handHeld ? null : directDrive.feed
+      const full = applyDepth(feed ? clamp(feed(ts), 0, 1) : motion.gamepadPosition, motion.center, 1)
       const want = motion.center + (full - motion.center) * depthFactor
       // Limit travel speed to the same ceiling the oscillator obeys.
       const maxTravelPerSec = (motion.maxSpm / 60) * 2

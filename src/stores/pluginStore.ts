@@ -2,7 +2,7 @@ import type { VideoEntry } from './libraryStore'
 import type { Access } from '~/plugins/manifest'
 import type { Chord } from '~/plugins/shortcuts'
 import type { SourceRelease } from '~/plugins/sources'
-import type { ExternalPlayback, ExternalPlaybackOptions, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
+import type { DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
 import type { ScriptFile } from '~/stores/scriptStore'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -20,6 +20,7 @@ import { AXIS_MAP, extractSuffix } from '~/lib/axisMap'
 import { ANALYSIS_VERSION } from '~/lib/beatTrack'
 import { desktop } from '~/lib/browserApi'
 import { metaCredits } from '~/lib/chapterIndex'
+import { directDrive, DirectPath, pathPointsOf } from '~/lib/directPath'
 import { effectiveMeta } from '~/lib/entryInfo'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
@@ -1288,6 +1289,121 @@ export const usePluginStore = defineStore('plugins', () => {
       }
     }
 
+    /**
+     * The stroke moved point by point (API 12): the Manual source in direct
+     * mode, the gamepad's and the stroke pad's, following this plugin's path
+     * (lib/directPath) instead of the stick, so the engine's ceiling, knob,
+     * edges and the user's range all apply.
+     */
+    function directMotion(): DirectControl | null {
+      if (safety.panicked)
+        return null
+      motionHolder.value?.release()
+      const before = {
+        source: motion.source,
+        enabled: motion.enabled,
+        manualMode: motion.manualMode,
+        center: motion.center,
+      }
+      // Start from where the stroke is, so taking it over doesn't jump.
+      const start = Math.min(1, Math.max(0, axisPosition.L0 ?? motion.currentPos))
+      const path = new DirectPath(start)
+      motion.currentPos = start
+      motion.gamepadPosition = start
+      // Positions are where the stroke goes, not offset by the stroke centre.
+      motion.center = 0.5
+      motion.source = 'manual'
+      motion.manualMode = 'direct'
+      motion.enabled = true
+      let active = true
+      let pending: { resolve: (e: DirectEnd) => void, timer?: ReturnType<typeof setTimeout> } | null = null
+      const settle = (why: DirectEnd) => {
+        const p = pending
+        pending = null
+        if (p) {
+          clearTimeout(p.timer)
+          p.resolve(why)
+        }
+      }
+      const feed = (now: number) => path.at(now)
+      directDrive.feed = feed
+      // Someone picked another source or the stick's mode: the plugin has lost it.
+      const stopWatch = watch(() => [motion.source, motion.manualMode] as const, ([s, m]) => {
+        if (s !== 'manual' || m !== 'direct')
+          finish(false)
+      })
+      // Panic lets go: nothing may pick up moving again by itself afterwards.
+      const stopPanic = watch(() => safety.panicked, (p) => {
+        if (p)
+          finish(true)
+      })
+      function finish(restore: boolean) {
+        if (!active)
+          return
+        active = false
+        stopWatch()
+        stopPanic()
+        if (directDrive.feed === feed)
+          directDrive.feed = null
+        settle('released')
+        if (motionHolder.value?.id === id)
+          motionHolder.value = null
+        if (restore) {
+          motion.center = before.center
+          motion.manualMode = before.manualMode
+          motion.source = before.source
+          // As with take(): the settings go back, the generator stays off.
+          motion.enabled = false
+        }
+      }
+      motionHolder.value = { id, release: () => finish(true) }
+      /** A new move or pattern: the last one resolves 'replaced'; this one 'done' at `end` (null: never). */
+      function begin(end: number | null): Promise<DirectEnd> {
+        settle('replaced')
+        if (!motion.enabled)
+          motion.enabled = true
+        return new Promise((resolve) => {
+          const p: { resolve: (e: DirectEnd) => void, timer?: ReturnType<typeof setTimeout> } = { resolve }
+          if (end !== null) {
+            p.timer = setTimeout(() => {
+              if (pending === p)
+                settle('done')
+            }, Math.max(0, end - performance.now()))
+          }
+          pending = p
+        })
+      }
+      return {
+        get active() {
+          return active
+        },
+        move(pos, inMs = 0) {
+          if (typeof pos !== 'number' || !Number.isFinite(pos))
+            throw new TypeError('motion.direct move takes (pos 0–1, inMs?)')
+          if (!active || safety.panicked)
+            return Promise.resolve('released')
+          const ms = typeof inMs === 'number' && Number.isFinite(inMs) ? inMs : 0
+          return begin(path.move(pos, ms, performance.now()))
+        },
+        play(actions, opts) {
+          const points = pathPointsOf(actions)
+          if (!points)
+            throw new TypeError('motion.direct play takes actions [{ at (ms from now), pos (0–100) }] with at least one usable point')
+          if (!active || safety.panicked)
+            return Promise.resolve('released')
+          return begin(path.play(points, !!opts?.loop, performance.now()))
+        },
+        stop() {
+          if (!active)
+            return
+          path.stop(performance.now())
+          settle('stopped')
+        },
+        position: () => path.at(performance.now()),
+        release: () => finish(true),
+      }
+    }
+
     // ─── Scripts ───────────────────────────────────────────────────────────
     const device = useDeviceStore()
     const videoName = () => (player.videoPath ? player.videoPath.split(/[\\/]/).pop() ?? player.videoPath : null)
@@ -2050,6 +2166,7 @@ export const usePluginStore = defineStore('plugins', () => {
       },
       motion: {
         take: gate('device', 'motion.take', takeMotion),
+        direct: gate('device', 'motion.direct', directMotion),
         readout,
         filter: gate('device', 'motion.filter', setFilter),
         axes: () => {

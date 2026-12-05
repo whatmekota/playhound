@@ -347,6 +347,43 @@ export interface MotionControl {
   readonly active: boolean
 }
 
+/** How a move or a pattern ended (API 12). */
+export type DirectEnd = 'done' | 'replaced' | 'stopped' | 'released'
+
+/**
+ * The stroke axis, moved point by point (API 12, motion.direct): to a
+ * position, or along funscript-like points, once or looped. It goes through
+ * the same safety as everything else: the speed ceiling (a path faster than
+ * it is followed as fast as it allows), the intensity knob, the user's range
+ * and invert, edges. A playing script outranks it: it waits meanwhile, its
+ * clock running on. Panic lets go of it (`released`).
+ */
+export interface DirectControl {
+  /**
+   * Go to `pos`, 0 (bottom) – 1 (top), in `inMs` milliseconds (0, the
+   * default: as fast as the ceiling allows), from wherever the stroke is.
+   * Replaces what was playing. Resolves when it gets there, or with what
+   * ended it.
+   */
+  move: (pos: number, inMs?: number) => Promise<DirectEnd>
+  /**
+   * Play these points: `at` ms from now, `pos` 0–100, as in a .funscript.
+   * The stroke travels from where it is to the first point by that point's
+   * time. With `loop`, they repeat every `at`-of-the-last-point ms until
+   * something else plays, each round leading in from the last point (so
+   * make the last point lead into the first); a loop never resolves 'done'.
+   * Replaces what was playing. At most 100,000 points; throws with none usable.
+   */
+  play: (actions: { at: number, pos: number }[], opts?: { loop?: boolean }) => Promise<DirectEnd>
+  /** Stay where it is now (what was playing resolves 'stopped'). */
+  stop: () => void
+  /** Where it's told to be now, 0–1, before the knob, range and invert. */
+  position: () => number
+  /** Hand the stroke back: the Manual source's settings as they were before, and stopped. */
+  release: () => void
+  readonly active: boolean
+}
+
 /** A command in the palette (Ctrl K), listed under the plugin's name. */
 export interface CommandDef {
   /** Unique within the plugin; registering the same id again replaces it. */
@@ -1032,6 +1069,13 @@ export interface PluginContext {
   motion: {
     /** Take the stroke generator (the Manual source). Null while panic is on. */
     take: () => MotionControl | null
+    /**
+     * Take the stroke axis to move it yourself, point by point (API 12):
+     * see DirectControl. It holds the Manual source as take() does (one
+     * plugin at a time; taking either again hands the other back). Null
+     * while panic is on.
+     */
+    direct: () => DirectControl | null
     readout: () => MotionReadout
     /**
      * Reshape script playback on its way to the device. One filter per
