@@ -26,7 +26,7 @@ import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { toast } from '~/composables/useToast'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
-import { DOCK_PRESETS, dockRoomFreed, TEMPO_STEPS, TEMPO_TEXT } from '~/lib/playerControls'
+import { DOCK_PRESETS, dockRoomFreed, TEMPO_ICON, TEMPO_STEPS, TEMPO_TEXT, TEMPO_WORDS } from '~/lib/playerControls'
 import { getStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { ensureThumb } from '~/lib/thumbs'
@@ -90,11 +90,11 @@ const pluginButtons = computed(() => controls.pluginDock.value)
 
 // ─── Strokes: as written, doubled, halved (the stroke script's tweak) ────────
 const showTempo = computed(() => show('tempo') && !!scriptStore.primaryScript)
-const tempoTip = computed(() => ({
-  'as-is': 'Strokes as written · click for double, then half (the script\'s own tempo)',
-  'double': 'Double strokes · click for half',
-  'half': 'Half strokes · click for as written',
-})[quick.tempo.value])
+const tempoTip = computed(() => `Double / half strokes: ${TEMPO_WORDS[quick.tempo.value]} · click for ${{
+  'as-is': 'double, then half (the script\'s own tempo)',
+  'double': 'half',
+  'half': 'as written',
+}[quick.tempo.value]}`)
 const TEMPO_OPTIONS = TEMPO_STEPS.map(value => ({ value, label: { 'as-is': 'As written', 'double': 'Double', 'half': 'Half' }[value] }))
 const tempoModel = computed({
   get: () => quick.tempo.value,
@@ -767,11 +767,12 @@ function onDockMenu(e: MouseEvent) {
             v-if="showTempo"
             v-tip="tempoTip"
             type="button"
-            class="np-chip font-semibold num"
+            class="np-chip font-semibold num !gap-1"
             :class="quick.tempo.value !== 'as-is' ? '!text-accent-300 bg-accent-soft' : ''"
             :aria-label="tempoTip"
             @click="quick.stepTempo()"
           >
+            <span :class="TEMPO_ICON" class="text-[13px] shrink-0" />
             {{ TEMPO_TEXT[quick.tempo.value] }}
           </button>
           <LoopControls v-if="show('loop')" />
@@ -907,7 +908,7 @@ function onDockMenu(e: MouseEvent) {
                 <SpeedControl inline />
               </section>
               <section v-if="showTempo" class="flex flex-col gap-1.5">
-                <span class="eyebrow">Strokes</span>
+                <span class="eyebrow">Double / half strokes</span>
                 <UiSegmented v-model="tempoModel" :options="TEMPO_OPTIONS" size="xs" />
               </section>
               <section v-if="show('loop')">

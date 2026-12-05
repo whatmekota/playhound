@@ -1,7 +1,7 @@
 import type { PhoneItem } from '~/lib/playerControls'
 import { computed } from 'vue'
 import { nextChapter, prevChapter } from '~/lib/chapters'
-import { nextSpeed, nextTempo, TEMPO_TEXT } from '~/lib/playerControls'
+import { nextSpeed, nextTempo, TEMPO_ICON } from '~/lib/playerControls'
 import { formatTime } from '~/lib/time'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -100,7 +100,7 @@ export function useQuickControls() {
     const next = nextTempo(tempo.value)
     scripts.setTweaks(s.channel, { strokes: next })
     const text = { 'as-is': 'Strokes as written', 'double': 'Double strokes', 'half': 'Half strokes' }[next]
-    session.notify({ icon: 'i-carbon-chart-line', text, sub: TEMPO_TEXT[next] }, 'tempo')
+    session.notify({ icon: TEMPO_ICON, text, sub: 'Double / half strokes' }, 'tempo')
   }
 
   function keepLonger() {

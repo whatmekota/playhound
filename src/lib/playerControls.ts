@@ -47,6 +47,13 @@ export interface PhoneControlInfo extends ControlInfo<PhoneItem> {
 
 export interface DockGroup { label: string, items: ControlInfo<DockItem>[] }
 
+/**
+ * Double / half strokes' look: the strokes icon with a number beside it
+ * (TEMPO_TEXT). It read "×1" once, which beside the speed button's "1×" looked
+ * like the same control twice.
+ */
+export const TEMPO_ICON = 'i-carbon-chart-line'
+
 export const DOCK_GROUPS: DockGroup[] = [
   { label: 'Now playing and transport', items: [
     { id: 'star', label: 'Star', icon: 'i-carbon-star' },
@@ -70,7 +77,7 @@ export const DOCK_GROUPS: DockGroup[] = [
   ] },
   { label: 'Tools', items: [
     { id: 'speed', label: 'Playback speed', icon: 'i-carbon-meter' },
-    { id: 'tempo', label: 'Double or half strokes', icon: 'i-carbon-chart-line', hint: 'The script\'s own tempo; the video plays on as it is' },
+    { id: 'tempo', label: 'Double / half strokes', icon: TEMPO_ICON, hint: 'The script\'s own tempo; the video plays on as it is' },
     { id: 'loop', label: 'A–B loop', icon: 'i-carbon-repeat' },
     { id: 'offset', label: 'Script offset', icon: 'i-carbon-time' },
     { id: 'vr', label: 'VR view', icon: 'i-carbon-3d-cursor' },
@@ -99,7 +106,7 @@ export const PHONE_ITEMS: PhoneControlInfo[] = [
   { id: 'intensity', label: 'Intensity − and +', icon: 'i-carbon-meter-alt', hint: 'With the level between them', slots: 0, height: 120 },
   { id: 'intensitySlider', label: 'Intensity slider', icon: 'i-carbon-meter-alt', hint: 'Drag up and down', slots: 0, height: 168 },
   { id: 'speed', label: 'Playback speed', icon: 'i-carbon-meter', hint: 'Each tap: 1×, 1.5×, 2×, ½×, ¾×', slots: 1, height: 44 },
-  { id: 'tempo', label: 'Double or half strokes', icon: 'i-carbon-chart-line', hint: 'Each tap: as written, ×2, ×½; the video plays on as it is', slots: 1, height: 44 },
+  { id: 'tempo', label: 'Double / half strokes', icon: TEMPO_ICON, hint: 'Each tap: as written, double, half; the video plays on as it is', slots: 1, height: 44 },
   { id: 'loop', label: 'A–B loop', icon: 'i-carbon-repeat', hint: 'Tap for A, again for B, again to clear', slots: 1, height: 44 },
   { id: 'reel', label: 'Keep longer and Next clip', icon: 'i-carbon-skip-forward', hint: 'While a highlight reel plays', slots: 2, height: 94 },
   { id: 'mute', label: 'Mute', icon: 'i-carbon-volume-mute', slots: 1, height: 44 },
@@ -167,7 +174,7 @@ export const PHONE_PRESETS: Preset<PhoneSet>[] = [
   {
     id: 'reel',
     label: 'Highlight reel',
-    hint: 'Keep longer, Next clip, double or half strokes, and intensity',
+    hint: 'Keep longer, Next clip, double / half strokes, and intensity',
     value: { bar: ['edge'], strip: ['reel', 'tempo', 'intensity'] },
   },
   {
@@ -339,7 +346,9 @@ export function stripColumns<T extends string>(items: readonly T[], height: numb
 export const TEMPO_STEPS = ['as-is', 'double', 'half'] as const
 export type Tempo = typeof TEMPO_STEPS[number]
 export const nextTempo = (now: Tempo): Tempo => TEMPO_STEPS[(TEMPO_STEPS.indexOf(now) + 1) % TEMPO_STEPS.length]
-export const TEMPO_TEXT: Record<Tempo, string> = { 'as-is': '×1', 'double': '×2', 'half': '×½' }
+export const TEMPO_TEXT: Record<Tempo, string> = { 'as-is': '1', 'double': '2', 'half': '½' }
+/** Said by the button (its tooltip and accessible name), after "Double / half strokes". */
+export const TEMPO_WORDS: Record<Tempo, string> = { 'as-is': 'as written', 'double': 'doubled', 'half': 'halved' }
 
 /** Playback speeds the phone's speed button steps through. */
 export const SPEED_STEPS = [1, 1.5, 2, 0.5, 0.75]

@@ -4,7 +4,7 @@ import type { PhoneItem } from '~/lib/playerControls'
 import { computed, ref } from 'vue'
 import { playerChrome } from '~/composables/playerChrome'
 import { speedText, useQuickControls } from '~/composables/useQuickControls'
-import { TEMPO_TEXT } from '~/lib/playerControls'
+import { TEMPO_ICON, TEMPO_TEXT, TEMPO_WORDS } from '~/lib/playerControls'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { usePluginStore } from '~/stores/pluginStore'
 
@@ -196,15 +196,17 @@ function onSliderKey(e: KeyboardEvent) {
     {{ speedText(player.playbackSpeed) }}
   </button>
 
+  <!-- The strokes icon and a number: not to be read as the speed's "1×" -->
   <button
     v-else-if="id === 'tempo'"
     type="button"
-    class="pq-btn pq-text"
+    class="pq-btn pq-text pq-tempo"
     :class="[`is-${look}`, q.tempo.value !== 'as-is' ? 'is-on' : '']"
-    :aria-label="`Strokes ${TEMPO_TEXT[q.tempo.value]}: tap for the next`"
+    :aria-label="`Double / half strokes: ${TEMPO_WORDS[q.tempo.value]}. Tap for the next`"
     @click="run(q.stepTempo)"
   >
-    {{ TEMPO_TEXT[q.tempo.value] }}
+    <span :class="TEMPO_ICON" class="text-[15px] shrink-0" />
+    <span class="num">{{ TEMPO_TEXT[q.tempo.value] }}</span>
   </button>
 
   <button
@@ -282,6 +284,10 @@ function onSliderKey(e: KeyboardEvent) {
 .pq-text {
   font-size: 13px;
   font-weight: 600;
+}
+.pq-tempo {
+  gap: 2px;
+  font-weight: 700;
 }
 .pq-plugin-icon {
   font-size: 20px;
