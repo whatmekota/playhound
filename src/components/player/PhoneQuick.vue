@@ -52,12 +52,13 @@ const sliderH = computed(() => props.height ?? 168)
 let drag: { id: number, y: number, v: number } | null = null
 const dragging = ref(false)
 
+// The slider shows the level itself, so dragging it says nothing over the
+// video: the notice there flashed with every step of the drag.
 function setLevel(v: number) {
   const next = Math.round(Math.max(MIN_INTENSITY, Math.min(MAX_INTENSITY, v)) / 0.05) * 0.05
   if (Math.abs(next - control.intensityScale) < 0.001)
     return
   control.setIntensityScale(next)
-  q.session.notify({ icon: 'i-carbon-meter-alt', text: `${Math.round(next * 100)}%`, sub: 'Intensity', level: next }, 'intensity')
 }
 
 function onSliderDown(e: PointerEvent) {

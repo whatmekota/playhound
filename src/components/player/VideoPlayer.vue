@@ -685,14 +685,20 @@ function skip(side: 'left' | 'right') {
   lastSkip = { side, at: performance.now() }
 }
 
-const osd = ref<{ icon: string, text: string, sub?: string, level?: number, key: number } | null>(null)
+const osd = ref<{ icon: string, text: string, sub?: string, level?: number, kind?: string, key: number } | null>(null)
 let osdTimer: ReturnType<typeof setTimeout> | undefined
 let osdSeq = 0
 
-function showOsd(icon: string, text: string, extra: { sub?: string, level?: number } = {}) {
+/**
+ * `kind`: the same kind again while one shows (a drag, a held key, the wheel)
+ * changes it in place. A new key each time replayed its pop-in on every step,
+ * and the notice flickered for as long as the change went on.
+ */
+function showOsd(icon: string, text: string, extra: { sub?: string, level?: number, kind?: string } = {}) {
   if (isMini.value || !hasVideo.value)
     return
-  osd.value = { icon, text, ...extra, key: ++osdSeq }
+  const same = !!extra.kind && osd.value?.kind === extra.kind
+  osd.value = { icon, text, ...extra, key: same ? osd.value!.key : ++osdSeq }
   clearTimeout(osdTimer)
   osdTimer = setTimeout(() => (osd.value = null), 900)
 }
@@ -710,17 +716,17 @@ watch(() => [player.volume, player.isMuted] as const, ([v, muted]) => {
   showOsd(
     off ? 'i-carbon-volume-mute-filled' : v < 0.5 ? 'i-carbon-volume-down-filled' : 'i-carbon-volume-up-filled',
     off ? 'Muted' : `${Math.round(v * 100)}%`,
-    { level: off ? 0 : v },
+    { level: off ? 0 : v, kind: 'volume' },
   )
 })
-watch(() => player.playbackSpeed, s => showOsd('i-carbon-meter', `${Number(s.toFixed(2))}×`, { sub: 'Speed' }))
+watch(() => player.playbackSpeed, s => showOsd('i-carbon-meter', `${Number(s.toFixed(2))}×`, { sub: 'Speed', kind: 'speed' }))
 
 function seekWithOsd(delta: number) {
   seekRelative(delta)
   showOsd(
     delta < 0 ? 'i-carbon-rewind-5' : 'i-carbon-forward-5',
     `${delta < 0 ? '−' : '+'}${Math.abs(delta)}s`,
-    { sub: formatTime(videoEl.value?.currentTime ?? player.currentTime, '0:00') },
+    { sub: formatTime(videoEl.value?.currentTime ?? player.currentTime, '0:00'), kind: 'seek' },
   )
 }
 
@@ -855,10 +861,11 @@ function skipChapter(dir: -1 | 1) {
 }
 
 // Session controls (knob nudges, peak jumps) report here while the player
-// is what is on screen; elsewhere they toast.
+// is what is on screen; elsewhere they toast. Not the intensity while the
+// phone strip shows its level: it says so already, where the finger is.
 watch(sessionNotice, (n) => {
-  if (n)
-    showOsd(n.icon, n.text, { sub: n.sub, level: n.level })
+  if (n && !(n.kind === 'intensity' && playerChrome.levelShown))
+    showOsd(n.icon, n.text, { sub: n.sub, level: n.level, kind: n.kind })
 })
 
 // ─── Subtitles ───────────────────────────────────────────────────────────────

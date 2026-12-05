@@ -22,6 +22,8 @@ export interface SessionNotice {
   sub?: string
   /** 0–1, drawn as a bar. */
   level?: number
+  /** What it is about (the toast key): the player updates one notice in place for a run of the same kind. */
+  kind?: string
   key: number
 }
 
@@ -49,7 +51,7 @@ export function useSessionActions() {
   const videoName = computed(() => player.videoPath?.split(/[\\/]/).pop() ?? null)
 
   function notify(n: Omit<SessionNotice, 'key'>, toastKey: string) {
-    sessionNotice.value = { ...n, key: ++noticeSeq }
+    sessionNotice.value = { ...n, kind: toastKey, key: ++noticeSeq }
     // The player draws it over the video; off the player, say it as a toast.
     if (!(ui.onPlayer || player.isFullscreen) || !player.videoUrl)
       toast(n.text, { detail: n.sub, icon: n.icon, key: toastKey })

@@ -16,4 +16,10 @@ export const playerChrome = reactive({
    * the video on the player, in a sheet over it in phone fullscreen.
    */
   controls: false,
+  /**
+   * The phone strip over the video shows the intensity level (its slider, or
+   * − and + with the level between): the player doesn't say a change of it
+   * again in its notice. Set by PhoneStrip.
+   */
+  levelShown: false,
 })

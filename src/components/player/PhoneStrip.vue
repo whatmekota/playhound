@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
+import { playerChrome } from '~/composables/playerChrome'
 import { useRailLayout } from '~/composables/useCompactLayout'
 import { usePhonePanel } from '~/composables/usePhonePanel'
 import { usePlayerControls } from '~/composables/usePlayerControls'
@@ -42,6 +43,12 @@ const columns = computed(() => stripColumns(items.value, areaH.value || 400))
 const sliderH = computed(() => Math.max(STRIP_BUTTON * 2, Math.min(phoneItem('intensitySlider').height, areaH.value || 400)))
 
 const state = computed(() => (props.shown ? 'is-shown' : always.value ? 'is-dim' : 'is-hidden'))
+
+// While the strip shows the intensity level, the player's notice leaves it out.
+watchEffect(() => {
+  playerChrome.levelShown = state.value !== 'is-hidden' && items.value.some(id => id === 'intensity' || id === 'intensitySlider')
+})
+onBeforeUnmount(() => (playerChrome.levelShown = false))
 </script>
 
 <template>
