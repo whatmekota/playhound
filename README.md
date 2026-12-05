@@ -27,10 +27,11 @@ with no install, or get [the app for Windows, macOS, Linux or Android](https://g
   and per-video tweaks that never touch the file
 - **Every common device:** OSR2/SR6 over TCode (USB, WebSocket or UDP), the
   Handy over WiFi or Bluetooth, anything Intiface supports, e-stim through
-  restim or a stim box (experimental), and an on-screen 3D OSR when nothing is
-  plugged in
+  restim, a stim box or a DG-LAB Coyote 3 (experimental), and an on-screen 3D
+  OSR when nothing is plugged in
 - **No script? It follows the music**, or writes a real `.funscript` from the
-  soundtrack. Or tap the beat yourself
+  soundtrack. Or tap the beat yourself, or let it move on its own in a mood
+  (Relaxed, Playful, Intense or Tease) while you watch anything
 - **A built-in EroScripts browser:** search and filter the forum, like and
   bookmark posts, play a post's video with its scripts straight from the
   thread, or download both under one name
@@ -265,6 +266,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | TCode over the network: WebSocket                           |                         ✓‡                         |                                ✓                                |      ✓      |
 | TCode over the network: UDP                                 |                                                    |                                ✓                                |             |
 | E-stim audio (experimental)                                 |                         ✓                          |                                ✓                                |      ✓      |
+| DG-LAB Coyote 3 over Bluetooth (experimental)               |                         ✓                          |                                ✓                                |      ✓      |
 | Intiface / Buttplug toys                                    |                        ✓\*                         |                                ✓                                |      ✓      |
 | The Handy, over WiFi or Bluetooth                           |                         ✓                          |                                ✓                                |     ✓†      |
 | EroScripts browser, phone remote, CYD face                  |                                                    |                                ✓                                |      ✓      |
@@ -362,6 +364,7 @@ Open the **Device** panel (**D**):
 | **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy.                                                                                                                                                                                                                                                                                                                                                |
 | **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections. |
 | **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                                                                             |
+| **DG-LAB Coyote 3**      | Experimental and new, not tried on a real box yet: reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                    |
 | **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 **Connecting the Handy** (firmware 4) in the Device panel's **Handy** tab:
@@ -643,6 +646,30 @@ condition. Turn the box down before you start and raise it slowly.
   itself.
 
 The signal and the volume rules live in `src/lib/estim.ts`, with tests.
+
+### DG-LAB Coyote 3
+
+**Experimental and new: not tried on a real box yet.** It follows DG-LAB's own
+published protocol, checked byte for byte against its examples. Tell us how it
+goes. 18+, and the same rules as above: never above the waist or across the
+chest, never with a pacemaker or a heart condition. Close the DG-LAB app first,
+since the box takes one connection at a time.
+
+- **Off at every connect.** Both channels go to 0 and you press **Start** each
+  time; being on is never remembered.
+- **A max per channel** (20 of the box's 200 steps to begin with). The box is
+  told the same max as its own soft limit, so its wheels can't pass it either.
+- **Rises slowly, drops at once.** Strength climbs a few steps a second and
+  never runs ahead of what the box has confirmed; the feeling fades in over
+  five seconds. Turn a wheel down and playhound keeps it there.
+- **Silent when nothing moves**, on pause or stop. The intensity knob and
+  edges turn it down; the knob past 100% doesn't make it stronger.
+- **Panic, a lost link, or playhound closing or going out of sight** set both
+  channels to 0 at once.
+
+Connecting sets the box's frequency and intensity balance to fixed values
+(160 and 0). The protocol and the safety rules live in `src/lib/coyote.ts` and
+`src/lib/coyoteStim.ts`, with tests.
 
 ## Privacy
 
