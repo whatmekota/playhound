@@ -34,6 +34,7 @@ import {
   TRIGGERS,
 } from '~/lib/rules'
 import { KEEP_LONGER_SEC } from '~/stores/programmeStore'
+import { useSessionControlStore } from '~/stores/sessionControlStore'
 import RuleParamField from './RuleParamField.vue'
 
 const { config, log, firedCount, lastFired, live, paused, tryRule, clearLog } = useRules()
@@ -75,9 +76,17 @@ const status = computed(() => {
 
 const openId = ref<string | null>(null)
 
-const triggerOptions = TRIGGERS.map(t => ({ value: t.kind, label: t.label }))
-const conditionOptions = CONDITIONS.map(c => ({ value: c.kind, label: c.label }))
-const actionOptions = ACTIONS.map(a => ({ value: a.kind, label: a.label }))
+// With edges off (Settings → Edges), playhound shows nothing about edges,
+// and the pickers follow: no edge kinds to pick, except the one a rule
+// already has, so it still reads as what it is.
+const control = useSessionControlStore()
+const edgeKind = (k: string) => k === 'edge' || k.startsWith('edge-') || k.startsWith('edges-')
+function pickable<K extends string>(list: readonly { kind: K, label: string }[], current: K) {
+  return list.filter(x => control.settings.enabled || !edgeKind(x.kind) || x.kind === current).map(x => ({ value: x.kind, label: x.label }))
+}
+const triggerOptions = (current: TriggerKind) => pickable(TRIGGERS, current)
+const conditionOptions = (current: ConditionKind) => pickable(CONDITIONS, current)
+const actionOptions = (current: ActionKind) => pickable(ACTIONS, current)
 
 const triggerDef = (k: TriggerKind) => TRIGGERS.find(t => t.kind === k)!
 const conditionDef = (k: ConditionKind) => CONDITIONS.find(c => c.kind === k)!
@@ -348,10 +357,10 @@ const triggerHint = computed(() => (r: Rule) => {
                   <div class="flex flex-col gap-1.5">
                     <span class="label">When</span>
                     <div class="flex gap-1.5 items-center">
-                      <UiSelect :model-value="r.trigger.kind" :options="triggerOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setTrigger(r, $event)" />
+                      <UiSelect :model-value="r.trigger.kind" :options="triggerOptions(r.trigger.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setTrigger(r, $event)" />
                       <RuleParamField :item="r.trigger" :param="triggerDef(r.trigger.kind).param" @update="patch(r.trigger, $event)" />
                     </div>
-                    <div v-if="triggerDef(r.trigger.kind).lowers" class="flex gap-1.5 items-center">
+                    <div v-if="triggerDef(r.trigger.kind).lowers && (control.settings.enabled || r.trigger.lower)" class="flex gap-1.5 items-center">
                       <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
                       <UiInput :model-value="r.trigger.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(r.trigger, $event)" />
                       <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
@@ -374,11 +383,11 @@ const triggerHint = computed(() => (r: Rule) => {
                     </p>
                     <div v-for="(c, ci) in r.conditions" :key="ci" class="flex flex-col gap-1">
                       <div class="flex gap-1.5 items-center">
-                        <UiSelect :model-value="c.kind" :options="conditionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
+                        <UiSelect :model-value="c.kind" :options="conditionOptions(c.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
                         <RuleParamField :item="c" :param="conditionDef(c.kind).param" @update="patch(c, $event)" />
                         <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
                       </div>
-                      <div v-if="conditionDef(c.kind).lowers" class="pr-7 flex gap-1.5 items-center">
+                      <div v-if="conditionDef(c.kind).lowers && (control.settings.enabled || c.lower)" class="pr-7 flex gap-1.5 items-center">
                         <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
                         <UiInput :model-value="c.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(c, $event)" />
                         <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
@@ -402,7 +411,7 @@ const triggerHint = computed(() => (r: Rule) => {
                     </p>
                     <div v-for="(a, ai) in r.actions" :key="ai" class="flex flex-col gap-1">
                       <div class="flex gap-1.5 items-center">
-                        <UiSelect :model-value="a.kind" :options="actionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
+                        <UiSelect :model-value="a.kind" :options="actionOptions(a.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
                         <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
                         <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
                       </div>

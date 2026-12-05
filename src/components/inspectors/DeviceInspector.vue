@@ -1318,64 +1318,67 @@ const logOpen = ref(false)
         />
       </div>
 
-      <div class="divider-x" />
+      <!-- The guard calls edges: with edges off (Settings → Edges) it has nothing to do. -->
+      <template v-if="session.settings.enabled">
+        <div class="divider-x" />
 
-      <UiSwitch
-        v-model="guard.enabled"
-        size="sm"
-        tone="danger"
-        label="Edge when it spikes"
-        :hint="guard.enabled ? guardSummary : 'Calls an edge when your heart rate climbs fast above resting'"
-      />
-      <Transition name="t-collapse">
-        <div v-if="guard.enabled">
-          <div class="min-h-0 overflow-hidden">
-            <div class="pt-0.5 flex flex-col gap-2.5">
-              <UiSlider
-                v-model="guard.aboveRestBpm"
-                label="Above resting"
-                :min="8"
-                :max="50"
-                :step="1"
-                unit=" bpm"
-                :reset="20"
-                tone="danger"
-                hint="Only fire once this far over your resting rate"
-              />
-              <UiSlider
-                v-model="guard.riseBpm"
-                label="Climb"
-                :min="4"
-                :max="30"
-                :step="1"
-                unit=" bpm / 15 s"
-                :reset="10"
-                tone="danger"
-                hint="…and only while rising at least this fast"
-              />
-              <UiSlider
-                :model-value="guard.lowerPerEdgeBpm ?? 0"
-                label="Sooner after each edge"
-                :min="0"
-                :max="10"
-                :step="1"
-                :format="lowerFormat"
-                :reset="0"
-                tone="danger"
-                :hint="`Lowers the line by this much for every edge this session, as you get closer: ${MAX_LINE_DROP} bpm at most, never under 5. A new session starts from the top again.`"
-                @update:model-value="guard.lowerPerEdgeBpm = $event"
-              />
-              <div class="gap-2 grid grid-cols-2">
-                <UiSlider v-model="guard.hysteresisBpm" label="Re-arm below" :min="2" :max="20" :step="1" unit=" bpm" :reset="6" />
-                <UiSlider v-model="guard.refractorySec" label="Then wait" :min="15" :max="300" :step="5" unit=" s" :reset="60" />
+        <UiSwitch
+          v-model="guard.enabled"
+          size="sm"
+          tone="danger"
+          label="Edge when it spikes"
+          :hint="guard.enabled ? guardSummary : 'Calls an edge when your heart rate climbs fast above resting'"
+        />
+        <Transition name="t-collapse">
+          <div v-if="guard.enabled">
+            <div class="min-h-0 overflow-hidden">
+              <div class="pt-0.5 flex flex-col gap-2.5">
+                <UiSlider
+                  v-model="guard.aboveRestBpm"
+                  label="Above resting"
+                  :min="8"
+                  :max="50"
+                  :step="1"
+                  unit=" bpm"
+                  :reset="20"
+                  tone="danger"
+                  hint="Only fire once this far over your resting rate"
+                />
+                <UiSlider
+                  v-model="guard.riseBpm"
+                  label="Climb"
+                  :min="4"
+                  :max="30"
+                  :step="1"
+                  unit=" bpm / 15 s"
+                  :reset="10"
+                  tone="danger"
+                  hint="…and only while rising at least this fast"
+                />
+                <UiSlider
+                  :model-value="guard.lowerPerEdgeBpm ?? 0"
+                  label="Sooner after each edge"
+                  :min="0"
+                  :max="10"
+                  :step="1"
+                  :format="lowerFormat"
+                  :reset="0"
+                  tone="danger"
+                  :hint="`Lowers the line by this much for every edge this session, as you get closer: ${MAX_LINE_DROP} bpm at most, never under 5. A new session starts from the top again.`"
+                  @update:model-value="guard.lowerPerEdgeBpm = $event"
+                />
+                <div class="gap-2 grid grid-cols-2">
+                  <UiSlider v-model="guard.hysteresisBpm" label="Re-arm below" :min="2" :max="20" :step="1" unit=" bpm" :reset="6" />
+                  <UiSlider v-model="guard.refractorySec" label="Then wait" :min="15" :max="300" :step="5" unit=" s" :reset="60" />
+                </div>
+                <p class="hint">
+                  After firing it waits until your rate drops back under the threshold by the re-arm margin, and at least the wait time, before it can fire again.
+                </p>
               </div>
-              <p class="hint">
-                After firing it waits until your rate drops back under the threshold by the re-arm margin, and at least the wait time, before it can fire again.
-              </p>
             </div>
           </div>
-        </div>
-      </Transition>
+        </Transition>
+      </template>
 
       <div class="flex flex-col">
         <button
