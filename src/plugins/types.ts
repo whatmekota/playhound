@@ -130,7 +130,7 @@ export interface PluginStatus {
 export interface HeartReading {
   /** Smoothed beats a minute. */
   bpm: number
-  /** Resting rate, learned over the session; null until there is enough to tell. */
+  /** Resting rate: the one set by hand (Device → Heart rate), else learned over the session; null until there is enough to tell. */
   baseline: number | null
   /** 0–1, how far above resting. */
   arousal: number

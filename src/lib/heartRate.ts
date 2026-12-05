@@ -203,6 +203,50 @@ export function createHeartRateProcessor(opts: Partial<HeartRateOptions> = {}) {
   return { push, reset }
 }
 
+// ─── Resting rate ────────────────────────────────────────────────────────────
+
+/**
+ * Resting heart rate: as measured (the default), or a number set by hand for
+ * someone who knows theirs, or whose measured one comes out wrong (a session
+ * that starts already worked up).
+ */
+export interface HeartRestSettings {
+  manual: boolean
+  /** Used while `manual` is on. */
+  bpm: number
+}
+
+export const REST_MIN = 35
+export const REST_MAX = 120
+export const DEFAULT_REST: HeartRestSettings = { manual: false, bpm: 65 }
+
+/** The resting rate everything uses: the one set by hand when there is one, else as measured. */
+export function restingRate(measured: number | null, s: HeartRestSettings | null | undefined): number | null {
+  if (s?.manual && Number.isFinite(s.bpm))
+    return Math.round(Math.max(REST_MIN, Math.min(REST_MAX, s.bpm)))
+  return measured
+}
+
+// ─── Lines that come down as you get closer ─────────────────────────────────
+
+/** However many edges, a heart line comes down by this much at most. */
+export const MAX_LINE_DROP = 30
+/** …and never closer to resting than this. */
+export const LINE_FLOOR_OVER_REST = 5
+
+/**
+ * A heart line (bpm, or bpm over resting) lowered by `perEdge` for each edge
+ * this session, so that closer to the edge it fires sooner. It comes down
+ * MAX_LINE_DROP at most, and not below `floor`; a line already set under the
+ * floor stays where it was set.
+ */
+export function lowerLine(value: number, perEdge: number | undefined, edges: number, floor: number): number {
+  if (!perEdge || perEdge <= 0 || edges <= 0)
+    return value
+  const lowered = value - Math.min(MAX_LINE_DROP, perEdge * edges)
+  return Math.max(Math.min(value, floor), lowered)
+}
+
 // ─── Guard ───────────────────────────────────────────────────────────────────
 
 export interface HeartGuardSettings {
@@ -215,6 +259,8 @@ export interface HeartGuardSettings {
   hysteresisBpm: number
   /** And never twice within this many seconds. */
   refractorySec: number
+  /** After each edge this session, fire this many beats sooner (lowerLine). 0: off; absent in settings saved before it. */
+  lowerPerEdgeBpm?: number
 }
 
 export const DEFAULT_GUARD: HeartGuardSettings = {
@@ -223,6 +269,7 @@ export const DEFAULT_GUARD: HeartGuardSettings = {
   riseBpm: 10,
   hysteresisBpm: 6,
   refractorySec: 60,
+  lowerPerEdgeBpm: 0,
 }
 
 export interface GuardState {
@@ -234,6 +281,11 @@ export interface GuardState {
 
 export function createGuardState(): GuardState {
   return { armed: true, firedAt: Number.NEGATIVE_INFINITY }
+}
+
+/** How far over resting the guard fires now, after lowering for the edges so far. */
+export function guardLine(s: HeartGuardSettings, edges: number): number {
+  return lowerLine(s.aboveRestBpm, s.lowerPerEdgeBpm, edges, LINE_FLOOR_OVER_REST)
 }
 
 /**
@@ -248,10 +300,12 @@ export function stepGuard(
   state: GuardState,
   r: Pick<HeartRateReading, 'at' | 'bpm' | 'baseline' | 'rise'>,
   s: HeartGuardSettings,
+  /** Edges this session, for lowerPerEdgeBpm. */
+  edges = 0,
 ): { state: GuardState, fire: boolean } {
   if (!s.enabled || r.baseline === null)
     return { state, fire: false }
-  const threshold = r.baseline + s.aboveRestBpm
+  const threshold = r.baseline + guardLine(s, edges)
   let armed = state.armed
   if (!armed && r.bpm < threshold - s.hysteresisBpm)
     armed = true

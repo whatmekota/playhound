@@ -21,6 +21,7 @@ import { useVibeSync } from '~/composables/useVibeSync'
 import { useDeviceLatency } from '~/composables/useVideoSync'
 import { webSerial } from '~/lib/browserApi'
 import { HANDY_OTA_URL } from '~/lib/handy'
+import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/lib/heartRate'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
 import { DEFAULT_VIBE, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
@@ -28,6 +29,7 @@ import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useStatsStore } from '~/stores/statsStore'
 import { useUiStore } from '~/stores/uiStore'
 
 // Device config is read from storage once per page load. The inspector can be
@@ -341,8 +343,38 @@ const beatStyle = computed(() =>
   heart.status === 'connected' && heart.bpm ? { animationDuration: `${(60 / heart.bpm).toFixed(3)}s` } : undefined)
 
 const guard = hr.guard
-const guardSummary = computed(() =>
-  `Edges at ${guard.value.aboveRestBpm}+ above resting, climbing ${guard.value.riseBpm} in 15 s`)
+const stats = useStatsStore()
+/** Edges this session, for a guard that fires sooner after each. */
+const guardEdges = computed(() => (guard.value.lowerPerEdgeBpm ? stats.edgesThisSession() : 0))
+const guardSummary = computed(() => {
+  const now = guardLine(guard.value, guardEdges.value)
+  const n = guardEdges.value
+  const at = now === guard.value.aboveRestBpm ? `${now}` : `${now} (from ${guard.value.aboveRestBpm}, ${n} ${n === 1 ? 'edge' : 'edges'} in)`
+  return `Edges at ${at}+ above resting, climbing ${guard.value.riseBpm} in 15 s`
+})
+const lowerFormat = (v: number) => (v ? `${v} bpm` : 'Off')
+
+/** Resting rate: measured, or set by hand for everything that goes by it. */
+const rest = hr.rest
+const REST_MODES = [
+  { value: 'measured' as const, label: 'Measured' },
+  { value: 'manual' as const, label: 'Set by hand' },
+]
+const restMode = computed({
+  get: () => (rest.value.manual ? 'manual' : 'measured'),
+  set: (v: 'measured' | 'manual') => {
+    // Starting from what was measured is a better guess than a stock number.
+    const measured = heart.measuredBaseline
+    rest.value = { manual: v === 'manual', bpm: v === 'manual' && measured !== null ? measured : rest.value.bpm }
+  },
+})
+const restHint = computed(() => {
+  if (rest.value.manual)
+    return 'Arousal, the spike guard, rules and plugins go by this one.'
+  return heart.measuredBaseline !== null
+    ? `${heart.measuredBaseline} bpm, from the calmest part of the last ten minutes.`
+    : 'Learned from the calmest part of the last ten minutes, about a minute after connecting.'
+})
 
 async function connectHeart() {
   await hr.connect()
@@ -1220,7 +1252,7 @@ const logOpen = ref(false)
       </div>
 
       <div v-if="heart.status === 'connected'" class="gap-2 grid grid-cols-3 animate-fade-in">
-        <UiStat size="sm" label="Resting" :value="heart.baseline ?? '…'" :hint="heart.baseline === null ? 'Learning, about a minute' : undefined" />
+        <UiStat size="sm" label="Resting" :value="heart.baseline ?? '…'" :hint="rest.manual ? 'Set by hand' : heart.baseline === null ? 'Learning, about a minute' : undefined" />
         <UiStat
           size="sm"
           label="Above rest"
@@ -1266,6 +1298,26 @@ const logOpen = ref(false)
         <span class="min-w-0">{{ heart.error }}</span>
       </div>
 
+      <div class="flex flex-col gap-2">
+        <div class="flex gap-2 items-center">
+          <div class="flex flex-1 flex-col gap-0.5 min-w-0">
+            <span class="text-[12.5px] text-fg">Resting rate</span>
+            <span class="hint">{{ restHint }}</span>
+          </div>
+          <UiSegmented v-model="restMode" :options="REST_MODES" size="xs" />
+        </div>
+        <UiSlider
+          v-if="rest.manual"
+          v-model="rest.bpm"
+          :min="REST_MIN"
+          :max="REST_MAX"
+          :step="1"
+          unit=" bpm"
+          :reset="heart.measuredBaseline ?? DEFAULT_REST.bpm"
+          tone="danger"
+        />
+      </div>
+
       <div class="divider-x" />
 
       <UiSwitch
@@ -1300,6 +1352,18 @@ const logOpen = ref(false)
                 :reset="10"
                 tone="danger"
                 hint="…and only while rising at least this fast"
+              />
+              <UiSlider
+                :model-value="guard.lowerPerEdgeBpm ?? 0"
+                label="Sooner after each edge"
+                :min="0"
+                :max="10"
+                :step="1"
+                :format="lowerFormat"
+                :reset="0"
+                tone="danger"
+                :hint="`Lowers the line by this much for every edge this session, as you get closer: ${MAX_LINE_DROP} bpm at most, never under 5. A new session starts from the top again.`"
+                @update:model-value="guard.lowerPerEdgeBpm = $event"
               />
               <div class="gap-2 grid grid-cols-2">
                 <UiSlider v-model="guard.hysteresisBpm" label="Re-arm below" :min="2" :max="20" :step="1" unit=" bpm" :reset="6" />

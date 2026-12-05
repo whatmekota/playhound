@@ -4,8 +4,11 @@ import {
   createGuardState,
   createHeartRateProcessor,
   DEFAULT_GUARD,
+  lowerLine,
+  MAX_LINE_DROP,
   parseHeartRateMeasurement,
   percentile,
+  restingRate,
   stepGuard,
 } from '../src/lib/heartRate'
 
@@ -154,5 +157,38 @@ describe('guard', () => {
     expect(g.armed).toBe(true)
     expect(stepGuard(g, { at: at(10), bpm: 90, baseline: 60, rise: 20 }, S).fire).toBe(false)
     expect(stepGuard(g, { at: at(31), bpm: 90, baseline: 60, rise: 20 }, S).fire).toBe(true)
+  })
+})
+
+describe('resting rate', () => {
+  it('is the measured one unless one is set by hand', () => {
+    expect(restingRate(64, { manual: false, bpm: 50 })).toBe(64)
+    expect(restingRate(null, null)).toBeNull()
+    expect(restingRate(64, { manual: true, bpm: 58 })).toBe(58)
+    expect(restingRate(null, { manual: true, bpm: 58 })).toBe(58)
+    // A hand-edited setting stays in a range that is a resting rate.
+    expect(restingRate(64, { manual: true, bpm: 300 })).toBe(120)
+  })
+})
+
+describe('lines that come down per edge', () => {
+  it('lower by the step for each edge, then stop at the cap or the floor', () => {
+    expect(lowerLine(130, 0, 5, 70)).toBe(130)
+    expect(lowerLine(130, 3, 0, 70)).toBe(130)
+    expect(lowerLine(130, 3, 2, 70)).toBe(124)
+    expect(lowerLine(130, 5, 20, 0)).toBe(130 - MAX_LINE_DROP)
+    expect(lowerLine(90, 5, 20, 70)).toBe(70)
+    // Set under the floor already: left where it was set, never raised.
+    expect(lowerLine(60, 5, 3, 70)).toBe(60)
+  })
+
+  it('let the guard fire sooner after edges', () => {
+    const S = { ...DEFAULT_GUARD, enabled: true, aboveRestBpm: 20, riseBpm: 10, lowerPerEdgeBpm: 4 }
+    const r = { at: 0, bpm: 75, baseline: 60, rise: 12 }
+    expect(stepGuard(createGuardState(), r, S, 0).fire).toBe(false)
+    // Two edges in: 20 − 8 = 12 over resting, and 75 is 15 over.
+    expect(stepGuard(createGuardState(), r, S, 2).fire).toBe(true)
+    // Settings saved before the step existed lower nothing.
+    expect(stepGuard(createGuardState(), r, { ...S, lowerPerEdgeBpm: undefined }, 5).fire).toBe(false)
   })
 })

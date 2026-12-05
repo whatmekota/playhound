@@ -213,6 +213,17 @@ export const useStatsStore = defineStore('stats', () => {
   /** Edges called since the app started (or the log was cleared). */
   const sessionEdges = computed(() => control.edges.length)
 
+  /**
+   * Edges in the running session, as its log has them (0 with none): what
+   * rules count, and what heart lines that come down after each edge go by.
+   * A new session starts again from 0.
+   */
+  function edgesThisSession(now = Date.now()): number {
+    const start = sessionStartedAt(now)
+    const last = history.value.sessions.at(-1)
+    return start !== null && last?.start === start ? last.edges.length : 0
+  }
+
   /** Every edge ever logged on a video, for timeline markers and the stats view. */
   function edgesFor(videoName: string | null | undefined): FinishEvent[] {
     return videoName ? stats.value[videoName]?.edgeEvents ?? [] : []
@@ -255,6 +266,7 @@ export const useStatsStore = defineStore('stats', () => {
     history,
     finishSeq,
     sessionEdges,
+    edgesThisSession,
     startSession,
     endSession,
     recordFinish,

@@ -1,14 +1,15 @@
 /// <reference types="web-bluetooth" />
 import type { Ref } from 'vue'
-import type { HeartGuardSettings, HeartRateReading } from '~/lib/heartRate'
+import type { HeartGuardSettings, HeartRateReading, HeartRestSettings } from '~/lib/heartRate'
 import { useLocalStorage } from '@vueuse/core'
-import { effectScope, reactive, readonly, ref, shallowRef, triggerRef } from 'vue'
+import { effectScope, reactive, readonly, ref, shallowRef, triggerRef, watch } from 'vue'
 import { desktop } from '~/lib/browserApi'
-import { createGuardState, createHeartRateProcessor, DEFAULT_GUARD, parseHeartRateMeasurement, stepGuard } from '~/lib/heartRate'
+import { arousalFrom, createGuardState, createHeartRateProcessor, DEFAULT_GUARD, DEFAULT_HR_OPTIONS, DEFAULT_REST, parseHeartRateMeasurement, restingRate, stepGuard } from '~/lib/heartRate'
 import { KEYS } from '~/lib/persist'
 import { MISSING } from '~/lib/platform'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useStatsStore } from '~/stores/statsStore'
 import { toast } from './useToast'
 
 /**
@@ -54,7 +55,10 @@ const state = reactive({
   bpm: null as number | null,
   /** Last value the monitor sent. */
   raw: null as number | null,
+  /** Resting rate everything goes by: the one set by hand (Device → Heart rate), else `measuredBaseline`. */
   baseline: null as number | null,
+  /** Resting rate as measured from the readings; null while it is still learning. */
+  measuredBaseline: null as number | null,
   /** 0–1, how far above resting. */
   arousal: 0,
   /** Smoothed beats gained over the last ~15 s. */
@@ -101,6 +105,7 @@ let onReading: (r: HeartRateReading) => void = () => {}
 let remember: (d: BluetoothDevice) => void = () => {}
 interface SavedDevice { id: string, name: string }
 let guardSettings: Ref<HeartGuardSettings> = ref({ ...DEFAULT_GUARD })
+let restSettings: Ref<HeartRestSettings> = ref({ ...DEFAULT_REST })
 let savedDevice: Ref<SavedDevice | null> = ref(null)
 
 // ─── Readings for plugins, and heart rate a plugin supplies ─────────────────
@@ -406,7 +411,17 @@ async function restore() {
 function setup() {
   const session = useSessionControlStore()
   const player = usePlayerStore()
+  const stats = useStatsStore()
   guardSettings = useLocalStorage<HeartGuardSettings>(KEYS.heartGuard.key, { ...DEFAULT_GUARD }, { mergeDefaults: true })
+  restSettings = useLocalStorage<HeartRestSettings>(KEYS.heartRest.key, { ...DEFAULT_REST }, { mergeDefaults: true })
+
+  /** Resting rate and arousal from the measured one and the setting, so a resting rate set by hand counts everywhere. */
+  function applyResting(bpm: number | null) {
+    state.baseline = restingRate(state.measuredBaseline, restSettings.value)
+    state.arousal = bpm === null ? 0 : arousalFrom(bpm, state.baseline, DEFAULT_HR_OPTIONS.arousalSpanBpm)
+  }
+  // Changed in the panel: at once, not with the next beat.
+  watch(restSettings, () => applyResting(state.bpm), { deep: true, immediate: true })
   savedDevice = useLocalStorage<SavedDevice | null>(KEYS.heartDevice.key, null, {
     serializer: { read: v => (v ? JSON.parse(v) : null), write: v => JSON.stringify(v) },
   })
@@ -417,8 +432,8 @@ function setup() {
 
   onReading = (r) => {
     state.bpm = Math.round(r.bpm)
-    state.baseline = r.baseline === null ? null : Math.round(r.baseline)
-    state.arousal = r.arousal
+    state.measuredBaseline = r.baseline === null ? null : Math.round(r.baseline)
+    applyResting(r.bpm)
     state.rise = r.rise
 
     if (r.at - lastPointAt >= 1000) {
@@ -453,7 +468,7 @@ function setup() {
       }
     }
 
-    const step = stepGuard(guardState, r, guardSettings.value)
+    const step = stepGuard(guardState, { ...r, baseline: state.baseline }, guardSettings.value, stats.edgesThisSession())
     guardState = step.state
     if (step.fire) {
       state.guardFiredAt = Date.now()
@@ -483,6 +498,7 @@ export function useHeartRate() {
     heartSparkline,
     heartTimeline,
     guard: guardSettings,
+    rest: restSettings,
     savedDevice,
     connect,
     reconnect,
