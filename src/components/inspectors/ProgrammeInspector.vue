@@ -2,6 +2,7 @@
 import type { ClipOrder, PhaseKind, Programme, ProgrammePhase, RunShape, VideoSwitch } from '~/lib/programme'
 import type { ReelClip } from '~/lib/reel'
 import type { VideoEntry } from '~/stores/libraryStore'
+import { useLocalStorage } from '@vueuse/core'
 import { computed, onMounted, ref, useId } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -18,6 +19,7 @@ import UiStat from '~/components/ui/UiStat.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { toast } from '~/composables/useToast'
+import { KEYS } from '~/lib/persist'
 import { frameAt, frameStyle, getStrip } from '~/lib/previews'
 import {
   cloneProgramme,
@@ -221,6 +223,9 @@ function clipState(k: number): 'played' | 'current' | 'planned' {
 
 const reelVideos = computed(() => new Set(prog.reel.map(c => c.video)).size)
 const reelSummary = computed(() => reelShown.value ? `${prog.reel.length} clips · ${reelVideos.value} videos` : '')
+/** The reel's clips and the video plan fold away, and stay how they were left. */
+const reelOpen = useLocalStorage(KEYS.programmeOpenReel.key, true)
+const planOpen = useLocalStorage(KEYS.programmeOpenPlan.key, true)
 
 /** The intensity colour of a clip on the strip: stronger accent for harder clips. */
 const clipFill = (v: number) => `color-mix(in srgb, var(--accent) ${Math.round(25 + v * 75)}%, var(--bg-850))`
@@ -710,7 +715,14 @@ const edgeLine = computed(() => {
     </Transition>
 
     <!-- ─── Highlight reel ────────────────────────────────────────────────── -->
-    <UiSection title="Highlight reel" icon="i-carbon-video-player" :summary="reelSummary" :live="live && prog.mode === 'reel'">
+    <UiSection
+      v-model:open="reelOpen"
+      title="Highlight reel"
+      icon="i-carbon-video-player"
+      :summary="reelSummary || (ix.running ? `Indexing ${ix.done} / ${ix.total}` : '')"
+      :live="live && prog.mode === 'reel'"
+      collapsible
+    >
       <template #actions>
         <UiButton
           v-if="reelShown"
@@ -844,10 +856,12 @@ const edgeLine = computed(() => {
     <Transition name="t-fade">
       <UiSection
         v-if="prog.plan && (prog.active || prog.finished) && prog.mode === 'videos'"
+        v-model:open="planOpen"
         title="Video plan"
         icon="i-carbon-video"
         :summary="`${prog.log.length} played`"
         :live="live"
+        collapsible
       >
         <p v-if="!prog.log.length" class="hint">
           Nothing played yet. Start a video, or let a phase change pick one.

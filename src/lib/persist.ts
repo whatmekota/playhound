@@ -204,6 +204,8 @@ export const KEYS = {
   hypnoOpenFlash: def('ph:ui.hypno.flashOpen', 'ui', 'Hypno sections'),
   directorOpenHow: def('ph:ui.director.howOpen', 'ui', 'Director sections'),
   directorOpenCoverage: def('ph:ui.director.coverageOpen', 'ui', 'Director sections'),
+  programmeOpenReel: def('ph:ui.programme.reelOpen', 'ui', 'Programme sections'),
+  programmeOpenPlan: def('ph:ui.programme.planOpen', 'ui', 'Programme sections'),
   androidErrors: def('ph:android.errors', 'ui', 'Android app: recent errors in the page, for a crash report'),
   androidBleDevices: def('ph:android.bleDevices', 'setting', 'Android app: Bluetooth devices picked before, to reconnect without asking'),
   androidNotifyAsked: def('ph:android.notifyAsked', 'ui', 'Android app: notification permission asked once'),
