@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { AudioVisual } from '~/composables/useAudioVisual'
 import type { DesktopDisplay } from '~/lib/browserApi'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
@@ -9,7 +8,6 @@ import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
 import { playerChrome } from '~/composables/playerChrome'
-import { AUDIO_VISUALS, useAudioVisual } from '~/composables/useAudioVisual'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useLoopSection } from '~/composables/useLoopSection'
@@ -51,6 +49,7 @@ import ExternalPlaybackCard from './ExternalPlaybackCard.vue'
 import FunscriptTimeline from './FunscriptTimeline.vue'
 import NowPlayingActions from './NowPlayingActions.vue'
 import PhoneStrip from './PhoneStrip.vue'
+import PictureSwitcher from './PictureSwitcher.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import SbsViewer from './SbsViewer.vue'
 import SubtitleText from './SubtitleText.vue'
@@ -216,11 +215,6 @@ function togglePopout() {
   void popout.toggle(videoAspect())
 }
 const heatmap = useLocalStorage(KEYS.timelineHeatmap.key, true)
-/** What the stage shows with an audio file (AudioStage draws it). */
-const audioVisual = useAudioVisual()
-function setAudioVisual(v: AudioVisual) {
-  audioVisual.value = v
-}
 /** The end-of-video card, while it counts down. */
 const upNext = ref<{ entry: VideoEntry, directed: boolean, key: number } | null>(null)
 /** In-player menu open in fullscreen or the pop-out (popovers cannot show there). */
@@ -623,13 +617,15 @@ function onPointerLeave(e: PointerEvent) {
 
 /** A menu over the title (add to playlist, more) or a dialog from one is open. */
 const menusBusy = ref(false)
+/** The phone's "what to show" list is open. */
+const pictureBusy = ref(false)
 
 /** Shown on their own: just moved, resting on them, or paused. H overrules these. */
 const chromeWanted = computed(() =>
   !hiddenByKey.value && (awake.value || (overChrome.value && lingering.value) || !player.isPlaying))
 const chromeVisible = computed(() =>
   hasVideo.value && !isMini.value
-  && (chromeWanted.value || fsMenu.value !== null || !!upNext.value || menusBusy.value))
+  && (chromeWanted.value || fsMenu.value !== null || !!upNext.value || menusBusy.value || pictureBusy.value))
 /** The pop-out's own bars, outside fullscreen. They show with no video too, to close it by. */
 const popChrome = computed(() => popped.value && !player.isFullscreen
   && (chromeWanted.value || !hasVideo.value || fsMenu.value !== null))
@@ -937,9 +933,21 @@ watchEffect(() => {
   }
   player.pictureRect = containRect(W, H, vw, vh)
 })
+/**
+ * The title row's height, kept while it is hidden: the audio stage starts
+ * under it in a phone's portrait player, where there is room to spare.
+ */
+const headerRow = ref<HTMLElement | null>(null)
+const { height: headerRowH } = useElementSize(headerRow, undefined, { box: 'border-box' })
+const headerHeight = ref(0)
+watch(headerRowH, (h) => {
+  if (h)
+    headerHeight.value = Math.ceil(h)
+})
 const controlsInset = computed(() => {
   const r = player.pictureRect
   return {
+    '--ph-header-height': `${headerHeight.value}px`,
     '--ph-controls-top': `${chromeVisible.value && !popped.value ? 64 : 0}px`,
     '--ph-controls-bottom': `${subLift.value}px`,
     '--ph-picture-left': `${r ? r.x : 0}px`,
@@ -1499,7 +1507,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
             v-if="chromeVisible && !popped"
             class="vp-shadow pb-6 pointer-events-none inset-x-0 top-0 absolute z-20 from-black/50 to-transparent bg-gradient-to-b"
           >
-            <div class="px-5 pt-4 flex gap-3 items-start">
+            <div ref="headerRow" class="px-5 pt-4 flex gap-3 items-start">
               <Transition name="vp-title" mode="out-in">
                 <div :key="playback.trackSeq" class="flex-1 min-w-0">
                   <h2 class="text-[16px] text-white tracking-[-0.01em] font-semibold truncate drop-shadow">
@@ -1542,26 +1550,9 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   </div>
                 </div>
               </Transition>
-              <!-- An audio file: what to show with it, kept for every track. -->
-              <div
-                v-if="player.audioOnly"
-                class="p-0.5 rounded-full bg-black/35 flex gap-0.5 pointer-events-auto backdrop-blur-md"
-                role="group"
-                aria-label="What to show with the track"
-              >
-                <UiIconButton
-                  v-for="v in AUDIO_VISUALS"
-                  :key="v.value"
-                  :icon="v.icon"
-                  :label="`${v.label}: ${v.hint.toLowerCase()}`"
-                  variant="glass"
-                  size="md"
-                  tip="bottom"
-                  class="!rounded-full"
-                  :active="audioVisual === v.value"
-                  @click="setAudioVisual(v.value)"
-                />
-              </div>
+              <!-- What to show: the video, or the slideshow, wall, hypno or cover in its
+                   place (kept per video); an audio file's choice is kept for every track. -->
+              <PictureSwitcher v-if="hasMedia" v-model:busy="pictureBusy" />
               <UiIconButton
                 v-if="playback.currentEntry"
                 :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"

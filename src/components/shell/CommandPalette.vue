@@ -13,6 +13,7 @@ import { openFaceWindow } from '~/composables/useFaceScreen'
 import { useSessionActions } from '~/composables/useSessionActions'
 import { useSessionMood } from '~/composables/useSessionMood'
 import { toast } from '~/composables/useToast'
+import { useVideoPicture, VIDEO_PICTURES } from '~/composables/useVideoPicture'
 import { useAndroidBack } from '~/lib/android/back'
 import { offeredHere } from '~/lib/android/features'
 import { plural } from '~/lib/entryInfo'
@@ -54,6 +55,7 @@ const session = useSessionActions()
 const control = useSessionControlStore()
 const player = usePlayerStore()
 const audioVisual = useAudioVisual()
+const picture = useVideoPicture()
 const playback = usePlaybackStore()
 const queue = useQueueStore()
 const library = useLibraryStore()
@@ -172,6 +174,13 @@ const commands = computed<Item[]>(() => {
     ...(player.audioOnly && loaded
       ? AUDIO_VISUALS.map<Item>(v => ({ id: `cmd:audio-visual:${v.value}`, kind: 'command', label: `Show with the track: ${v.label}`, hint: v.hint, icon: v.icon, keywords: 'audio visual stage slideshow wall hypno cover picture', on: audioVisual.value === v.value, run: () => {
           audioVisual.value = v.value
+          ui.openView('player')
+        } }))
+      : []),
+    // With a video: the video itself, or something in place of its picture.
+    ...(!player.audioOnly && loaded && player.videoKind !== 'external'
+      ? VIDEO_PICTURES.map<Item>(v => ({ id: `cmd:video-picture:${v.value}`, kind: 'command', label: `Show for this video: ${v.label}`, hint: v.hint, icon: v.icon, keywords: 'video picture stage slideshow wall hypno cover instead still', on: picture.choice.value === v.value, run: () => {
+          picture.set(v.value)
           ui.openView('player')
         } }))
       : []),

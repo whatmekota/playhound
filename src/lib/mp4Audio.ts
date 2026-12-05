@@ -268,8 +268,11 @@ export function parseMoov(bytes: Uint8Array): Mp4AudioTrack | null {
   }
 }
 
-/** The audio track of an MP4 / MOV / M4A file, or null when it has none this can read. */
-export async function readMp4AudioTrack(src: ByteSource): Promise<Mp4AudioTrack | null> {
+/**
+ * A file's ftyp and moov boxes, the index of every sample, read on their
+ * own; null for a fragmented file or one that is not an MP4 / MOV.
+ */
+export async function readMoovBytes(src: ByteSource): Promise<Uint8Array | null> {
   const boxes = await topLevelBoxes(src)
   if (!boxes || boxes.some(b => b.type === 'moof'))
     return null
@@ -285,6 +288,14 @@ export async function readMp4AudioTrack(src: ByteSource): Promise<Mp4AudioTrack 
   const bytes = new Uint8Array(head.length + body.length)
   bytes.set(head)
   bytes.set(body, head.length)
+  return bytes
+}
+
+/** The audio track of an MP4 / MOV / M4A file, or null when it has none this can read. */
+export async function readMp4AudioTrack(src: ByteSource): Promise<Mp4AudioTrack | null> {
+  const bytes = await readMoovBytes(src)
+  if (!bytes)
+    return null
   try {
     return parseMoov(bytes)
   }

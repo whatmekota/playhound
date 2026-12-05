@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import type { AudioVisual } from '~/composables/useAudioVisual'
+import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AudioSlideshow from '~/components/player/AudioSlideshow.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
+import SetupQuickList from '~/components/views/SetupQuickList.vue'
 import SlideshowStage from '~/components/views/SlideshowStage.vue'
 import WallStage from '~/components/views/WallStage.vue'
 import { useAudioVisual } from '~/composables/useAudioVisual'
+import { useCompactLayout } from '~/composables/useCompactLayout'
+import { useVideoPicture } from '~/composables/useVideoPicture'
 import { fileSource, findCover } from '~/lib/audioCover'
 import { effectiveMeta } from '~/lib/entryInfo'
 import { ensureThumb } from '~/lib/thumbs'
@@ -28,10 +33,13 @@ import { useUiStore } from '~/stores/uiStore'
  * sound or takes a click: clicks fall through to the player.
  *
  * `compact` is the mini player: just the cover, nothing that runs.
+ * `visual`: what to show over a video, picked for it in place of its
+ * picture (useVideoPicture); an audio file goes by the audio choice.
  */
-const props = defineProps<{ compact?: boolean }>()
+const props = defineProps<{ compact?: boolean, visual?: AudioVisual }>()
 
 const visual = useAudioVisual()
+const picture = useVideoPicture()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const ui = useUiStore()
@@ -47,7 +55,19 @@ const title = computed(() => entry.value?.basename ?? player.videoPath?.split(/[
 const creator = computed(() => (entry.value ? effectiveMeta(entry.value).creator : undefined))
 const cover = computed(() => entry.value?.thumbnailUrl ?? null)
 
-const shown = computed(() => (props.compact ? 'cover' : visual.value))
+const shown = computed(() => (props.compact ? 'cover' : props.visual ?? visual.value))
+
+/**
+ * A phone's player held upright is tall, with room to spare: the wall and
+ * the slideshow start under the title row there (VideoPlayer measures it),
+ * so its chips and buttons don't sit on the first tile. Held sideways, the
+ * title row lies over them and fades with the other controls, as it does
+ * over a video.
+ */
+const phone = useCompactLayout()
+const root = ref<HTMLElement | null>(null)
+const { width: boxW, height: boxH } = useElementSize(root)
+const below = computed(() => (phone.value && boxH.value > boxW.value ? { top: 'var(--ph-header-height, 0px)' } : {}))
 
 /**
  * The embedded cover at full size for the big Cover view (the library's
@@ -82,15 +102,15 @@ const passiveSlide = computed(() => slideshow.items[slideshow.currentIndex.value
 const fade = computed(() => ({ opacity: 1 - control.holdBack }))
 
 function showCover() {
-  visual.value = 'cover'
+  picture.set('cover')
 }
 </script>
 
 <template>
-  <div class="audio-stage bg-black inset-0 absolute overflow-hidden">
+  <div ref="root" class="audio-stage bg-black inset-0 absolute overflow-hidden">
     <!-- Slideshow -->
     <template v-if="shown === 'slideshow'">
-      <div v-if="slideshow.items.length" class="inset-0 absolute" :style="fade">
+      <div v-if="slideshow.items.length" class="inset-0 absolute" :style="[fade, below]">
         <AudioSlideshow v-if="!slideshowElsewhere" />
         <div v-else class="inset-0 absolute isolate">
           <SlideshowStage :item="passiveSlide" transition="fade" :overlays="slideshow.overlays.filter(o => o.enabled)" />
@@ -101,7 +121,7 @@ function showCover() {
           <UiEmpty
             icon="i-carbon-image"
             title="The slideshow is empty"
-            description="Add pictures or clips to the slideshow and they play here while the track does. Slides added from your disk stay until playhound closes."
+            :description="`Add pictures or clips to the slideshow and they play here while the ${props.visual ? 'video' : 'track'} does. Slides from your library and YouTube are kept; ones from your disk stay until playhound closes.`"
           >
             <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('slideshow')">
               Set up the slideshow
@@ -110,13 +130,14 @@ function showCover() {
               Show the cover
             </UiButton>
           </UiEmpty>
+          <SetupQuickList kind="slideshow" class="px-4 pb-5 -mt-1" />
         </div>
       </div>
     </template>
 
     <!-- Media wall -->
     <template v-else-if="shown === 'wall'">
-      <div v-if="wall.items.value.length" class="inset-0 absolute" :style="fade">
+      <div v-if="wall.items.value.length" class="inset-0 absolute" :style="[fade, below]">
         <WallStage :items="wall.items.value" />
       </div>
       <div v-else class="p-6 center inset-0 absolute">
@@ -124,7 +145,7 @@ function showCover() {
           <UiEmpty
             icon="i-carbon-image-copy"
             title="The media wall is empty"
-            description="Put pictures, clips or YouTube videos on the wall and they show here, muted, while the track plays."
+            :description="`Put pictures, clips or YouTube videos on the wall and they show here, muted, while the ${props.visual ? 'video' : 'track'} plays.`"
           >
             <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('wall')">
               Set up the wall
@@ -133,6 +154,7 @@ function showCover() {
               Show the cover
             </UiButton>
           </UiEmpty>
+          <SetupQuickList kind="wall" class="px-4 pb-5 -mt-1" />
         </div>
       </div>
     </template>

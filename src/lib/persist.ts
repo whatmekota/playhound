@@ -86,6 +86,7 @@ export const KEYS = {
   upNextDelay: def('ph:player.upNextDelay', 'setting', 'Countdown before the next video'),
   libraryPlay: def('ph:library.play', 'setting', 'Whether a video played from the library lines up the rest'),
   audioVisual: def('ph:player.audioVisual', 'setting', 'What the stage shows with an audio file'),
+  pictureByVideo: def('ph:player.pictureByVideo', 'setting', 'What shows for each video: the video itself, or a slideshow, the media wall, hypno or its cover'),
   subtitles: def('ph:player.subtitles', 'setting', 'Subtitles on/off, language and style'),
   motionConfig: def('ph:motion.config', 'setting', 'Motion source and limits'),
   motionMood: def('ph:motion.mood', 'setting', 'The mood playhound moves the device in, with no script'),

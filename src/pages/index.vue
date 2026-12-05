@@ -59,6 +59,7 @@ import { startUiScale } from '~/composables/useUiScale'
 import { startUpdates } from '~/composables/useUpdates'
 import { useVibeSync } from '~/composables/useVibeSync'
 import { clearTapTempo, tapState, tapTempo, useVideoBeat } from '~/composables/useVideoBeat'
+import { useVideoPicture } from '~/composables/useVideoPicture'
 import { useXrHost } from '~/composables/useXrHost'
 import { desktop, openVideoFile, storage } from '~/lib/browserApi'
 import { cancelFrame, requestFrame } from '~/lib/frames'
@@ -107,6 +108,8 @@ const sessionControl = useSessionControlStore()
 const subtitles = useSubtitleStore()
 const session = useSessionActions()
 const popout = usePopout()
+/** A video's picture can give way to the slideshow, the wall, hypno or its cover (AudioStage). */
+const picture = useVideoPicture()
 const plugins = usePluginStore()
 // Made here so it is listening (panic, a device dropping) whatever is open.
 const recorder = useRecordingStore()
@@ -601,8 +604,11 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
         >
           <VideoPlayer :mini="mini" @expand="ui.openView('player')" @close-mini="closeMini">
             <template #overlay>
-              <!-- An audio file has no picture: the visual picked for audio instead. -->
+              <!-- An audio file has no picture: the visual picked for audio instead.
+                   A video can have one in place of its picture too (not on the mini
+                   player: the video itself reads better that small). -->
               <AudioStage v-if="player.audioOnly && player.videoUrl" :compact="mini && !popout.active.value" />
+              <AudioStage v-else-if="picture.covering.value && !(mini && !popout.active.value)" :visual="picture.covering.value" />
               <!-- A video file with no picture here: which codec, and how to convert it. -->
               <NoPictureStage v-else-if="player.noPicture && player.videoUrl" :compact="mini && !popout.active.value" />
               <!-- Fades back with an edge, like everything else that stimulates. -->
