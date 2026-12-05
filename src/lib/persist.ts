@@ -52,6 +52,7 @@ export const KEYS = {
   esViews: def('ph:eroscripts.views', 'data', 'EroScripts saved views (filters and list mode)'),
   esDownloaded: def('ph:eroscripts.downloaded', 'data', 'EroScripts posts you have downloaded'),
   esCrawl: def('ph:eroscripts.indexPage', 'ui', 'EroScripts: the list page "Load older topics" continues from'),
+  esReadGate: def('ph:eroscripts.readGate', 'ui', 'EroScripts: rate-limit pause'),
   esAvatars: def('ph:eroscripts.avatars', 'ui', 'EroScripts author profile pictures, as the forum lists gave them'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),
@@ -227,9 +228,10 @@ export const ALL_KEYS: KeyDef[] = Object.values(KEYS)
  * Left out of backups and never written back from one. A backup is how you
  * get going again after erasing playhound for a forgotten PIN, so it must not
  * bring that PIN back with it; nor should importing one lock you out of the
- * copy it goes into.
+ * copy it goes into. The forum's rate-limit pause belongs to this machine
+ * too: a restore must not lift or replace it.
  */
-export const NOT_BACKED_UP: ReadonlySet<string> = new Set([KEYS.privacyPin.key, KEYS.privacyAttempts.key])
+export const NOT_BACKED_UP: ReadonlySet<string> = new Set([KEYS.privacyPin.key, KEYS.privacyAttempts.key, KEYS.esReadGate.key])
 
 const KNOWN = new Set(ALL_KEYS.map(k => k.key))
 

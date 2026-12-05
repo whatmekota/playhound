@@ -221,11 +221,22 @@ export function isNewSince(createdAt: string | null | undefined, since: number |
 
 // ─── Reads ───────────────────────────────────────────────────────────────────
 
-/** The read budget for the streamable check: the least time between two reads it makes, and the most topics one click checks. */
-export const FORUM_READ_GAP_MS = 1500
-export const STREAM_CHECK_MAX = 60
-/** "Load older topics" in All topics: the most list pages one click reads (the gap between them is FORUM_READ_GAP_MS). */
-export const INDEX_PAGES_MAX = 5
+/** The forum read budget, in one place. */
+export const FORUM_READ_BUDGET = {
+  /** The least time between two reads of one click's batch (streamable check, older topics, authors). */
+  gapMs: 1500,
+  /** The most topics one streamable check looks at. */
+  streamCheckMax: 60,
+  /** The most list pages one "Load older topics" click reads. */
+  indexPagesMax: 5,
+  /** The most pages of 50 an author pick reads. */
+  authorPages: 10,
+  /** After a 429 no forum read goes out: a minute, doubling up to an hour; a longer Retry-After wins. */
+  pause: { firstMs: 60_000, maxMs: 3_600_000 },
+}
+export const FORUM_READ_GAP_MS = FORUM_READ_BUDGET.gapMs
+export const STREAM_CHECK_MAX = FORUM_READ_BUDGET.streamCheckMax
+export const INDEX_PAGES_MAX = FORUM_READ_BUDGET.indexPagesMax
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
