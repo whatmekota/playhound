@@ -1,12 +1,12 @@
 import type { PostScript } from '~/lib/postScripts'
 import type { StreamSource } from '~/lib/streamHosts'
 import { reactive } from 'vue'
-import { recordDownload } from '~/composables/useDownloaded'
+import { downloadedMarks, recordDownload } from '~/composables/useDownloaded'
 import { pickDirectory } from '~/lib/browserApi'
 import { metaCredits } from '~/lib/chapterIndex'
 import { handleDb, videoMetaDb } from '~/lib/idb'
 import { isAndroidApp } from '~/lib/platform'
-import { baseNameFor, creatorToSave, downloadNames, videoExtFor, withCopyNumber } from '~/lib/postDownload'
+import { baseNameFor, creatorToSave, downloadNames, subtitleSaveNames, videoExtFor, withCopyNumber } from '~/lib/postDownload'
 import { editTagList, postTags } from '~/lib/tags'
 import { useLibraryStore } from '~/stores/libraryStore'
 
@@ -113,6 +113,8 @@ export interface DownloadRequest {
   /** The forum topic's title and cover, kept on its downloaded mark so the Downloaded list can show it. */
   topicTitle?: string
   topicImage?: string
+  /** The post's subtitle files for this video, saved beside it; fetching them failing costs them, not the download. */
+  subtitles?: { filenames: string[], fetch: () => Promise<File[]> }
 }
 
 /** What the scripts' own metadata names: their tags and their creators, in either spelling. */
@@ -150,6 +152,67 @@ async function tagSaved(videoName: string, req: DownloadRequest, files: File[]) 
     ...(req.url && !stored?.url ? { url: req.url } : {}),
     ...(creator ? { creator } : {}),
   })
+}
+
+const stemOf = (name: string) => name.replace(/\.[^.]+$/, '')
+
+/**
+ * Write a post's subtitles beside `videoName` in `dir`, never over a file
+ * that is there already. Returns the names written; a failed fetch writes
+ * none.
+ */
+async function writeSubtitles(dir: FileSystemDirectoryHandle, videoName: string, filenames: string[], fetchFiles: () => Promise<File[]>): Promise<string[]> {
+  let files: File[]
+  try {
+    files = await fetchFiles()
+  }
+  catch {
+    return []
+  }
+  const out: string[] = []
+  for (const [i, s] of subtitleSaveNames(stemOf(videoName), filenames).entries()) {
+    if (!files[i] || await exists(dir, s.saveAs))
+      continue
+    await writeFile(dir, s.saveAs, files[i])
+    out.push(s.saveAs)
+  }
+  return out
+}
+
+/**
+ * A downloaded post's subtitles, afterwards: saved beside the video it saved
+ * (`videoName`), found in the library folder or the downloads folder. Asks
+ * for nothing: a video in neither throws, saying so. Resolves to the names
+ * written (none when they were all there already).
+ */
+export async function saveSubtitlesBeside(topicId: number, videoName: string, filenames: string[], fetchFiles: () => Promise<File[]>): Promise<string[]> {
+  const places: FileSystemDirectoryHandle[] = []
+  const lib = await useLibraryStore().writableFolder()
+  if (lib)
+    places.push(lib)
+  let saved = await handleDb.get(DOWNLOADS_KEY).catch(() => undefined) as FileSystemDirectoryHandle | undefined
+  if (saved && isAndroidApp)
+    saved = (await import('~/lib/android/folders')).reviveTree(saved) as unknown as FileSystemDirectoryHandle
+  if (saved && await writable(saved))
+    places.push(saved)
+  let dir: FileSystemDirectoryHandle | null = null
+  for (const d of places) {
+    if (await exists(d, videoName)) {
+      dir = d
+      break
+    }
+  }
+  if (!dir)
+    throw new Error(`${videoName} isn't in your library folder or your downloads folder any more`)
+  const files = await fetchFiles()
+  const written = await writeSubtitles(dir, videoName, filenames, async () => files)
+  if (written.length) {
+    // Keep the post's mark (and when it was downloaded) up to date.
+    recordDownload(topicId, { phase: 'done' }, written, downloadedMarks.value[String(topicId)]?.at)
+    if (dir === lib)
+      void useLibraryStore().rescan()
+  }
+  return written
 }
 
 /** Start a download. Resolves when it is done, failed or cancelled; never throws. */
@@ -195,6 +258,8 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
       await writeFile(dir, s.saveAs, files[i])
       written.push(s.saveAs)
     }
+    if (req.subtitles?.filenames.length)
+      written.push(...await writeSubtitles(dir, names.video, req.subtitles.filenames, req.subtitles.fetch))
 
     const handle = await dir.getFileHandle(names.video, { create: true })
     written.push(names.video)

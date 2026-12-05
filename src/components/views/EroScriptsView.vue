@@ -13,13 +13,13 @@ import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
 import { rememberAvatars } from '~/composables/useAvatars'
 import { useCompactLayout } from '~/composables/useCompactLayout'
-import { isDownloaded } from '~/composables/useDownloaded'
+import { downloadedMarks, isDownloaded } from '~/composables/useDownloaded'
 import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useLikes } from '~/composables/useLikes'
-import { downloadPost, downloads } from '~/composables/usePostDownload'
+import { downloadPost, downloads, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
@@ -30,14 +30,17 @@ import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
 import { firstPostLike } from '~/lib/likes'
+import { MEDIA_EXT } from '~/lib/mediaFiles'
 import { oncePerTick } from '~/lib/oncePerTick'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
+import { subtitlesForVideo } from '~/lib/postDownload'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
 import { crawledLinkTitle, detectStreamHost } from '~/lib/streamHosts'
+import { SUBTITLE_EXT } from '~/lib/subtitles'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
@@ -66,6 +69,8 @@ interface ESTopic {
   /** The first post, which a like goes to; known once the post is opened. */
   likePost?: number
   funscriptUrls?: FunscriptEntry[]
+  /** Subtitle files in the post (.srt, .vtt, .ass), saved beside a downloaded video. */
+  subtitleUrls?: { url: string, filename: string }[]
   videoLinks?: VideoLink[]
   loading?: boolean
 }
@@ -1247,6 +1252,7 @@ async function loadDetail(topic: ESTopic) {
       entries.push({ url: proxied, filename: name, axis: guessAxisFromFilename(name), axisDetected: true })
     }
     topic.funscriptUrls = entries
+    topic.subtitleUrls = postSubtitles(div, first)
     topic.videoLinks = detectVideoLinks(first.cooked)
     for (const vl of topic.videoLinks)
       vl.match = entries.map(e => e.filename)
@@ -1405,16 +1411,11 @@ const isPd = (url: string) => url.startsWith(`${PROXY}/pd/`)
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /**
- * The post's scripts that go with this video, each with its axis. Names are
- * only compared among the scripts: the video's name rarely matches theirs.
+ * Where this video sits among the videos it came with: the post's own, or
+ * the ones of the reply it was posted in. Their names settle which set of
+ * scripts (and subtitles) goes with which.
  */
-function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string }[] {
-  const all = topic.funscriptUrls ?? []
-  if (!all.length)
-    return []
-  // Where this video sits among the videos it came with: the post's own, or
-  // the ones of the reply it was posted in. Their names settle which set of
-  // scripts goes with which.
+function placeOf(topic: ESTopic, link: VideoLink): { index: number, titles: string[] } {
   const group = link.from ? [link] : (topic.videoLinks ?? []).filter(v => !v.from)
   let index = 0
   const titles: string[] = []
@@ -1426,8 +1427,96 @@ function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, s
     else
       titles.push(chosenTitle(vl, ''))
   }
+  return { index, titles }
+}
+
+/**
+ * The post's scripts that go with this video, each with its axis. Names are
+ * only compared among the scripts: the video's name rarely matches theirs.
+ */
+function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string }[] {
+  const all = topic.funscriptUrls ?? []
+  if (!all.length)
+    return []
+  const { index, titles } = placeOf(topic, link)
   const picked = scriptsForVideo(classifyPostScripts(all.map(e => e.filename)), { title: chosenTitle(link, ''), index, count: titles.length, titles })
   return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix }))
+}
+
+/** The post's subtitle files: links whose text or address names one, and uploads to the forum. */
+function postSubtitles(div: HTMLElement, first: ESPost): { url: string, filename: string }[] {
+  const out = new Map<string, { url: string, filename: string }>()
+  for (const a of div.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const url = forumUrl(a.getAttribute('href')!)
+    const text = a.textContent?.trim() ?? ''
+    const fromUrl = decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? '')
+    const filename = SUBTITLE_EXT.test(text) ? text : SUBTITLE_EXT.test(fromUrl) ? fromUrl : ''
+    if (filename)
+      out.set(toProxyUrl(url), { url: toProxyUrl(url), filename })
+  }
+  for (const a of first.attachments ?? []) {
+    if (SUBTITLE_EXT.test(a.original_filename)) {
+      const url = toProxyUrl(a.url.startsWith('http') ? a.url : BASE + a.url)
+      out.set(url, { url, filename: a.original_filename })
+    }
+  }
+  return [...out.values()]
+}
+
+/** The post's subtitles that go with this video (see subtitlesForVideo). */
+function subtitlesFor(topic: ESTopic, link: VideoLink, scripts: { entry: FunscriptEntry }[]) {
+  const all = topic.subtitleUrls ?? []
+  if (!all.length)
+    return []
+  const names = subtitlesForVideo(all.map(s => s.filename), { ...placeOf(topic, link), scripts: scripts.map(s => s.entry.filename) })
+  return all.filter(s => names.includes(s.filename))
+}
+
+async function fetchSubtitles(subs: { url: string, filename: string }[]): Promise<File[]> {
+  return Promise.all(subs.map(async (s) => {
+    const res = await proxyFetch(s.url)
+    if (!res.ok)
+      throw new Error(`HTTP ${res.status} for ${s.filename}`)
+    return new File([await res.text()], s.filename, { type: 'text/plain' })
+  }))
+}
+
+const subsSaving = ref(false)
+
+/**
+ * A post downloaded before its subtitles were saved (or before playhound
+ * saved them at all): fetch them now and put them beside each video the
+ * download saved.
+ */
+async function saveSubtitlesNow(topic: ESTopic) {
+  const subs = topic.subtitleUrls ?? []
+  const videos = (downloadedMarks.value[String(topic.id)]?.files ?? []).filter(f => MEDIA_EXT.test(f))
+  if (!subs.length || subsSaving.value)
+    return
+  if (!videos.length) {
+    toast.error('No saved video to put them beside', { detail: 'Download the video first, then its subtitles come with it' })
+    return
+  }
+  subsSaving.value = true
+  try {
+    let count = 0
+    for (const [index, video] of videos.entries()) {
+      const names = subtitlesForVideo(subs.map(s => s.filename), { index, titles: videos, scripts: [] })
+      const mine = subs.filter(s => names.includes(s.filename))
+      if (mine.length)
+        count += (await saveSubtitlesBeside(topic.id, video, mine.map(s => s.filename), () => fetchSubtitles(mine))).length
+    }
+    if (count)
+      toast.success(`Saved ${count} subtitle file${count === 1 ? '' : 's'}`, { detail: 'Beside the video, where the player finds them', icon: 'i-carbon-closed-caption' })
+    else
+      toast('Nothing new to save', { detail: 'The subtitles are there already, or none could be matched to a video' })
+  }
+  catch (e: any) {
+    toast.error('Could not save the subtitles', { detail: e?.message })
+  }
+  finally {
+    subsSaving.value = false
+  }
 }
 
 /**
@@ -1512,9 +1601,11 @@ async function download(topic: ESTopic, link: VideoLink) {
   if (!source || dlActive(link))
     return
   const chosen = scriptsFor(topic, link)
+  const subs = subtitlesFor(topic, link, chosen)
   const title = chosenTitle(link, topic.title)
   const key = dlKey(link)
   const job = await downloadPost({
+    subtitles: subs.length ? { filenames: subs.map(s => s.filename), fetch: () => fetchSubtitles(subs) } : undefined,
     key,
     title,
     source,
@@ -2398,6 +2489,33 @@ onBeforeUnmount(() => {
                       </template>
                     </div>
                   </TransitionGroup>
+                </section>
+
+                <!-- Subtitles -->
+                <section v-if="openTopic.subtitleUrls?.length" class="flex flex-col gap-2">
+                  <h3 class="eyebrow">
+                    Subtitles <span class="text-fg-faint num">· {{ openTopic.subtitleUrls.length }}</span>
+                  </h3>
+                  <p class="hint">
+                    Saved beside the video when you download it, where the player finds them.
+                  </p>
+                  <div class="flex flex-col gap-1">
+                    <div v-for="s in openTopic.subtitleUrls" :key="s.url" class="pl-2 pr-1 well flex gap-2 h-10 items-center">
+                      <span class="i-carbon-closed-caption text-fg-faint shrink-0" />
+                      <span v-tip="s.filename" class="text-[12px] text-fg flex-1 truncate">{{ s.filename }}</span>
+                    </div>
+                  </div>
+                  <UiButton
+                    v-if="isDownloaded(openTopic.id)"
+                    size="sm"
+                    variant="secondary"
+                    icon="i-carbon-closed-caption"
+                    class="self-start"
+                    :loading="subsSaving"
+                    @click="saveSubtitlesNow(openTopic)"
+                  >
+                    Save them beside the video you downloaded
+                  </UiButton>
                 </section>
 
                 <!-- More like this -->
