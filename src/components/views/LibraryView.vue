@@ -106,6 +106,9 @@ function playList(entries: VideoEntry[], label = 'Selection') {
 // ─── Selection ────────────────────────────────────────────────────────────────
 const selected = shallowRef(new Set<string>())
 let anchor: string | null = null
+/** When a click let go of the last of the selection: the rest of a double-tap must not play the video. */
+let selectionEndedAt = 0
+const justEnded = () => performance.now() - selectionEndedAt < 500
 
 const selectedEntries = computed(() => {
   if (!selected.value.size)
@@ -123,6 +126,8 @@ function toggleSelect(entry: VideoEntry) {
     next.add(entry.name)
   selected.value = next
   anchor = entry.name
+  if (!next.size)
+    selectionEndedAt = performance.now()
 }
 
 function selectRange(entry: VideoEntry) {
@@ -148,14 +153,26 @@ function selectAll() {
   selected.value = new Set(lq.results.map(v => v.name))
 }
 
+/**
+ * While anything is selected, a click or tap anywhere on a video only picks
+ * it or lets it go, and nothing on the card goes off (see .is-selecting): on
+ * a phone its buttons are small, and a tap beside one used to clear the
+ * whole selection and play the video. Shift still picks a run.
+ */
 function onItemClick(e: MouseEvent, entry: VideoEntry) {
   if (e.ctrlKey || e.metaKey)
     return toggleSelect(entry)
   if (e.shiftKey)
     return selectRange(entry)
   if (selected.value.size)
-    clearSelection()
-  lq.playEntry(entry)
+    return toggleSelect(entry)
+  if (!justEnded())
+    lq.playEntry(entry)
+}
+
+function onItemDblclick() {
+  if (!selected.value.size && !justEnded())
+    ui.openView('player')
 }
 
 // ─── Actions, context menu, dialogs ───────────────────────────────────────────
@@ -164,8 +181,12 @@ const { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor } = action
 
 function openCtx(e: MouseEvent, entry: VideoEntry) {
   // Right-clicking inside the selection acts on all of it; outside, on that one video.
+  // Select is there for a long press, where there are no Ctrl and Shift.
   const many = selected.value.has(entry.name) && selected.value.size > 1
-  actions.openMenu(e, many ? selectedEntries.value : [entry], many ? [{ label: 'Clear selection', icon: 'i-carbon-close', run: clearSelection }] : [])
+  const extra = many
+    ? [{ label: 'Clear selection', icon: 'i-carbon-close', run: clearSelection }]
+    : [{ label: selected.value.has(entry.name) ? 'Deselect' : 'Select', icon: 'i-carbon-checkbox-checked', run: () => toggleSelect(entry) }]
+  actions.openMenu(e, many ? selectedEntries.value : [entry], extra)
 }
 
 const allSelectedStarred = computed(() => selectedEntries.value.every(e => e.starred))
@@ -315,9 +336,16 @@ function subline(entry: VideoEntry) {
 
 const sweepPct = computed(() => scripts.sweepTotal ? scripts.sweepDone / scripts.sweepTotal : 0)
 
-/** A click on empty space clears the selection, like a file manager. */
+/**
+ * A click on empty space clears the selection, like a file manager. Not a
+ * tap: between the cards is too easy to hit with a finger.
+ */
+let lastPointer = 'mouse'
+function notePointer(e: PointerEvent) {
+  lastPointer = e.pointerType
+}
 function onBackgroundClick(e: MouseEvent) {
-  if (selected.value.size && !(e.target as HTMLElement).closest('.card-item, .list-row'))
+  if (selected.value.size && lastPointer === 'mouse' && !(e.target as HTMLElement).closest('.card-item, .list-row'))
     clearSelection()
 }
 </script>
@@ -661,8 +689,9 @@ function onBackgroundClick(e: MouseEvent) {
         <div
           ref="scroller"
           class="scroll-y flex-1"
-          :class="[compact ? 'px-4' : 'px-6', viewMode === 'list' ? 'pt-1' : compact ? 'pt-3' : 'pt-5']"
+          :class="[compact ? 'px-4' : 'px-6', viewMode === 'list' ? 'pt-1' : compact ? 'pt-3' : 'pt-5', selected.size ? 'is-selecting' : '']"
           @scroll.passive="onScroll"
+          @pointerdown.capture="notePointer"
           @click="onBackgroundClick"
         >
           <div class="relative" :style="{ height: `${totalH}px` }">
@@ -683,7 +712,7 @@ function onBackgroundClick(e: MouseEvent) {
                   role="button"
                   :aria-label="entry.basename"
                   @click="onItemClick($event, entry)"
-                  @dblclick="ui.openView('player')"
+                  @dblclick="onItemDblclick"
                   @keydown.enter="lq.playEntry(entry)"
                   @contextmenu.prevent="openCtx($event, entry)"
                 >
@@ -811,7 +840,7 @@ function onBackgroundClick(e: MouseEvent) {
                   role="button"
                   :aria-label="entry.basename"
                   @click="onItemClick($event, entry)"
-                  @dblclick="ui.openView('player')"
+                  @dblclick="onItemDblclick"
                   @keydown.enter="lq.playEntry(entry)"
                   @contextmenu.prevent="openCtx($event, entry)"
                 >
@@ -833,6 +862,10 @@ function onBackgroundClick(e: MouseEvent) {
                     <img v-if="entry.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full animate-fade-in object-cover" alt="" draggable="false">
                     <span v-else-if="!thumbFailed.has(entry.name)" class="skeleton inset-0 absolute" />
                     <span v-else-if="entry.kind !== 'audio'" class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
+                    <!-- A phone's list has no tick column: the tick goes on the picture -->
+                    <span v-if="compact && selected.has(entry.name)" class="list-tick center inset-0 absolute">
+                      <span class="i-carbon-checkmark text-[16px]" />
+                    </span>
                   </span>
                   <span class="min-w-0">
                     <span class="text-[13px] block truncate" :class="entry.name === currentName ? 'text-accent-300 font-medium' : 'text-fg'" :title="entry.name">{{ entry.basename }}</span>
@@ -1058,6 +1091,18 @@ function onBackgroundClick(e: MouseEvent) {
 .select-dot.is-on > span {
   opacity: 1;
 }
+/* Selecting: a tap anywhere on a card or row picks it or lets it go. Nothing
+   on it goes off by mistake, and what only shows on hover stays away. */
+.is-selecting .card-item button,
+.is-selecting .list-row button,
+.is-selecting .scrub {
+  pointer-events: none;
+}
+.is-selecting .hover-play,
+.is-selecting .star-btn:not(.is-on),
+.is-selecting .col-actions button:not(.text-warn) {
+  opacity: 0 !important;
+}
 
 /* ── List ─────────────────────────────────────────────────────────────────── */
 .lib-body {
@@ -1122,5 +1167,9 @@ function onBackgroundClick(e: MouseEvent) {
 }
 .select-box.is-on > span {
   opacity: 1;
+}
+.list-tick {
+  color: var(--accent-contrast);
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
 }
 </style>
