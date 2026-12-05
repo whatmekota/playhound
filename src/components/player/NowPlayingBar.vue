@@ -689,6 +689,15 @@ function onDockMenu(e: MouseEvent) {
         <!-- Session: the edge button and the intensity knob -->
         <EdgeBadge v-if="show('edge') || control.phase !== 'idle'" />
         <UiIconButton v-if="hasTrack && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" kbd="C" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
+        <!-- No script needed: with anything playing, or nothing -->
+        <UiIconButton
+          v-if="show('mood')"
+          icon="i-carbon-magic-wand"
+          :label="quick.mood.running.value ? `Stop: playhound is moving it (${quick.mood.mood.value.label})` : `Let playhound move it (${quick.mood.mood.value.label})`"
+          size="sm"
+          :active="quick.mood.running.value"
+          @click="quick.toggleMood()"
+        />
         <div
           v-if="showStatus && show('intensity')"
           v-tip="knobTip"
@@ -699,7 +708,7 @@ function onDockMenu(e: MouseEvent) {
           <UiSlider v-model="knobModel" class="w-16" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
           <span class="text-[11.5px] num text-right w-8" :class="knobPct < 100 ? 'text-accent-300' : 'text-fg-muted'">{{ knobPct }}%</span>
         </div>
-        <div v-if="show('edge') || show('came') || (showStatus && show('intensity'))" class="mx-1.5 divider-x" />
+        <div v-if="show('edge') || show('came') || show('mood') || (showStatus && show('intensity'))" class="mx-1.5 divider-x" />
 
         <template v-if="showStatus && anyStatus">
           <button

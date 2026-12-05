@@ -11,6 +11,7 @@ import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useLoopSection } from './useLoopSection'
 import { KNOB_STEP, useSessionActions } from './useSessionActions'
+import { useSessionMood } from './useSessionMood'
 
 /** 1.5×, ½× */
 export const speedText = (s: number) => `${s === 0.5 ? '½' : s === 0.75 ? '¾' : Number(s.toFixed(2))}×`
@@ -30,6 +31,7 @@ export function useQuickControls() {
   const session = useSessionActions()
   const loop = useLoopSection()
   const scripts = useScriptStore()
+  const mood = useSessionMood()
 
   const edgeLive = computed(() => control.phase !== 'idle')
   const edgeCountdown = computed(() => {
@@ -103,6 +105,18 @@ export function useQuickControls() {
     session.notify({ icon: TEMPO_ICON, text, sub: 'Double / half strokes' }, 'tempo')
   }
 
+  /** "Let playhound move it" in the mood last picked (Motion panel), or stop it. */
+  function toggleMood() {
+    const was = mood.running.value
+    mood.toggle()
+    // Refused (panic is on, and it said so): nothing changed to report.
+    if (mood.running.value === was)
+      return
+    session.notify(mood.running.value
+      ? { icon: 'i-carbon-magic-wand', text: mood.mood.value.label, sub: 'playhound is moving it' }
+      : { icon: 'i-carbon-magic-wand', text: 'Stopped', sub: 'Let playhound move it' }, 'mood')
+  }
+
   function keepLonger() {
     prog.keepLonger()
     session.notify({ icon: 'i-carbon-time', text: 'Keeping this one longer' }, 'reel')
@@ -134,6 +148,8 @@ export function useQuickControls() {
     tempo,
     stepTempo,
     stepLoop,
+    mood,
+    toggleMood,
     keepLonger,
     nextClip,
     toggleStar,

@@ -84,6 +84,7 @@ export const KEYS = {
   audioVisual: def('ph:player.audioVisual', 'setting', 'What the stage shows with an audio file'),
   subtitles: def('ph:player.subtitles', 'setting', 'Subtitles on/off, language and style'),
   motionConfig: def('ph:motion.config', 'setting', 'Motion source and limits'),
+  motionMood: def('ph:motion.mood', 'setting', 'The mood playhound moves the device in, with no script'),
   buttplugUrl: def('ph:buttplug.url', 'setting', 'Intiface address'),
   buttplugEnabled: def('ph:buttplug.enabled', 'setting', 'Intiface on/off'),
   buttplugVibe: def('ph:buttplug.vibe', 'setting', 'Vibration source per toy'),

@@ -210,6 +210,18 @@ function onSliderKey(e: KeyboardEvent) {
   </button>
 
   <button
+    v-else-if="id === 'mood'"
+    type="button"
+    class="pq-btn"
+    :class="[`is-${look}`, q.mood.running.value ? 'is-on' : '']"
+    :aria-label="q.mood.running.value ? `Stop: playhound is moving it (${q.mood.mood.value.label})` : `Let playhound move it (${q.mood.mood.value.label})`"
+    :aria-pressed="q.mood.running.value"
+    @click="run(q.toggleMood)"
+  >
+    <span class="i-carbon-magic-wand" />
+  </button>
+
+  <button
     v-else-if="id === 'loop'"
     type="button"
     class="pq-btn pq-text"

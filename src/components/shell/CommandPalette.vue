@@ -11,11 +11,13 @@ import { saveLoopAsClip } from '~/composables/useClips'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { openFaceWindow } from '~/composables/useFaceScreen'
 import { useSessionActions } from '~/composables/useSessionActions'
+import { useSessionMood } from '~/composables/useSessionMood'
 import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
 import { offeredHere } from '~/lib/android/features'
 import { plural } from '~/lib/entryInfo'
 import { isAndroidApp } from '~/lib/platform'
+import { MOODS } from '~/lib/sessionMoods'
 import { formatTime } from '~/lib/time'
 import { ALL_VIEWS } from '~/lib/views'
 import { kbdKeys } from '~/plugins/shortcuts'
@@ -64,6 +66,7 @@ const recorder = useRecordingStore()
 const privacy = usePrivacyStore()
 const scriptEdit = useScriptEditStore()
 const scripts = useScriptStore()
+const mood = useSessionMood()
 
 // ─── Items ───────────────────────────────────────────────────────────────────
 type Kind = 'command' | 'view' | 'panel' | 'video'
@@ -110,6 +113,11 @@ function starCurrent() {
     return
   library.toggleStar(entry)
   toast(entry.starred ? 'Starred' : 'Unstarred', { icon: entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star', key: 'star' })
+}
+
+/** The mood started, switched or stopped: said, since the palette closes over nothing that shows it. */
+function moodSaid() {
+  toast(mood.running.value ? `${mood.mood.value.label}: playhound is moving it` : 'Stopped moving the device', { icon: 'i-carbon-magic-wand', key: 'mood' })
 }
 
 function addBookmark() {
@@ -214,6 +222,34 @@ const commands = computed<Item[]>(() => {
     loaded && { id: 'cmd:next-peak', kind: 'command', label: 'Jump to the next peak', icon: 'i-carbon-skip-forward-outline', keywords: 'good part intense fast chapter', kbd: ['G'], run: () => session.nextPeak() },
     loaded && { id: 'cmd:finish', kind: 'command', label: 'Finish', hint: 'Jump to the most intense part', icon: 'i-carbon-flash', keywords: 'climax end peak best', kbd: ['Shift', 'G'], run: () => session.finish() },
     loaded && { id: 'cmd:came', kind: 'command', label: 'I came', hint: 'Mark it on this video', icon: 'i-carbon-rain-drop', keywords: 'came cum finished orgasm mark', kbd: ['C'], run: () => session.came() },
+    {
+      id: 'cmd:mood',
+      kind: 'command',
+      label: mood.running.value ? 'Stop moving the device' : 'Let playhound move it',
+      hint: mood.running.value ? `${mood.mood.value.label}, no script` : `${mood.mood.value.label}: no script needed`,
+      icon: 'i-carbon-magic-wand',
+      keywords: 'mood auto generate session device move stroke without no script edgy relaxed playful intense tease balanced',
+      on: mood.running.value,
+      run: () => {
+        mood.toggle()
+        moodSaid()
+      },
+    },
+    // Each mood by name; only when searching, so the empty list stays short.
+    ...MOODS.map<Item>(m => ({
+      id: `cmd:mood-${m.id}`,
+      kind: 'command',
+      label: `Let playhound move it: ${m.label}`,
+      hint: m.hint,
+      icon: m.icon,
+      keywords: 'mood auto generate session device move stroke without no script',
+      on: mood.running.value && mood.moodId.value === m.id,
+      meta: mood.running.value && mood.moodId.value === m.id ? 'On' : undefined,
+      run: () => {
+        mood.start(m.id)
+        moodSaid()
+      },
+    })),
     {
       id: 'cmd:record',
       kind: 'command',
@@ -484,7 +520,7 @@ const groups = computed<Group[]>(() => {
       { id: 'recent', title: 'Recent', rows: plain(recent) },
       { id: 'played', title: 'Jump back in', rows: plain(recentlyPlayed(3)) },
       { id: 'views', title: 'Go to', rows: plain(vw.filter(v => v.kind === 'view')) },
-      { id: 'commands', title: 'Commands', rows: plain(cmd.filter(c => !c.id.startsWith('cmd:theme-'))) },
+      { id: 'commands', title: 'Commands', rows: plain(cmd.filter(c => !c.id.startsWith('cmd:theme-') && !c.id.startsWith('cmd:mood-'))) },
       ...byPlugin.map(g => ({ id: g.id, title: g.title, rows: plain(g.items) })),
       { id: 'panels', title: 'Panels', rows: plain(vw.filter(v => v.kind === 'panel')) },
     ].filter(g => g.rows.length)

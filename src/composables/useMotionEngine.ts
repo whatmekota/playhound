@@ -1,3 +1,4 @@
+import type { StrokeShape } from '~/lib/motionMath'
 import { computed, watch } from 'vue'
 import { activeLinks, createStrokeHistory, linkedPosition } from '~/lib/axisLink'
 import { directDrive } from '~/lib/directPath'
@@ -14,6 +15,7 @@ import {
   strokePosition,
 } from '~/lib/motionMath'
 import { anchoredCentre, createSubdivisionHold, musicDepth, paceStrokesPerBeat, pickStrokesPerBeat, steerPhase, strokeVariation } from '~/lib/musicMotion'
+import { createMoodGenerator } from '~/lib/sessionMoods'
 import { createMovePlanner, createPhaseUnwrapper, oscillatorMove } from '~/lib/strokePlan'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
@@ -24,6 +26,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useBinauralBeats } from './useBinauralBeats'
 import { useButtplug } from './useButtplug'
 import { useHandy } from './useHandy'
+import { moodDoing, sessionMood } from './useSessionMood'
 import { addAxisListener, useTCode } from './useTCode'
 import { getBeatGrid, hasFreeTapTempo, isBeatReady, isPageBeatReady } from './useVideoBeat'
 import { useDeviceLatency } from './useVideoSync'
@@ -69,6 +72,10 @@ export function generatorStroke(): { phase: number, spm: number } | null {
 /** This frame's rate and depth as the moves are planned, a doubled stroke included. */
 let effSpm = 0
 let effDepth = 0
+/** The session source in a mood (lib/sessionMoods): this frame's targets, null for the plain mapping. */
+const mood = createMoodGenerator()
+let moodNow: ReturnType<typeof mood.step> = null
+let shapeNow: StrokeShape = 'sine'
 const subdivision = createSubdivisionHold()
 /** Where the stroke has been, for linked axes that trail it. */
 const strokeHistory = createStrokeHistory()
@@ -127,7 +134,7 @@ export function useMotionEngine() {
    * (gamepad) control, the stick's target at a steady pace.
    */
   function driveMovers(pos: number, direct: boolean, now: number) {
-    const osc = direct ? null : { phase: unwrap.next(phase), spm: effSpm, depth: effDepth, center: strokeCentre(effDepth), shape: motion.shape }
+    const osc = direct ? null : { phase: unwrap.next(phase), spm: effSpm, depth: effDepth, center: strokeCentre(effDepth), shape: shapeNow }
     if (handy.connected.value) {
       const m = osc ? handyPlan.planned(oscillatorMove(osc, handy.leadMs.value)) : handyPlan.direct(pos, now)
       if (m) {
@@ -221,7 +228,7 @@ export function useMotionEngine() {
     }
 
     // session
-    return spmFromIntensity(audio.intensity.value, motion.minSpm, motion.sessionMaxSpm)
+    return moodNow?.spm ?? spmFromIntensity(audio.intensity.value, motion.minSpm, motion.sessionMaxSpm)
   }
 
   /** Target depth for the active source. */
@@ -238,12 +245,12 @@ export function useMotionEngine() {
       const d = musicDepth(grid.energy, motion.minDepth, motion.maxDepth, motion.musicDepthFollows)
       return d * (0.6 + 0.4 * grid.confidence)
     }
-    return depthFromIntensity(audio.intensity.value, motion.minDepth, motion.maxDepth)
+    return moodNow?.depth ?? depthFromIntensity(audio.intensity.value, motion.minDepth, motion.maxDepth)
   }
 
   /** Where a stroke `d` deep is centred: the Music source can start its strokes at the bottom instead. */
   function strokeCentre(d: number): number {
-    return motion.source === 'music' ? anchoredCentre(d, motion.musicAnchor, motion.center) : motion.center
+    return motion.source === 'music' ? anchoredCentre(d, motion.musicAnchor, motion.center) : moodNow?.center ?? motion.center
   }
 
   function tick(ts: number) {
@@ -265,6 +272,11 @@ export function useMotionEngine() {
     const depthFactor = knob * hold
     const rateFactor = (0.6 + 0.4 * knob) * hold
     const divisor = motion.source === 'music' ? musicDivisor(rateFactor) : 1
+
+    moodNow = motion.source === 'session'
+      ? mood.step(sessionMood.value, dt, { intensity: audio.intensity.value, phase: audio.phase.value, minSpm: motion.minSpm, maxSpm: motion.sessionMaxSpm, minDepth: motion.minDepth, maxDepth: motion.maxDepth, center: motion.center })
+      : null
+    moodDoing.value = moodNow?.doing ?? null
 
     // Ramp toward the targets rather than snapping — this is the main
     // hardware-safety guard alongside the maxSpm ceiling.
@@ -337,7 +349,8 @@ export function useMotionEngine() {
       pos = rampToward(motion.currentPos, want, maxTravelPerSec, dt)
     }
     else {
-      const unit = strokePosition(phase, motion.shape)
+      shapeNow = moodNow ? mood.shapeAt(phase) : motion.shape
+      const unit = strokePosition(phase, shapeNow)
       pos = applyDepth(unit, strokeCentre(depth * varDepth), depth * varDepth)
     }
 
@@ -442,6 +455,9 @@ export function useMotionEngine() {
     varDepth = 1
     varSeed = Math.floor(Math.random() * 1e9)
     subdivision.reset()
+    mood.reset()
+    moodNow = null
+    moodDoing.value = null
     unwrap.reset()
     handyPlan.reset()
     bpPlan.reset()

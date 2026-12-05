@@ -7,12 +7,14 @@ import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { useGamepadStatus } from '~/composables/useGamepadStatus'
 import { useMotionEngine } from '~/composables/useMotionEngine'
+import { useSessionMood } from '~/composables/useSessionMood'
 import { useSoundtrack } from '~/composables/useSoundtrack'
 import { axisOutput, axisOutputAt } from '~/composables/useTCode'
 import { clearTapTempo, scaleTapTempo, tapState, tapTempo, useVideoBeat } from '~/composables/useVideoBeat'
 import { activeLinks, BUILTIN_LINK_PRESETS, LINK_DELAY_MAX, LINK_SOURCES, LINKABLE_AXES, sameLinks } from '~/lib/axisLink'
 import { synthTargets } from '~/lib/axisSynth'
 import { paceStrokesPerBeat } from '~/lib/musicMotion'
+import { MOODS, MOVE_TEXT } from '~/lib/sessionMoods'
 import { formatTime } from '~/lib/time'
 import { traceSampleTime } from '~/lib/traceSample'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
@@ -38,6 +40,21 @@ const videoBeat = useVideoBeat()
 const { analysis: soundtrackAnalysis } = useSoundtrack()
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
+
+// ─── No script? Let playhound move it ────────────────────────────────────────
+const mood = useSessionMood()
+const PHASE_WORDS: Record<string, string> = { entry: 'warming up', build: 'building', peak: 'at the peak', descent: 'winding down' }
+const moodLine = computed(() => {
+  if (!mood.running.value)
+    return 'Moves your device on its own, in the mood you pick'
+  if (funscriptBusy.value)
+    return 'A script is playing, so it leads for now'
+  if (!shouldRun.value)
+    return sourceLive.value ? 'Idle' : 'Waiting for the session'
+  const doing = mood.doing.value ? MOVE_TEXT[mood.doing.value] : 'Moving'
+  const phase = PHASE_WORDS[audio.phase.value]
+  return `${mood.mood.value.label}: ${doing.toLowerCase()}${phase ? `, ${phase}` : ''}`
+})
 
 // ─── Source ───────────────────────────────────────────────────────────────────
 const SOURCE_ICON: Record<MotionSourceId, string> = {
@@ -461,6 +478,45 @@ const PAD_MAP = [
 
 <template>
   <UiPanel>
+    <!-- ─── No script? Let playhound move it: the session source in a mood ─── -->
+    <section class="p-3 card flex flex-col gap-2.5">
+      <div class="flex gap-2.5 items-center">
+        <span class="i-carbon-magic-wand text-[16px] text-accent-300 shrink-0" />
+        <div class="flex flex-1 flex-col min-w-0">
+          <span class="text-[13px] text-fg font-medium">No script? Let playhound move it</span>
+          <span class="hint truncate" aria-live="polite">{{ moodLine }}</span>
+        </div>
+        <UiButton
+          size="sm"
+          :variant="mood.running.value ? 'secondary' : 'primary'"
+          :icon="mood.running.value ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
+          class="shrink-0"
+          @click="mood.toggle()"
+        >
+          {{ mood.running.value ? 'Stop' : 'Start' }}
+        </UiButton>
+      </div>
+      <div class="gap-1 grid grid-cols-5" role="radiogroup" aria-label="Mood">
+        <button
+          v-for="m in MOODS"
+          :key="m.id"
+          v-tip="m.hint"
+          type="button"
+          role="radio"
+          :aria-checked="mood.moodId.value === m.id"
+          class="focusable rounded-[var(--radius-md)] flex flex-col gap-1 h-14 ring-1 transition-colors items-center justify-center"
+          :class="mood.moodId.value === m.id ? 'bg-accent-soft ring-accent/40 text-accent-300' : 'ring-edge text-fg-muted hover:text-fg hover:bg-fg/5'"
+          @click="mood.moodId.value = m.id"
+        >
+          <span :class="m.icon" class="text-[16px]" />
+          <span class="text-[10.5px] font-medium">{{ m.label }}</span>
+        </button>
+      </div>
+      <p class="hint">
+        {{ mood.mood.value.hint }}. Plays along with anything, or nothing: a video with no script, a web page. A loaded script still leads while its video plays.
+      </p>
+    </section>
+
     <!-- ─── Hero: source + live trace ─────────────────────────────────────── -->
     <section class="p-3 card flex flex-col gap-3">
       <div class="flex gap-2 items-center">
@@ -474,7 +530,7 @@ const PAD_MAP = [
             size="sm"
             :variant="motion.enabled ? 'secondary' : 'primary'"
             :icon="motion.enabled ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
-            @click="motion.enabled = !motion.enabled"
+            @click="motion.source === 'session' ? mood.toggle() : (motion.enabled = !motion.enabled)"
           >
             {{ motion.enabled ? 'Stop' : 'Start' }}
           </UiButton>
@@ -589,7 +645,7 @@ const PAD_MAP = [
       <!-- Session -->
       <UiSection v-else-if="motion.source === 'session'" key="session" title="Session mapping" icon="i-carbon-time-plot">
         <p class="hint">
-          Session intensity moves the stroke between these. Intensity is {{ pct(audio.intensity.value) }} now.
+          Session intensity moves the stroke between these, and a mood works inside them too. Intensity is {{ pct(audio.intensity.value) }} now.
         </p>
         <div class="gap-3 grid grid-cols-2">
           <UiSlider v-model="motion.minSpm" label="Slowest" unit=" spm" :min="0" :max="300" :step="1" :reset="20" />

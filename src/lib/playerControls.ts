@@ -19,13 +19,13 @@
 export type DockItem
   = | 'star' | 'shuffle' | 'repeat'
     | 'chapters' | 'peaks' | 'heatmap'
-    | 'edge' | 'came' | 'intensity'
+    | 'edge' | 'came' | 'mood' | 'intensity'
     | 'device' | 'motion' | 'binaural'
     | 'speed' | 'tempo' | 'loop' | 'offset' | 'vr'
     | 'subtitles' | 'volume' | 'queue' | 'popout'
 
 export type PhoneItem
-  = | 'edge' | 'came' | 'peak' | 'finish' | 'chapters' | 'seek'
+  = | 'edge' | 'came' | 'mood' | 'peak' | 'finish' | 'chapters' | 'seek'
     | 'intensity' | 'intensitySlider' | 'speed' | 'tempo' | 'loop' | 'reel' | 'mute' | 'star'
 
 export type StripSide = 'left' | 'right'
@@ -68,6 +68,7 @@ export const DOCK_GROUPS: DockGroup[] = [
   { label: 'Session', items: [
     { id: 'edge', label: 'Edge', icon: 'i-carbon-temperature-hot', hint: 'A running edge shows anyway' },
     { id: 'came', label: 'I came', icon: 'i-carbon-rain-drop' },
+    { id: 'mood', label: 'Let playhound move it', icon: 'i-carbon-magic-wand', hint: 'No script needed: starts or stops the mood picked in Motion' },
     { id: 'intensity', label: 'Intensity knob', icon: 'i-carbon-meter-alt' },
   ] },
   { label: 'Status', items: [
@@ -99,6 +100,7 @@ export const STRIP_GAP = 8
 export const PHONE_ITEMS: PhoneControlInfo[] = [
   { id: 'edge', label: 'Edge', icon: 'i-carbon-temperature-hot', slots: 1, height: 44 },
   { id: 'came', label: 'I came', icon: 'i-carbon-rain-drop', slots: 1, height: 44 },
+  { id: 'mood', label: 'Let playhound move it', icon: 'i-carbon-magic-wand', hint: 'No script needed: starts or stops the mood picked in Motion', slots: 1, height: 44 },
   { id: 'peak', label: 'Next peak', icon: 'i-carbon-fire', slots: 1, height: 44 },
   { id: 'finish', label: 'Finish', icon: 'i-carbon-flag-filled', slots: 1, height: 44 },
   { id: 'chapters', label: 'Previous and next chapter', icon: 'i-carbon-skip-forward-outline', slots: 2, height: 94 },
@@ -143,7 +145,7 @@ export const DOCK_PRESETS: Preset<DockItem[]>[] = [
     id: 'session',
     label: 'Session',
     hint: 'The device, peaks, edges and intensity',
-    value: ['star', 'chapters', 'peaks', 'heatmap', 'edge', 'came', 'intensity', 'device', 'motion', 'volume', 'queue'],
+    value: ['star', 'chapters', 'peaks', 'heatmap', 'edge', 'came', 'mood', 'intensity', 'device', 'motion', 'volume', 'queue'],
   },
   {
     id: 'scripting',
@@ -361,6 +363,7 @@ export function nextSpeed(now: number): number {
 /** Width the dock's right side needs for each of its controls, about; hidden ones leave the room to others. */
 export const DOCK_WIDTH: Partial<Record<DockItem, number>> = {
   came: 30,
+  mood: 30,
   intensity: 124,
   device: 46,
   motion: 100,
