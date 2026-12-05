@@ -7,6 +7,8 @@ import {
   describeRule,
   emptyMemory,
   evaluate,
+  findPluginCommand,
+  heartLine,
   intensityTarget,
   LOG_MAX,
   MIN_COOLDOWN_SEC,
@@ -15,6 +17,7 @@ import {
   rampStep,
   TEMPLATES,
   TRIGGERS,
+  vibeCeiling,
 } from '../src/lib/rules'
 
 const T0 = 1_700_000_000_000
@@ -31,6 +34,10 @@ function state(over: Partial<RuleState> = {}): RuleState {
     tags: [],
     playing: true,
     panicked: false,
+    resting: null,
+    edges: 0,
+    speed: 1,
+    strokes: null,
     ...over,
   }
 }
@@ -408,6 +415,12 @@ describe('intensity', () => {
     expect(intensityTarget({ kind: 'intensity-nudge', value: -50 }, 0.3)).toBe(0.1)
   })
 
+  it('a knob turned past 100% by hand is nudged from there, not pulled back to 100%', () => {
+    expect(intensityTarget({ kind: 'intensity-nudge', value: -10 }, 1.5)).toBe(1.4)
+    expect(intensityTarget({ kind: 'intensity-nudge', value: 10 }, 1.5)).toBe(1.5)
+    expect(intensityTarget({ kind: 'intensity-set', value: 60 }, 1.5)).toBe(0.6)
+  })
+
   it('ramps a step at a time and lands exactly', () => {
     let v = 0.5
     for (let i = 0; i < 100; i++)
@@ -425,5 +438,153 @@ describe('log', () => {
       log = pushLog(log, { at: i, ruleId: 'r', name: 'n', reason: '', did: '', tone: 'ok' })
     expect(log).toHaveLength(LOG_MAX)
     expect(log[0].at).toBe(59)
+  })
+})
+
+describe('edges this session', () => {
+  const at = (over: Partial<RuleState>, c: Rule['conditions']) =>
+    evaluate(config([rule({ conditions: c })]), state(over), [{ kind: 'edge' }], emptyMemory()).fired.length
+
+  it('more than, fewer than, exactly', () => {
+    expect(at({ edges: 4 }, [{ kind: 'edges-over', value: 3 }])).toBe(1)
+    expect(at({ edges: 3 }, [{ kind: 'edges-over', value: 3 }])).toBe(0)
+    expect(at({ edges: 2 }, [{ kind: 'edges-under', value: 3 }])).toBe(1)
+    expect(at({ edges: 3 }, [{ kind: 'edges-under', value: 3 }])).toBe(0)
+    expect(at({ edges: 3 }, [{ kind: 'edges-exactly', value: 3 }])).toBe(1)
+    expect(at({ edges: 4 }, [{ kind: 'edges-exactly', value: 3 }])).toBe(0)
+  })
+
+  it('reaching a count fires once, and again in the next session', () => {
+    const r = rule({ trigger: { kind: 'edges-reach', value: 3 }, cooldownSec: 5 })
+    const { out } = run(config([r]), [
+      { s: { edges: 1 } },
+      { s: { now: T0 + 10_000, edges: 3 } },
+      { s: { now: T0 + 20_000, edges: 4 } },
+      { s: { now: T0 + 30_000, edges: 0 } },
+      { s: { now: T0 + 40_000, edges: 3 } },
+    ])
+    expect(out).toEqual([[], ['r1'], [], [], ['r1']])
+  })
+})
+
+describe('video speed and strokes', () => {
+  const at = (over: Partial<RuleState>, c: Rule['conditions']) =>
+    evaluate(config([rule({ conditions: c })]), state(over), [{ kind: 'edge' }], emptyMemory()).fired.length
+
+  it('speed at least and at most, as set', () => {
+    expect(at({ speed: 1.5 }, [{ kind: 'speed-above', value: 1.5 }])).toBe(1)
+    expect(at({ speed: 1.25 }, [{ kind: 'speed-above', value: 1.5 }])).toBe(0)
+    expect(at({ speed: 0.75 }, [{ kind: 'speed-below', value: 1 }])).toBe(1)
+    expect(at({ speed: 2 }, [{ kind: 'speed-below', value: 1 }])).toBe(0)
+  })
+
+  it('strokes are what the ×1 button says, and nothing without a script', () => {
+    expect(at({ strokes: 'double' }, [{ kind: 'strokes', strokes: 'double' }])).toBe(1)
+    expect(at({ strokes: 'as-is' }, [{ kind: 'strokes', strokes: 'double' }])).toBe(0)
+    expect(at({ strokes: null }, [{ kind: 'strokes', strokes: 'as-is' }])).toBe(0)
+  })
+
+  it('a speed going up, and strokes switching, fire as they happen', () => {
+    const fast = rule({ id: 'fast', trigger: { kind: 'speed-up', value: 1.5 }, cooldownSec: 5 })
+    const half = rule({ id: 'half', trigger: { kind: 'strokes', strokes: 'half' }, cooldownSec: 5 })
+    const { out } = run(config([fast, half]), [
+      { s: { speed: 1, strokes: 'as-is' } },
+      { s: { now: T0 + 10_000, speed: 1.5, strokes: 'as-is' } },
+      { s: { now: T0 + 20_000, speed: 2, strokes: 'half' } },
+      { s: { now: T0 + 30_000, speed: 1, strokes: 'as-is' } },
+      { s: { now: T0 + 40_000, speed: 1.5, strokes: 'half' } },
+    ])
+    expect(out).toEqual([[], ['fast'], ['half'], [], ['fast', 'half']])
+  })
+})
+
+describe('heart lines', () => {
+  it('over resting needs a resting rate', () => {
+    const c: Rule['conditions'] = [{ kind: 'heart-over-rest', value: 20 }]
+    const at = (over: Partial<RuleState>) =>
+      evaluate(config([rule({ conditions: c })]), state(over), [{ kind: 'edge' }], emptyMemory()).fired.length
+    expect(at({ bpm: 90, resting: 65 })).toBe(1)
+    expect(at({ bpm: 80, resting: 65 })).toBe(0)
+    expect(at({ bpm: 90, resting: null })).toBe(0)
+  })
+
+  it('come down after each edge, by 30 at most and never to within 5 of resting', () => {
+    const above = { kind: 'heart-above', value: 130, lower: 3 }
+    expect(heartLine(above, { edges: 0, resting: null })).toBe(130)
+    expect(heartLine(above, { edges: 2, resting: null })).toBe(124)
+    expect(heartLine({ ...above, lower: 10 }, { edges: 9, resting: null })).toBe(100)
+    expect(heartLine({ ...above, value: 80, lower: 10 }, { edges: 9, resting: 70 })).toBe(75)
+    const over = { kind: 'heart-over-rest', value: 25, lower: 5 }
+    expect(heartLine(over, { edges: 2, resting: 60 })).toBe(75)
+    expect(heartLine(over, { edges: 10, resting: 60 })).toBe(65)
+    expect(heartLine(over, { edges: 2, resting: null })).toBeNull()
+  })
+
+  it('a lowered line fires a trigger sooner', () => {
+    const r = rule({ trigger: { kind: 'heart-above', value: 130, lower: 4 }, cooldownSec: 5 })
+    const { out } = run(config([r]), [
+      { s: { bpm: 120, edges: 0 } },
+      { s: { now: T0 + 10_000, bpm: 125, edges: 0 } },
+      { s: { now: T0 + 20_000, bpm: 125, edges: 2 } },
+    ])
+    expect(out).toEqual([[], [], ['r1']])
+  })
+
+  it('the summary says where the line is now', () => {
+    const r = rule({ trigger: { kind: 'heart-above', value: 130, lower: 3 }, actions: [{ kind: 'edge' }] })
+    expect(describeRule(r)).toBe('When heart rate goes over 130 bpm, 3 less per edge: edge')
+    expect(describeRule(r, { edges: 2, resting: null })).toBe('When heart rate goes over 130 bpm, 3 less per edge (124 now): edge')
+    const over = rule({ trigger: { kind: 'heart-over-rest', value: 25, lower: 5 }, actions: [{ kind: 'edge' }] })
+    expect(describeRule(over, { edges: 1, resting: 60 })).toContain('25 bpm over resting, 5 less per edge (20 now)')
+  })
+})
+
+describe('storage of the new kinds', () => {
+  it('rules saved before keep loading as they were', () => {
+    const old = {
+      enabled: true,
+      maxPerMinute: 6,
+      rules: [{ id: 'a', name: 'Old', enabled: true, trigger: { kind: 'heart-above', value: 130 }, conditions: [{ kind: 'heart-above', value: 120 }], actions: [{ kind: 'intensity-nudge', value: -20 }], cooldownSec: 60 }],
+    }
+    expect(normaliseRulesConfig(JSON.parse(JSON.stringify(old)))).toEqual(old)
+  })
+
+  it('keeps the new params in range', () => {
+    const cfg = normaliseRulesConfig({
+      rules: [
+        { trigger: { kind: 'heart-above', value: 130, lower: 99 }, actions: [{ kind: 'vibe-strength', value: 0 }, { kind: 'vibe-curve', curve: 'wobbly' }, { kind: 'strokes', strokes: 'triple' }] },
+        { trigger: { kind: 'speed-up', value: 1.33 }, conditions: [{ kind: 'heart-over-rest', value: 20, lower: 0 }], actions: [{ kind: 'plugin', plugin: 'phboard', command: 'roll', label: 'phboard: Roll' }, { kind: 'play-video', video: 'a.mp4', label: 'a' }] },
+        { trigger: { kind: 'edges-reach', value: 0 }, actions: [{ kind: 'bookmark' }, { kind: 'keep-longer' }] },
+      ],
+    })
+    const [a, b, c] = cfg.rules
+    expect(a.trigger).toEqual({ kind: 'heart-above', value: 130, lower: 20 })
+    expect(a.actions).toEqual([{ kind: 'vibe-strength', value: 5 }, { kind: 'vibe-curve', curve: 'linear' }, { kind: 'strokes', strokes: 'double' }])
+    expect(b.trigger.value).toBe(1.35)
+    expect(b.conditions).toEqual([{ kind: 'heart-over-rest', value: 20 }])
+    expect(b.actions).toEqual([{ kind: 'plugin', plugin: 'phboard', command: 'roll', label: 'phboard: Roll' }, { kind: 'play-video', video: 'a.mp4', label: 'a' }])
+    expect(c.trigger.value).toBe(1)
+    expect(c.actions).toEqual([{ kind: 'bookmark' }, { kind: 'keep-longer' }])
+  })
+})
+
+describe('actions', () => {
+  it('a vibration strength sets the ceiling and brings the floor along', () => {
+    expect(vibeCeiling({ min: 0.1, max: 1 }, 70)).toEqual({ min: 0.1, max: 0.7 })
+    expect(vibeCeiling({ min: 0.5, max: 1 }, 30)).toEqual({ min: 0.25, max: 0.3 })
+    expect(vibeCeiling({ min: 0.1, max: 0.5 }, 0)).toEqual({ min: 0, max: 0.05 })
+  })
+
+  it('a plugin command runs only when its plugin is there and on', () => {
+    const plugins = [
+      { manifest: { id: 'phboard', name: 'Board' }, status: 'on', commands: [{ id: 'roll', title: 'Roll' }] },
+      { manifest: { id: 'phgacha', name: 'Gacha' }, status: 'off', commands: [] },
+    ]
+    const ok = findPluginCommand(plugins, { plugin: 'phboard', command: 'roll' })
+    expect('command' in ok && ok.command.title).toBe('Roll')
+    expect(findPluginCommand(plugins, { plugin: 'phgacha', command: 'pull' })).toEqual({ why: 'Gacha is switched off' })
+    expect(findPluginCommand(plugins, { plugin: 'phx', command: 'go', label: 'Thing: Go' })).toEqual({ why: 'Thing isn\'t installed' })
+    expect(findPluginCommand(plugins, { plugin: 'phboard', command: 'gone' })).toEqual({ why: 'Board has no such command now' })
+    expect(findPluginCommand(plugins, {})).toEqual({ why: 'No command picked' })
   })
 })

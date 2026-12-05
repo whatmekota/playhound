@@ -7,6 +7,7 @@ import UiField from '~/components/ui/UiField.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
+import UiSignedInput from '~/components/ui/UiSignedInput.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -272,7 +273,10 @@ const typing = reactive<Record<string, boolean>>({})
           </div>
 
           <UiField v-else-if="f.type === 'number'" :label="f.label" :hint="f.hint">
+            <!-- A field that goes below zero gets a sign button: phone number pads often have no minus. -->
+            <UiSignedInput v-if="(f.min ?? 0) < 0" :model-value="num(f.key)" lazy class="w-24" @update:model-value="set(f.key, $event)" />
             <input
+              v-else
               type="number"
               :value="num(f.key)"
               :min="f.min"

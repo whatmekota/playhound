@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MenuItem } from '~/components/ui/menu'
-import type { ActionKind, Condition, ConditionKind, ParamKind, Rule, RuleAction, Trigger, TriggerKind } from '~/lib/rules'
+import type { ActionKind, Condition, ConditionKind, ParamKind, Rule, RuleAction, RuleParams, Trigger, TriggerKind } from '~/lib/rules'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
@@ -16,26 +16,27 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useRules } from '~/composables/useRules'
+import { MAX_LINE_DROP } from '~/lib/heartRate'
 import {
   ACTIONS,
-  cleanTag,
   cloneRule,
   CONDITIONS,
   describeRule,
   MAX_ACTIONS,
   MAX_CONDITIONS,
+  MAX_LOWER_PER_EDGE,
   MAX_PER_MINUTE_LIMIT,
   MAX_RULES,
   MIN_COOLDOWN_SEC,
-  MOTION_SOURCE_NAMES,
   newRule,
-  RULE_PHASES,
   ruleId,
   TEMPLATES,
   TRIGGERS,
 } from '~/lib/rules'
+import { KEEP_LONGER_SEC } from '~/stores/programmeStore'
+import RuleParamField from './RuleParamField.vue'
 
-const { config, log, firedCount, lastFired, paused, tryRule, clearLog } = useRules()
+const { config, log, firedCount, lastFired, live, paused, tryRule, clearLog } = useRules()
 
 const rules = computed(() => config.value.rules)
 const onCount = computed(() => rules.value.filter(r => r.enabled).length)
@@ -77,29 +78,25 @@ const openId = ref<string | null>(null)
 const triggerOptions = TRIGGERS.map(t => ({ value: t.kind, label: t.label }))
 const conditionOptions = CONDITIONS.map(c => ({ value: c.kind, label: c.label }))
 const actionOptions = ACTIONS.map(a => ({ value: a.kind, label: a.label }))
-const phaseOptions = RULE_PHASES
-const sourceOptions = MOTION_SOURCE_NAMES
 
 const triggerDef = (k: TriggerKind) => TRIGGERS.find(t => t.kind === k)!
 const conditionDef = (k: ConditionKind) => CONDITIONS.find(c => c.kind === k)!
 const actionDef = (k: ActionKind) => ACTIONS.find(a => a.kind === k)!
 
-const UNIT: Partial<Record<NonNullable<ParamKind>, string>> = {
-  bpm: 'bpm',
-  rise: 'bpm',
-  minutes: 'min',
-  percent: '%',
-  delta: '%',
-  seconds: 's',
-}
+/** Params that take a line of their own under the action: a command or a video. */
+const WIDE = new Set<ParamKind>(['command', 'video'])
 
 /** Fresh params for a kind, so switching kinds never carries a stale value. */
-function paramsFor(def: { param: ParamKind, value?: number }): { value?: number, phase?: Rule['trigger']['phase'], tag?: string, text?: string, source?: RuleAction['source'] } {
+function paramsFor(def: { param: ParamKind, value?: number }): RuleParams {
   switch (def.param) {
     case 'phase': return { phase: 'build' }
     case 'tag': return { tag: '' }
     case 'text': return { text: '' }
     case 'source': return { source: 'music' }
+    case 'strokes': return { strokes: 'double' }
+    case 'curve': return { curve: 'gentle' }
+    case 'command': return { plugin: '', command: '', label: '' }
+    case 'video': return { video: '', label: '' }
     case null: return {}
     default: return { value: def.value ?? 0 }
   }
@@ -115,14 +112,20 @@ function setAction(r: Rule, i: number, kind: ActionKind) {
   r.actions[i] = { kind, ...paramsFor(actionDef(kind)) } as RuleAction
 }
 
-function setNumber(target: { value?: number }, raw: string | number) {
-  const v = typeof raw === 'number' ? raw : Number.parseFloat(raw)
-  if (Number.isFinite(v))
-    target.value = Math.round(v)
+function patch(target: RuleParams, p: RuleParams) {
+  Object.assign(target, p)
 }
 
-function setTag(target: { tag?: string }, raw: string | number) {
-  target.tag = cleanTag(String(raw))
+/** "After each edge, lower it by": 0 leaves the line where it is, and the field goes. */
+function setLower(target: { lower?: number }, raw: string | number) {
+  const v = typeof raw === 'number' ? raw : Number.parseFloat(raw)
+  if (!Number.isFinite(v))
+    return
+  const n = Math.round(Math.min(MAX_LOWER_PER_EDGE, Math.max(0, v)))
+  if (n > 0)
+    target.lower = n
+  else
+    delete target.lower
 }
 
 function addCondition(r: Rule) {
@@ -195,6 +198,28 @@ const templateMenu = computed<MenuItem[]>(() => [
   })),
 ])
 
+/** A heart line that comes down after each edge: how far, said once under the rule's trigger or conditions. */
+const lowerHint = `Comes down ${MAX_LINE_DROP} bpm at most, never to within 5 of resting, and goes back up when a new session starts.`
+const lowers = (r: Rule) => !!r.trigger.lower || r.conditions.some(c => !!c.lower)
+
+function actionHints(r: Rule): string[] {
+  const kinds = new Set(r.actions.map(a => a.kind))
+  const out: string[] = []
+  if (kinds.has('face'))
+    out.push('Shown in the face window (Face panel → Open face window). The CYD board has no room for words.')
+  if (kinds.has('intensity-set') || kinds.has('intensity-nudge') || kinds.has('cool-down'))
+    out.push('Intensity moves gradually, about 5% a second. Touch the knob yourself and the rule lets go.')
+  if (kinds.has('vibe-strength') || kinds.has('vibe-curve'))
+    out.push('Every vibrator connected through Intiface: its Ceiling and Curve in the Device panel.')
+  if (kinds.has('strokes'))
+    out.push('The stroke script\'s own tempo, as the ×1 button sets it. The video plays on as it is.')
+  if (kinds.has('keep-longer'))
+    out.push(`While a programme plays a reel of clips, the clip runs ${KEEP_LONGER_SEC} s longer. Otherwise it does nothing.`)
+  if (kinds.has('bookmark'))
+    out.push('At the playing video\'s current time, named after this rule.')
+  return out
+}
+
 const cooldownFormat = (v: number) => (v < 60 ? `${v} s` : `${Math.floor(v / 60)}m${v % 60 ? ` ${v % 60}s` : ''}`)
 
 const triggerHint = computed(() => (r: Rule) => {
@@ -203,8 +228,17 @@ const triggerHint = computed(() => (r: Rule) => {
     case 'heart-below':
     case 'heart-rising':
       return 'Needs a heart-rate monitor (Device panel). Fires once on the way over, and again only after it has dropped back a few beats.'
+    case 'heart-over-rest':
+      return `Needs a heart-rate monitor. Resting is the one set in Device → Heart rate, or as measured there${live.value.resting ? ` (${live.value.resting} bpm now)` : ', which takes about a minute'}.`
     case 'minutes':
       return 'Counted from the first video of the session. Half an hour with nothing playing starts a new one.'
+    case 'edges-reach':
+      return `Every edge counts, whoever calls it: ${live.value.edges} so far. Half an hour with nothing playing starts a new session, from 0.`
+    case 'speed-up':
+    case 'speed-down':
+      return 'The video\'s playback speed, ×1 at normal.'
+    case 'strokes':
+      return 'The ×1 button on the player: strokes as written, doubled or halved. Needs a stroke script.'
     case 'script-above':
       return 'How hard the script is going right here, against the rest of the same script.'
     case 'phase':
@@ -289,7 +323,7 @@ const triggerHint = computed(() => (r: Rule) => {
                 <span :class="TRIGGERS.find(t => t.kind === r.trigger.kind)?.icon" class="text-[13px] text-fg-faint shrink-0" />
                 <span class="truncate">{{ r.name }}</span>
               </span>
-              <span class="text-[11px] text-fg-faint leading-snug">{{ describeRule(r) }}</span>
+              <span class="text-[11px] text-fg-faint leading-snug">{{ describeRule(r, live) }}</span>
               <span v-if="lastFired[r.id]" class="text-[10.5px] text-accent-300 num">fired {{ ago(lastFired[r.id]) }}</span>
             </button>
             <UiPopover placement="bottom" align="end" flush>
@@ -315,16 +349,12 @@ const triggerHint = computed(() => (r: Rule) => {
                     <span class="label">When</span>
                     <div class="flex gap-1.5 items-center">
                       <UiSelect :model-value="r.trigger.kind" :options="triggerOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setTrigger(r, $event)" />
-                      <template v-if="triggerDef(r.trigger.kind).param === 'phase'">
-                        <UiSelect v-model="r.trigger.phase!" :options="phaseOptions" size="sm" class="w-28" />
-                      </template>
-                      <template v-else-if="triggerDef(r.trigger.kind).param === 'tag'">
-                        <UiInput :model-value="r.trigger.tag ?? ''" size="sm" placeholder="tag" class="w-28" @update:model-value="setTag(r.trigger, $event)" />
-                      </template>
-                      <template v-else-if="triggerDef(r.trigger.kind).param">
-                        <UiInput :model-value="r.trigger.value ?? 0" type="number" size="sm" class="num w-18" @update:model-value="setNumber(r.trigger, $event)" />
-                        <span class="text-[11px] text-fg-faint shrink-0">{{ UNIT[triggerDef(r.trigger.kind).param!] }}</span>
-                      </template>
+                      <RuleParamField :item="r.trigger" :param="triggerDef(r.trigger.kind).param" @update="patch(r.trigger, $event)" />
+                    </div>
+                    <div v-if="triggerDef(r.trigger.kind).lowers" class="flex gap-1.5 items-center">
+                      <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
+                      <UiInput :model-value="r.trigger.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(r.trigger, $event)" />
+                      <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
                     </div>
                     <p v-if="triggerHint(r)" class="hint">
                       {{ triggerHint(r) }}
@@ -342,20 +372,21 @@ const triggerHint = computed(() => (r: Rule) => {
                     <p v-if="!r.conditions.length" class="hint">
                       Always. Add conditions and all of them must hold.
                     </p>
-                    <div v-for="(c, ci) in r.conditions" :key="ci" class="flex gap-1.5 items-center">
-                      <UiSelect :model-value="c.kind" :options="conditionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
-                      <template v-if="conditionDef(c.kind).param === 'phase'">
-                        <UiSelect v-model="c.phase!" :options="phaseOptions" size="sm" class="w-28" />
-                      </template>
-                      <template v-else-if="conditionDef(c.kind).param === 'tag'">
-                        <UiInput :model-value="c.tag ?? ''" size="sm" placeholder="tag" class="w-28" @update:model-value="setTag(c, $event)" />
-                      </template>
-                      <template v-else-if="conditionDef(c.kind).param">
-                        <UiInput :model-value="c.value ?? 0" type="number" size="sm" class="num w-18" @update:model-value="setNumber(c, $event)" />
-                        <span class="text-[11px] text-fg-faint shrink-0">{{ UNIT[conditionDef(c.kind).param!] }}</span>
-                      </template>
-                      <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
+                    <div v-for="(c, ci) in r.conditions" :key="ci" class="flex flex-col gap-1">
+                      <div class="flex gap-1.5 items-center">
+                        <UiSelect :model-value="c.kind" :options="conditionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
+                        <RuleParamField :item="c" :param="conditionDef(c.kind).param" @update="patch(c, $event)" />
+                        <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
+                      </div>
+                      <div v-if="conditionDef(c.kind).lowers" class="pr-7 flex gap-1.5 items-center">
+                        <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
+                        <UiInput :model-value="c.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(c, $event)" />
+                        <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
+                      </div>
                     </div>
+                    <p v-if="lowers(r)" class="hint">
+                      {{ lowerHint }}
+                    </p>
                   </div>
 
                   <!-- Then -->
@@ -369,28 +400,18 @@ const triggerHint = computed(() => (r: Rule) => {
                     <p v-if="!r.actions.length" class="hint text-warn">
                       Nothing yet: a rule needs at least one action to fire.
                     </p>
-                    <div v-for="(a, ai) in r.actions" :key="ai" class="flex gap-1.5 items-center">
-                      <UiSelect :model-value="a.kind" :options="actionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
-                      <template v-if="actionDef(a.kind).param === 'source'">
-                        <UiSelect v-model="a.source!" :options="sourceOptions" size="sm" class="w-28" />
-                      </template>
-                      <template v-else-if="actionDef(a.kind).param === 'tag'">
-                        <UiInput :model-value="a.tag ?? ''" size="sm" placeholder="tag" class="w-28" @update:model-value="setTag(a, $event)" />
-                      </template>
-                      <template v-else-if="actionDef(a.kind).param === 'text'">
-                        <UiInput v-model="a.text" size="sm" placeholder="Words" class="w-32" />
-                      </template>
-                      <template v-else-if="actionDef(a.kind).param">
-                        <UiInput :model-value="a.value ?? 0" type="number" size="sm" class="num w-18" @update:model-value="setNumber(a, $event)" />
-                        <span class="text-[11px] text-fg-faint shrink-0">{{ UNIT[actionDef(a.kind).param!] }}</span>
-                      </template>
-                      <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
+                    <div v-for="(a, ai) in r.actions" :key="ai" class="flex flex-col gap-1">
+                      <div class="flex gap-1.5 items-center">
+                        <UiSelect :model-value="a.kind" :options="actionOptions" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
+                        <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
+                        <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
+                      </div>
+                      <div v-if="WIDE.has(actionDef(a.kind).param)" class="pr-7 flex">
+                        <RuleParamField :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
+                      </div>
                     </div>
-                    <p v-if="r.actions.some(a => a.kind === 'face')" class="hint">
-                      Shown in the face window (Face panel → Open face window). The CYD board has no room for words.
-                    </p>
-                    <p v-if="r.actions.some(a => a.kind.startsWith('intensity') || a.kind === 'cool-down')" class="hint">
-                      Intensity moves gradually, about 5% a second. Touch the knob yourself and the rule lets go.
+                    <p v-for="h in actionHints(r)" :key="h" class="hint">
+                      {{ h }}
                     </p>
                   </div>
 

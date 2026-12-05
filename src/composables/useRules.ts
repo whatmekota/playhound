@@ -1,15 +1,17 @@
-import type { RuleAction, RuleEvent, RuleLogEntry, RuleMemory, RulesConfig, RuleState } from '~/lib/rules'
+import type { DescribeContext, RuleAction, RuleEvent, RuleLogEntry, RuleMemory, RulesConfig, RuleState } from '~/lib/rules'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
-import { computed, effectScope, ref, watch } from 'vue'
+import { computed, effectScope, ref, shallowRef, watch } from 'vue'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
 import { KEYS } from '~/lib/persist'
+import { TEMPO_TEXT } from '~/lib/playerControls'
 import {
   CAUSE_WINDOW_MS,
   defaultRulesConfig,
   describeAction,
   emptyMemory,
   evaluate,
+  findPluginCommand,
   intensityTarget,
   MIN_INTENSITY_PCT,
   MOTION_SOURCE_NAMES,
@@ -17,20 +19,28 @@ import {
   pushLog,
   RAMP_PER_SEC,
   rampStep,
+  VIBE_CURVE_OPTIONS,
+  vibeCeiling,
 } from '~/lib/rules'
 import { momentIntensity, speedDistribution } from '~/lib/scriptIntensity'
 import { summaryFor, tagSet } from '~/lib/tags'
+import { formatTime } from '~/lib/time'
 import { useAudioStore } from '~/stores/audio'
+import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useHypnoStore } from '~/stores/hypnoStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
+import { usePluginStore } from '~/stores/pluginStore'
+import { useProgrammeStore } from '~/stores/programmeStore'
 import { useSafetyStore } from '~/stores/safetyStore'
+import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
 import { useAutoDirector } from './useAutoDirector'
 import { useBinauralBeats } from './useBinauralBeats'
+import { useButtplug } from './useButtplug'
 import { sayOnFaceScreen } from './useFaceScreen'
 import { heartRate } from './useHeartRate'
 import { useScriptAnalysis } from './useScriptAnalysis'
@@ -73,6 +83,8 @@ const log = ref<RuleLogEntry[]>([])
 const firedCount = ref(0)
 /** When each rule last fired, for the panel. */
 const lastFired = ref<Record<string, number>>({})
+/** Edges this session and the resting rate, for the panel to say where a heart line that comes down is now. */
+const live = shallowRef<DescribeContext>({ edges: 0, resting: null })
 
 const SOURCE_WORDS: Record<string, string> = {
   key: 'key',
@@ -110,6 +122,11 @@ function start() {
     const binaural = useBinauralBeats()
     const engine = useSessionEngine()
     const actions = useSessionActions()
+    const scripts = useScriptStore()
+    const bookmarks = useBookmarkStore()
+    const prog = useProgrammeStore()
+    const plugins = usePluginStore()
+    const bp = useButtplug()
     const { analysis, source } = useScriptAnalysis()
 
     let memory: RuleMemory = emptyMemory()
@@ -149,6 +166,12 @@ function start() {
       const now = Date.now()
       const start = stats.sessionStartedAt(now)
       const phase = audio.phase.value
+      const stroke = scripts.primaryScript
+      const edges = stats.edgesThisSession(now)
+      // heartRate.baseline is the resting rate set by hand when there is one.
+      const resting = heartRate.baseline
+      if (live.value.edges !== edges || live.value.resting !== resting)
+        live.value = { edges, resting }
       return {
         now,
         bpm: heartRate.bpm,
@@ -160,6 +183,10 @@ function start() {
         tags: tagsOf(playback.currentEntry),
         playing: player.isPlaying,
         panicked: safety.panicked,
+        resting,
+        edges,
+        speed: player.playbackSpeed,
+        strokes: stroke ? scripts.tweaksFor(stroke.channel).strokes : null,
       }
     }
 
@@ -327,6 +354,14 @@ function start() {
       return `easing to ${pct(floor)} over ${seconds}s, then pausing`
     }
 
+    /** Every vibrator connected gets the same; each keeps its own settings otherwise. */
+    function setVibes(patch: (cur: ReturnType<typeof bp.vibeFor>) => Partial<ReturnType<typeof bp.vibeFor>>): number {
+      const toys = bp.strengthToys.value
+      for (const d of toys)
+        bp.setVibe(d, patch(bp.vibeFor(d)))
+      return toys.length
+    }
+
     function randomTagged(tag: string): VideoEntry | null {
       const current = playback.currentEntry?.name
       const pool = library.videos.filter(v => v.name !== current && tagsOf(v).includes(tag))
@@ -355,6 +390,66 @@ function start() {
             level: ctl.intensityScale,
           }, 'intensity'))
           return { did: `intensity ${pct(ctl.intensityScale)} → ${pct(target)}`, ok: true }
+        }
+        case 'vibe-strength': {
+          const v = a.value ?? 70
+          const n = setVibes(cur => vibeCeiling(cur, v))
+          if (!n)
+            return { did: 'no vibrator connected', ok: false }
+          actions.notify({ icon: 'i-carbon-activity', text: `Vibration ${v}%`, sub: name }, 'rule-vibe')
+          return { did: `vibration strength ${v}%${n > 1 ? ` on ${n} toys` : ''}`, ok: true }
+        }
+        case 'vibe-curve': {
+          const curve = a.curve ?? 'linear'
+          const label = VIBE_CURVE_OPTIONS.find(o => o.value === curve)?.label ?? curve
+          const n = setVibes(() => ({ curve }))
+          if (!n)
+            return { did: 'no vibrator connected', ok: false }
+          actions.notify({ icon: 'i-carbon-activity', text: `Vibration ${label.toLowerCase()}`, sub: name }, 'rule-vibe')
+          return { did: `vibration curve ${label}`, ok: true }
+        }
+        case 'strokes': {
+          const s = scripts.primaryScript
+          const want = a.strokes ?? 'as-is'
+          if (!s)
+            return { did: 'no stroke script playing', ok: false }
+          if (scripts.tweaksFor(s.channel).strokes === want)
+            return { did: `strokes already ${TEMPO_TEXT[want]}`, ok: true }
+          scripts.setTweaks(s.channel, { strokes: want })
+          const text = { 'as-is': 'Strokes as written', 'double': 'Double strokes', 'half': 'Half strokes' }[want]
+          actions.notify({ icon: 'i-carbon-chart-line', text, sub: `${TEMPO_TEXT[want]} · ${name}` }, 'tempo')
+          return { did: `strokes ${TEMPO_TEXT[want]}`, ok: true }
+        }
+        case 'play-video': {
+          const entry = a.video ? library.videos.find(v => v.name === a.video) : undefined
+          if (!entry)
+            return { did: a.video ? `"${a.label || a.video}" is not in the library` : 'no video picked', ok: false }
+          if (playback.currentEntry?.name === entry.name)
+            return { did: `already on ${entry.basename}`, ok: true }
+          void playback.play(entry)
+          return { did: `playing ${entry.basename}`, ok: true }
+        }
+        case 'keep-longer':
+          // What the programme's own button does, only while it is playing a reel of clips.
+          if (prog.mode !== 'reel' || prog.status !== 'running' || prog.offReel)
+            return { did: 'no programme of clips running', ok: false }
+          prog.keepLonger()
+          return { did: 'kept this clip longer', ok: true }
+        case 'bookmark': {
+          const path = player.videoPath
+          if (!path)
+            return { did: 'nothing playing to bookmark', ok: false }
+          const at = player.currentTime
+          bookmarks.add(path.split(/[\\/]/).pop() ?? path, at, name)
+          actions.notify({ icon: 'i-carbon-bookmark', text: 'Bookmark added', sub: name }, 'bookmark')
+          return { did: `bookmark at ${formatTime(at)}`, ok: true }
+        }
+        case 'plugin': {
+          const found = findPluginCommand(plugins.plugins, a)
+          if ('why' in found)
+            return { did: `${found.why}, so nothing ran`, ok: false }
+          plugins.runCommand(found.plugin, found.command)
+          return { did: `ran ${found.plugin.manifest.name}: ${found.command.title}`, ok: true }
         }
         case 'motion-source': {
           const src = a.source ?? 'funscript'
@@ -470,6 +565,7 @@ export function useRules() {
     log,
     firedCount,
     lastFired,
+    live,
     paused,
     tryRule: (id: string) => tryRule(id),
     clearLog: () => (log.value = []),
