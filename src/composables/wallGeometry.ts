@@ -137,16 +137,22 @@ export function resizeRect(start: Rect, dir: { x: number, y: number }, dx: numbe
   return { x, y, w, h }
 }
 
+/** Space between arranged tiles, in px: below zero they overlap a little. */
+export const GAP = { min: -40, max: 64, default: 16 }
+
 /**
  * Lay tiles out in an even grid that fills the wall, each keeping its own
- * aspect ratio inside its cell. `top` keeps clear of the floating toolbar.
+ * aspect ratio inside its cell. `gap` is the space between cells, and round
+ * the wall's edge too (none there when tiles overlap, or the overlap would
+ * push them off the wall). `top` keeps clear of the floating toolbar.
  */
-export function arrangeGrid(aspects: number[], bounds: { w: number, h: number }, gap = 16, top = 64): Rect[] {
+export function arrangeGrid(aspects: number[], bounds: { w: number, h: number }, gap = GAP.default, top = 64): Rect[] {
   const n = aspects.length
   if (!n)
     return []
-  const W = Math.max(200, bounds.w - gap * 2)
-  const H = Math.max(150, bounds.h - top - gap)
+  const margin = Math.max(0, gap)
+  const W = Math.max(200, bounds.w - margin * 2)
+  const H = Math.max(150, bounds.h - top - margin)
 
   // Pick the column count whose cells come closest to the tiles' average shape
   // while staying as large as possible.
@@ -173,7 +179,7 @@ export function arrangeGrid(aspects: number[], bounds: { w: number, h: number },
     const w = Math.min(cw, ch * a)
     const h = w / a
     return {
-      x: Math.round(gap + c * (cw + gap) + (cw - w) / 2),
+      x: Math.round(margin + c * (cw + gap) + (cw - w) / 2),
       y: Math.round(top + r * (ch + gap) + (ch - h) / 2),
       w: Math.round(w),
       h: Math.round(h),

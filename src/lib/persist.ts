@@ -60,7 +60,10 @@ export const KEYS = {
   achievements: def('ph:achievements', 'data', 'Achievements earned, by playhound and by plugins'),
   achievementCounts: def('ph:achievements.counts', 'data', 'What achievements count: edits saved, devices connected…'),
   rules: def('ph:rules', 'data', 'Rules'),
-  wallItems: def('ph:wall.items', 'data', 'Media wall YouTube tiles'),
+  wallItems: def('ph:wall.items', 'data', 'Media wall tiles from YouTube and the library'),
+  wallSetups: def('ph:wall.setups', 'data', 'Saved media walls'),
+  slideshowItems: def('ph:slideshow.items', 'data', 'Slideshow slides from YouTube and the library'),
+  slideshowSetups: def('ph:slideshow.setups', 'data', 'Saved slideshows'),
   programmes: def('ph:programmes', 'data', 'Session programmes'),
   scriptPatterns: def('ph:editor.patterns', 'data', 'Script editor patterns'),
 
@@ -129,6 +132,7 @@ export const KEYS = {
   slideshow: def('ph:slideshow.settings', 'setting', 'Slideshow'),
   wallSnap: def('ph:wall.snap', 'setting', 'Media wall snapping'),
   wallGrid: def('ph:wall.grid', 'setting', 'Media wall grid'),
+  wallGap: def('ph:wall.gap', 'setting', 'Media wall: space between tiles when arranged'),
   emulator: def('ph:emulator', 'setting', 'Emulator window'),
 
   audioBaseFreq: def('ph:audio.baseFreq', 'setting', 'Carrier frequency'),

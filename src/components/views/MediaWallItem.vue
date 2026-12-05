@@ -191,8 +191,17 @@ const typeIcon = computed(() => props.item.type === 'youtube'
       ]"
       style="transition: box-shadow var(--dur) var(--ease-out)"
     >
+      <!-- A library video kept from last time, until the library has been read. -->
+      <div
+        v-if="item.type !== 'youtube' && !item.src"
+        class="text-white/60 p-3 text-center bg-surface-900 flex flex-col gap-1.5 h-full w-full pointer-events-none items-center justify-center"
+      >
+        <span class="i-carbon-video-chat text-[20px]" />
+        <span class="text-[11.5px] text-white/80 max-w-full truncate">{{ item.label }}</span>
+        <span class="text-[11px]">Not in your library right now</span>
+      </div>
       <img
-        v-if="item.type === 'image'"
+        v-else-if="item.type === 'image'"
         :src="item.src"
         :alt="item.label"
         class="h-full w-full block pointer-events-none object-cover"

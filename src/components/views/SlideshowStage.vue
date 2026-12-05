@@ -56,8 +56,14 @@ function randomizeVideoStart(e: Event) {
           :key="item.id"
           class="flex items-center inset-0 justify-center absolute"
         >
+          <!-- A library video kept from last time, until the library has been read. -->
+          <div v-if="item.type !== 'youtube' && !item.src" class="text-white/55 flex flex-col gap-2 items-center">
+            <span class="i-carbon-video-chat text-[28px]" />
+            <span class="text-[13px] text-white/75">{{ item.label }}</span>
+            <span class="text-[12px]">Not in your library right now</span>
+          </div>
           <img
-            v-if="item.type === 'image'"
+            v-else-if="item.type === 'image'"
             :src="item.src"
             :alt="item.label"
             :style="mediaStyle"

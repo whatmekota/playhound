@@ -15,22 +15,36 @@ const props = defineProps<{ items: WallItem[] }>()
 const box = ref<HTMLElement | null>(null)
 const { width, height } = useElementSize(box)
 
-const extent = computed(() => ({
-  w: Math.max(1, ...props.items.map(i => i.x + i.width)) + 8,
-  h: Math.max(1, ...props.items.map(i => i.y + i.height)) + 8,
-}))
+/** Library tiles waiting for the library have nothing to show yet. */
+const shown = computed(() => props.items.filter(i => i.type === 'youtube' || i.src))
+
+/**
+ * The tiles' own bounds, with a small margin: the empty band the wall view
+ * keeps under its toolbar would only push the tiles down here.
+ */
+const extent = computed(() => {
+  const list = shown.value.length ? shown.value : [{ x: 0, y: 0, width: 1, height: 1 }]
+  const x = Math.min(...list.map(i => i.x)) - 8
+  const y = Math.min(...list.map(i => i.y)) - 8
+  return {
+    x,
+    y,
+    w: Math.max(1, ...list.map(i => i.x + i.width)) + 8 - x,
+    h: Math.max(1, ...list.map(i => i.y + i.height)) + 8 - y,
+  }
+})
 
 const frame = computed(() => {
-  const { w, h } = extent.value
+  const { x, y, w, h } = extent.value
   const s = width.value && height.value ? Math.min(1.25, width.value / w, height.value / h) : 1
   return {
     width: `${w}px`,
     height: `${h}px`,
-    transform: `translate(${(width.value - w * s) / 2}px, ${(height.value - h * s) / 2}px) scale(${s})`,
+    transform: `translate(${(width.value - w * s) / 2 - x * s}px, ${(height.value - h * s) / 2 - y * s}px) scale(${s})`,
   }
 })
 
-const sorted = computed(() => [...props.items].sort((a, b) => a.zIndex - b.zIndex))
+const sorted = computed(() => [...shown.value].sort((a, b) => a.zIndex - b.zIndex))
 
 function ytUrl(id: string) {
   return `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&loop=1&playlist=${id}&controls=0&modestbranding=1&playsinline=1&rel=0`

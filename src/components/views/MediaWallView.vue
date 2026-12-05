@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { MenuItem } from '~/components/ui/menu'
 import type { Edges, Guide, Rect } from '~/composables/wallGeometry'
+import type { VideoEntry } from '~/stores/libraryStore'
 import type { WallItem } from '~/stores/mediaWall'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
@@ -13,19 +14,24 @@ import UiSection from '~/components/ui/UiSection.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import AddYoutubeModal from '~/components/views/AddYoutubeModal.vue'
+import LibraryPickerModal from '~/components/views/LibraryPickerModal.vue'
 import MediaWallItem from '~/components/views/MediaWallItem.vue'
+import SavedSetups from '~/components/views/SavedSetups.vue'
+import SetupQuickList from '~/components/views/SetupQuickList.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useIdleChrome } from '~/composables/useIdleChrome'
+import { libraryUrl, refOf } from '~/composables/useLibraryMedia'
 import { mediaKind, pickMediaFiles, useMediaDrop } from '~/composables/useMediaDrop'
+import { useSetupActions } from '~/composables/useMediaSetups'
 import { toast } from '~/composables/useToast'
-import { arrangeGrid, MIN_H, MIN_W, snapRect } from '~/composables/wallGeometry'
+import { arrangeGrid, GAP, MIN_H, MIN_W, snapRect } from '~/composables/wallGeometry'
 import { useMediaWallStore } from '~/stores/mediaWall'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
 defineOptions({ name: 'MediaWallView' })
 
-const { items, addItem, removeItem, updateItem, clearAll } = useMediaWallStore()
+const { items, addItem, removeItem, updateItem, clearAll, gap } = useMediaWallStore()
 const ui = useUiStore()
 const player = usePlayerStore()
 
@@ -36,6 +42,7 @@ const { width: wallW, height: wallH } = useElementSize(wallEl)
 const selectedId = ref<string | null>(null)
 const selected = computed(() => items.value.find(i => i.id === selectedId.value) ?? null)
 const ytOpen = ref(false)
+const libOpen = ref(false)
 const sheetOpen = ref(false)
 const overToolbar = ref(false)
 const menu = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
@@ -43,12 +50,16 @@ const menu = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
 const snapping = useLocalStorage('ph:wall.snap', true)
 const showGrid = useLocalStorage('ph:wall.grid', true)
 
+/** Saved walls; one saved on a bigger screen is scaled down to fit this one. */
+const wallBounds = () => ({ w: wallW.value, h: wallH.value })
+const setups = useSetupActions('wall', { bounds: wallBounds })
+
 /** Top of the stack first, the way a layers list reads. */
 const layers = computed(() => [...items.value].sort((a, b) => b.zIndex - a.zIndex))
 
 const chrome = useIdleChrome({
   enabled: () => items.value.length > 0,
-  hold: () => overToolbar.value || sheetOpen.value || ytOpen.value || !!menu.value,
+  hold: () => overToolbar.value || sheetOpen.value || ytOpen.value || libOpen.value || !!menu.value,
 })
 
 // ─── Adding ─────────────────────────────────────────────────────────────────
@@ -113,6 +124,24 @@ function addFiles(files: File[], at?: { x: number, y: number }) {
 
 function addFromDisk() {
   pickMediaFiles(files => addFiles(files))
+}
+
+/** Library videos stay on the wall after a restart: it finds them again by path. */
+function addFromLibrary(entries: VideoEntry[]) {
+  let last: WallItem | null = null
+  entries.forEach((e, i) => {
+    const src = libraryUrl(e)
+    if (!src)
+      return
+    // The size a 320 × 180 tile has, in the video's own shape when the library knows it.
+    const aspect = e.width && e.height ? e.width / e.height : 16 / 9
+    const { w, h } = fitToWall(Math.round(Math.sqrt(320 * 180 * aspect)), Math.round(Math.sqrt(320 * 180 / aspect)))
+    last = addItem({ type: 'video', src, label: e.basename, lib: refOf(e), ...cascade(w, h, i), width: w, height: h, opacity: 1, playbackRate: 1, muted: true })
+    fresh.add(last.id)
+    bringToFront(last.id)
+  })
+  if (last)
+    selectedId.value = (last as WallItem).id
 }
 
 function addYoutube({ youtubeId, label }: { youtubeId: string, label: string }) {
@@ -237,14 +266,36 @@ function onGesture(active: boolean) {
     guides.value = []
 }
 
+/** Tiles are where Arrange put them: moving the spacing slider then re-arranges live. */
+const arranged = ref(false)
+watch(() => items.value.length, () => (arranged.value = false))
+
 function arrange() {
   // Reading order follows stacking order, bottom first.
   const ordered = [...items.value].sort((a, b) => a.zIndex - b.zIndex)
-  const rects = arrangeGrid(ordered.map(i => i.width / i.height), { w: wallW.value, h: wallH.value })
+  const rects = arrangeGrid(ordered.map(i => i.width / i.height), { w: wallW.value, h: wallH.value }, gap.value)
   ordered.forEach((it, i) => {
     const r = rects[i]
     updateItem(it.id, { x: r.x, y: r.y, width: r.w, height: r.h })
   })
+  arranged.value = true
+}
+
+function setGap(v: number) {
+  gap.value = v
+  if (arranged.value)
+    arrange()
+}
+
+function gapLabel(v: number) {
+  return v < 0 ? `${-v} px overlap` : `${v} px`
+}
+
+/** A tile moved or resized by hand: the wall is no longer as Arrange left it. */
+function onTileUpdate(id: string, changes: Partial<WallItem>) {
+  updateItem(id, changes)
+  if ('x' in changes || 'width' in changes)
+    arranged.value = false
 }
 
 // ─── Context menu ───────────────────────────────────────────────────────────
@@ -283,7 +334,7 @@ function onKey(e: KeyboardEvent) {
     return
   if (e.ctrlKey || e.metaKey || e.altKey)
     return
-  if (ytOpen.value || menu.value || ui.paletteOpen || ui.settingsOpen || ui.shortcutsOpen || document.querySelector('[data-ui-popover]'))
+  if (ytOpen.value || libOpen.value || menu.value || ui.paletteOpen || ui.settingsOpen || ui.shortcutsOpen || document.querySelector('[data-ui-popover]'))
     return
 
   const sel = selected.value
@@ -342,7 +393,7 @@ function typeIcon(t: WallItem['type']) {
         :snap="snap"
         @select="selectedId = item.id"
         @front="bringToFront(item.id)"
-        @update="changes => updateItem(item.id, changes)"
+        @update="changes => onTileUpdate(item.id, changes)"
         @remove="remove(item.id)"
         @tune="tune(item.id)"
         @gesture="onGesture"
@@ -376,10 +427,14 @@ function typeIcon(t: WallItem['type']) {
             <UiButton variant="primary" size="md" icon="i-carbon-add" @click="addFromDisk">
               Add images or videos
             </UiButton>
+            <UiButton size="md" icon="i-carbon-video-chat" @click="libOpen = true">
+              From the library
+            </UiButton>
             <UiButton size="md" icon="i-carbon-logo-youtube" @click="ytOpen = true">
               Add YouTube
             </UiButton>
           </UiEmpty>
+          <SetupQuickList kind="wall" :bounds="wallBounds" class="mt-4" />
           <p class="hint mt-2 flex flex-wrap gap-x-3 gap-y-1 items-center justify-center">
             <span>Drag to move</span>
             <span>Corners resize</span>
@@ -404,9 +459,8 @@ function typeIcon(t: WallItem['type']) {
         <UiButton variant="ghost" icon="i-carbon-add" class="!rounded-full" @click="addFromDisk">
           Add media
         </UiButton>
-        <UiButton variant="ghost" icon="i-carbon-logo-youtube" class="!rounded-full" @click="ytOpen = true">
-          YouTube
-        </UiButton>
+        <UiIconButton icon="i-carbon-video-chat" label="Add from the library" tip="bottom" class="!rounded-full" @click="libOpen = true" />
+        <UiIconButton icon="i-carbon-logo-youtube" label="Add YouTube" tip="bottom" class="!rounded-full" @click="ytOpen = true" />
         <span class="mx-1 divider-x" />
         <UiIconButton icon="i-carbon-grid" label="Arrange in a grid" tip="bottom" class="!rounded-full" @click="arrange" />
         <UiIconButton
@@ -445,6 +499,11 @@ function typeIcon(t: WallItem['type']) {
         </header>
 
         <div class="p-2.5 scroll-y flex flex-1 flex-col gap-2.5" :class="player.videoUrl ? 'pb-[230px]' : ''">
+          <!-- Saved walls -->
+          <UiSection title="Saved walls" icon="i-carbon-bookmark" :summary="setups.rows.value.length ? `${setups.rows.value.length}` : undefined" collapsible>
+            <SavedSetups :actions="setups" />
+          </UiSection>
+
           <!-- Selected tile -->
           <UiSection title="Selected" icon="i-carbon-select-01">
             <Transition name="t-fade" mode="out-in">
@@ -525,6 +584,14 @@ function typeIcon(t: WallItem['type']) {
           <UiSection title="Canvas" icon="i-carbon-grid">
             <UiSwitch v-model="snapping" label="Snap to edges" hint="Tiles line up with each other and the wall. Hold Alt to skip." />
             <UiSwitch v-model="showGrid" label="Dot grid" />
+            <UiSlider
+              :model-value="gap"
+              label="Space between tiles"
+              :min="GAP.min" :max="GAP.max" :step="2" :reset="GAP.default"
+              :format="gapLabel"
+              :hint="arranged ? 'Arranged tiles follow as you slide. Below 0 they overlap.' : 'Arrange uses it. Below 0 tiles overlap a little.'"
+              @update:model-value="setGap"
+            />
             <div class="flex gap-1.5">
               <UiButton size="sm" icon="i-carbon-grid" class="flex-1" @click="arrange">
                 Arrange
@@ -554,6 +621,7 @@ function typeIcon(t: WallItem['type']) {
     </Transition>
 
     <AddYoutubeModal v-model:open="ytOpen" @add="addYoutube" />
+    <LibraryPickerModal v-model:open="libOpen" target="the wall" @pick="addFromLibrary" />
     <UiContextMenu v-model="menu" />
   </div>
 </template>

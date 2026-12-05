@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AdvanceMode } from '~/composables/useSlideshowEngine'
+import type { VideoEntry } from '~/stores/libraryStore'
 import type { SlideshowOverlay, TransitionName } from '~/stores/slideshow'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -11,9 +12,14 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import AddYoutubeModal from '~/components/views/AddYoutubeModal.vue'
+import LibraryPickerModal from '~/components/views/LibraryPickerModal.vue'
+import SavedSetups from '~/components/views/SavedSetups.vue'
+import SetupQuickList from '~/components/views/SetupQuickList.vue'
 import SlideshowStage from '~/components/views/SlideshowStage.vue'
 import { useIdleChrome } from '~/composables/useIdleChrome'
+import { libraryUrl, refOf } from '~/composables/useLibraryMedia'
 import { mediaKind, pickMediaFiles, useMediaDrop } from '~/composables/useMediaDrop'
+import { useSetupActions } from '~/composables/useMediaSetups'
 import { useSlideshowEngine } from '~/composables/useSlideshowEngine'
 import { toast } from '~/composables/useToast'
 import { useAudioStore } from '~/stores/audio'
@@ -51,13 +57,15 @@ const lfoActive = engine.lfo.active
 const root = ref<HTMLElement | null>(null)
 const sheetOpen = ref(false)
 const ytOpen = ref(false)
+const libOpen = ref(false)
+const setups = useSetupActions('slideshow')
 const overToolbar = ref(false)
 /** Quick panel hanging under the toolbar. Drawn inside the view, not teleported, so it still works in fullscreen. */
 const tray = ref<'transition' | 'timing' | null>(null)
 
 const chrome = useIdleChrome({
   enabled: () => isPlaying.value && items.length > 0,
-  hold: () => overToolbar.value || sheetOpen.value || ytOpen.value || tray.value !== null,
+  hold: () => overToolbar.value || sheetOpen.value || ytOpen.value || libOpen.value || tray.value !== null,
 })
 
 // ─── Options ────────────────────────────────────────────────────────────────
@@ -129,6 +137,32 @@ async function openYoutube() {
     await document.exitFullscreen().catch(() => {})
   tray.value = null
   ytOpen.value = true
+}
+
+async function openLibrary() {
+  // The dialog is teleported to <body>, which fullscreen would hide.
+  if (document.fullscreenElement)
+    await document.exitFullscreen().catch(() => {})
+  tray.value = null
+  libOpen.value = true
+}
+
+/** Library videos stay in the slideshow after a restart: it finds them again by path. */
+function addFromLibrary(entries: VideoEntry[]) {
+  const wasEmpty = items.length === 0
+  let n = 0
+  for (const e of entries) {
+    const src = libraryUrl(e)
+    if (!src)
+      continue
+    addItem({ type: 'video', src, label: e.basename, lib: refOf(e) })
+    n++
+  }
+  if (!n)
+    return
+  if (wasEmpty)
+    currentIndex.value = 0
+  toast.success(`Added ${n} slide${n === 1 ? '' : 's'}`, { icon: 'i-carbon-video-chat', key: 'ss-add' })
 }
 
 function addYoutube({ youtubeId, label }: { youtubeId: string, label: string }) {
@@ -248,7 +282,7 @@ function onKey(e: KeyboardEvent) {
     return
   if (e.ctrlKey || e.metaKey || e.altKey)
     return
-  if (ytOpen.value || ui.paletteOpen || ui.settingsOpen || ui.shortcutsOpen || document.querySelector('[data-ui-popover]'))
+  if (ytOpen.value || libOpen.value || ui.paletteOpen || ui.settingsOpen || ui.shortcutsOpen || document.querySelector('[data-ui-popover]'))
     return
 
   let handled = true
@@ -347,10 +381,14 @@ function toggleTray(t: 'transition' | 'timing') {
             <UiButton variant="primary" size="md" icon="i-carbon-add" @click="addFromDisk">
               Add images or videos
             </UiButton>
+            <UiButton size="md" icon="i-carbon-video-chat" @click="openLibrary">
+              From the library
+            </UiButton>
             <UiButton size="md" icon="i-carbon-logo-youtube" @click="openYoutube">
               Add YouTube
             </UiButton>
           </UiEmpty>
+          <SetupQuickList kind="slideshow" class="mt-4" />
         </div>
       </div>
     </Transition>
@@ -414,6 +452,7 @@ function toggleTray(t: 'transition' | 'timing') {
         <span class="mx-0.5 divider-x" />
 
         <UiIconButton icon="i-carbon-add" label="Add images or videos" tip="bottom" class="!rounded-full" @click="addFromDisk" />
+        <UiIconButton icon="i-carbon-video-chat" label="Add from the library" tip="bottom" class="!rounded-full" @click="openLibrary" />
         <UiIconButton icon="i-carbon-logo-youtube" label="Add YouTube" tip="bottom" class="!rounded-full" @click="openYoutube" />
         <UiIconButton
           icon="i-carbon-settings-adjust"
@@ -541,10 +580,16 @@ function toggleTray(t: 'transition' | 'timing') {
         </header>
 
         <div class="p-2.5 scroll-y flex flex-1 flex-col gap-2.5" :class="player.videoUrl && !isFullscreen ? 'pb-[230px]' : ''">
+          <!-- Saved slideshows -->
+          <UiSection title="Saved slideshows" icon="i-carbon-bookmark" :summary="setups.rows.value.length ? `${setups.rows.value.length}` : undefined" collapsible>
+            <SavedSetups :actions="setups" />
+          </UiSection>
+
           <!-- Slides -->
           <UiSection title="Slides" icon="i-carbon-list" :summary="`${items.length}`" collapsible>
             <template #actions>
               <UiIconButton icon="i-carbon-add" label="Add images or videos" size="xs" @click="addFromDisk" />
+              <UiIconButton icon="i-carbon-video-chat" label="Add from the library" size="xs" @click="openLibrary" />
               <UiIconButton icon="i-carbon-logo-youtube" label="Add YouTube" size="xs" @click="openYoutube" />
             </template>
             <ul class="scroll-y flex flex-col gap-0.5 max-h-[300px] -mx-1">
@@ -567,8 +612,9 @@ function toggleTray(t: 'transition' | 'timing') {
               >
                 <span class="i-carbon-draggable text-[13px] text-fg-faint shrink-0 cursor-grab" />
                 <div class="rounded-[var(--radius-xs)] bg-surface-950 shrink-0 h-7 w-11 ring-1 ring-edge relative overflow-hidden">
-                  <img v-if="item.type === 'image'" :src="item.src" alt="" class="h-full w-full object-cover" draggable="false">
-                  <img v-else-if="item.type === 'youtube'" :src="ytThumb(item.src)" alt="" class="h-full w-full object-cover" draggable="false">
+                  <img v-if="item.type === 'youtube'" :src="ytThumb(item.src)" alt="" class="h-full w-full object-cover" draggable="false">
+                  <span v-else-if="!item.src" v-tip="'Not in your library right now'" class="text-fg-faint center h-full w-full"><span class="i-carbon-video-chat text-[13px]" /></span>
+                  <img v-else-if="item.type === 'image'" :src="item.src" alt="" class="h-full w-full object-cover" draggable="false">
                   <video v-else :src="`${item.src}#t=1`" preload="metadata" muted class="h-full w-full object-cover" />
                   <span v-if="i === currentIndex && isPlaying" class="bg-black/40 center inset-0 absolute">
                     <span class="i-carbon-play-filled-alt text-[11px] text-white" />
@@ -752,6 +798,7 @@ function toggleTray(t: 'transition' | 'timing') {
     </Transition>
 
     <AddYoutubeModal v-model:open="ytOpen" @add="addYoutube" />
+    <LibraryPickerModal v-model:open="libOpen" target="the slideshow" @pick="addFromLibrary" />
   </div>
 </template>
 
