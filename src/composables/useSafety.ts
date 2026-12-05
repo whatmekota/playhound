@@ -7,6 +7,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useBinauralBeats } from './useBinauralBeats'
+import { coyotePanic, coyoteStop } from './useCoyote'
 import { estimPanic, estimStop } from './useEstim'
 import { popoutFocused } from './usePopout'
 import { useTCode } from './useTCode'
@@ -47,8 +48,10 @@ export function useSafety(controls: {
     })
 
     // Device first — it is the output that keeps moving on its own. E-stim
-    // audio goes silent at once and stays off until started again by hand.
+    // (audio and the Coyote) goes silent at once and stays off until started
+    // again by hand.
     estimPanic()
+    coyotePanic()
     netPanic()
     motion.enabled = false
     void homeAllAxes(400)
@@ -122,6 +125,7 @@ export function useSafety(controls: {
       motion.enabled = false
       void homeAllAxes(600)
       estimStop()
+      coyoteStop('idle')
     }, minutes * 60_000)
   }
 

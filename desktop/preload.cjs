@@ -547,8 +547,8 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
   eroscripts: eroscriptsApi,
   bluetooth: winState
     ? Object.freeze({
-        /** What the next requestDevice() is for: 'heart' or 'handy'. */
-        expect: kind => void ipcRenderer.sendSync('ph:bt:expect', kind === 'handy' ? 'handy' : 'heart'),
+        /** What the next requestDevice() is for: 'heart', 'handy' or 'coyote'. */
+        expect: kind => void ipcRenderer.sendSync('ph:bt:expect', kind === 'handy' || kind === 'coyote' ? kind : 'heart'),
       })
     : undefined,
   popout: popoutApi ?? undefined,

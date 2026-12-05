@@ -874,13 +874,15 @@ function createWindow(url) {
 
   const wc = win.webContents
 
-  // Web Bluetooth (the heart-rate monitor, the Handy) picks its device per window.
+  // Web Bluetooth (the heart-rate monitor, the Handy, the Coyote) picks its device per window.
   bluetooth = setupBluetooth(wc, {
     origin: appOrigin,
-    lastDevice: kind => (kind === 'handy' ? state.handyDevice : state.bluetoothDevice),
+    lastDevice: kind => (kind === 'handy' ? state.handyDevice : kind === 'coyote' ? state.coyoteDevice : state.bluetoothDevice),
     rememberDevice: (kind, id) => {
       if (kind === 'handy')
         state.handyDevice = id
+      else if (kind === 'coyote')
+        state.coyoteDevice = id
       else
         state.bluetoothDevice = id
       saveState()

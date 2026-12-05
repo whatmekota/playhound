@@ -163,7 +163,14 @@ const BT_KINDS = {
     noneDetail: 'Make sure the Handy is on, has firmware 4 and is close to this computer, and that the Handy app or another program is not connected to it over Bluetooth.',
     which: 'Which Handy?',
   },
+  coyote: {
+    none: 'No Coyote found',
+    noneDetail: 'Make sure the Coyote 3 is on and close to this computer, and that the DG-LAB app or another program is not connected to it.',
+    which: 'Which Coyote?',
+  },
 }
+
+/** @typedef {'heart' | 'handy' | 'coyote'} BtKind */
 
 /**
  * Choose a device for navigator.bluetooth.requestDevice().
@@ -182,14 +189,14 @@ const BT_KINDS = {
  * @param {Electron.WebContents} wc
  * @param {object} opts
  * @param {string} opts.origin
- * @param {(kind: 'heart' | 'handy') => string | undefined} opts.lastDevice  deviceId picked last time
- * @param {(kind: 'heart' | 'handy', deviceId: string) => void} opts.rememberDevice
+ * @param {(kind: BtKind) => string | undefined} opts.lastDevice  deviceId picked last time
+ * @param {(kind: BtKind, deviceId: string) => void} opts.rememberDevice
  * @returns {{ expect: (kind: string) => void }} what the page says the next request is for
  */
 export function setupBluetooth(wc, { origin, lastDevice, rememberDevice }) {
-  /** @type {null | { kind: 'heart' | 'handy', callback: (id: string) => void, seen: Map<string, Electron.BluetoothDevice>, startedAt: number, settle: any, limit: any, deciding: boolean }} */
+  /** @type {null | { kind: BtKind, callback: (id: string) => void, seen: Map<string, Electron.BluetoothDevice>, startedAt: number, settle: any, limit: any, deciding: boolean }} */
   let pending = null
-  /** @type {'heart' | 'handy'} */
+  /** @type {BtKind} */
   let expected = 'heart'
 
   function finish(id) {
@@ -272,7 +279,7 @@ export function setupBluetooth(wc, { origin, lastDevice, rememberDevice }) {
 
   return {
     expect(kind) {
-      expected = kind === 'handy' ? 'handy' : 'heart'
+      expected = kind === 'handy' || kind === 'coyote' ? kind : 'heart'
     },
   }
 }

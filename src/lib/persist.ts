@@ -76,6 +76,7 @@ export const KEYS = {
   deviceLatency: def('ph:device.latency', 'setting', 'Device latency compensation'),
   tcodeNet: def('ph:device.tcodeNet', 'setting', 'TCode over USB or the network, and the network address'),
   estim: def('ph:estim.settings', 'setting', 'E-stim audio output, volume, limit and carrier (never whether it is on)'),
+  coyote: def('ph:coyote.settings', 'setting', 'DG-LAB Coyote: max strength per channel and what the stroke does (never whether it is on)'),
   edgeSettings: def('ph:session.edge', 'setting', 'Edges: on or off, how fast, far and long they go, and what vibration does meanwhile'),
   intensityScale: def('ph:session.intensity', 'setting', 'Intensity knob'),
   discord: def('ph:discord', 'setting', 'Discord Rich Presence'),

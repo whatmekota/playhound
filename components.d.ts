@@ -31,6 +31,7 @@ declare module 'vue' {
     CodecNote: typeof import('./src/components/library/CodecNote.vue')['default']
     CommandPalette: typeof import('./src/components/shell/CommandPalette.vue')['default']
     CompactDock: typeof import('./src/components/player/CompactDock.vue')['default']
+    CoyoteSection: typeof import('./src/components/device/CoyoteSection.vue')['default']
     CrashBanner: typeof import('./src/components/shell/CrashBanner.vue')['default']
     CreatorFilterMenu: typeof import('./src/components/library/CreatorFilterMenu.vue')['default']
     DeleteEntriesModal: typeof import('./src/components/library/DeleteEntriesModal.vue')['default']

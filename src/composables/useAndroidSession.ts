@@ -14,6 +14,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useButtplug } from './useButtplug'
+import { useCoyote } from './useCoyote'
 import { useEstim } from './useEstim'
 import { useHandy } from './useHandy'
 import { heartRate } from './useHeartRate'
@@ -44,6 +45,7 @@ export function useAndroidSession() {
   const handy = useHandy()
   const bp = useButtplug()
   const estim = useEstim()
+  const coyote = useCoyote()
 
   const summary = computed(() => {
     const connected: string[] = []
@@ -59,11 +61,13 @@ export function useAndroidSession() {
       connected.push('Heart-rate monitor')
     if (estim.running.value)
       connected.push('E-stim')
+    if (coyote.connected.value)
+      connected.push('Coyote')
     return sessionSummary({
       mediaPlaying: player.isPlaying,
       // Locked, the notification doesn't name the video either.
       mediaName: privacy.locked ? null : mediaTitle(player.videoPath),
-      otherPlaying: audio.isPlaying.value || estim.running.value || motion.running,
+      otherPlaying: audio.isPlaying.value || estim.running.value || coyote.armed.value || motion.running,
       connected,
       network: device.netUp || bp.connected.value || (handy.connected.value && handy.link.value !== 'ble'),
     })

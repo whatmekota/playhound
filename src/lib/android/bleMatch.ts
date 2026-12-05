@@ -85,6 +85,9 @@ export function lookingFor(opts: RequestOptions): { title: string, thing: string
   const services = new Set(filters.flatMap(f => (f.services ?? []).map(s => canonicalUuid(s))))
   if (services.has(HANDY_SERVICE) || filters.some(f => f.namePrefix === 'OHD_'))
     return { title: 'Choose your Handy', thing: 'your Handy' }
+  // The DG-LAB Coyote 3 advertises as 47L121000 (lib/coyote.ts).
+  if (filters.some(f => f.namePrefix?.startsWith('47L121') || f.name?.startsWith('47L121')))
+    return { title: 'Choose your Coyote', thing: 'your Coyote' }
   if (services.has(canonicalUuid('heart_rate')))
     return { title: 'Choose a heart-rate monitor', thing: 'your heart-rate monitor' }
   return { title: 'Choose a Bluetooth device', thing: 'your device' }

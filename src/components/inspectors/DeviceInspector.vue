@@ -5,6 +5,7 @@ import type { Transport } from '~/composables/useDeviceConnect'
 import type { VibeCurve, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import type { AxisConfig, DevicePreset } from '~/stores/deviceStore'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
 import SerialLogViewer from '~/components/device/SerialLogViewer.vue'
@@ -1187,6 +1188,9 @@ const logOpen = ref(false)
 
     <!-- ─── E-stim audio (experimental) ───────────────────────────────────── -->
     <EstimSection />
+
+    <!-- DG-LAB Coyote 3, e-stim over Bluetooth (experimental) -->
+    <CoyoteSection />
 
     <!-- ─── Heart rate ────────────────────────────────────────────────────── -->
     <UiSection

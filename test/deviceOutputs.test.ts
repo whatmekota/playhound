@@ -2,8 +2,10 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
+import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import TcodeNetLink from '~/components/device/TcodeNetLink.vue'
+import { useCoyote } from '~/composables/useCoyote'
 import { useEstim } from '~/composables/useEstim'
 import { KEYS } from '~/lib/persist'
 import { useSafetyStore } from '~/stores/safetyStore'
@@ -70,6 +72,25 @@ describe('e-stim audio section', () => {
     expect(estim.settings.value.volume).toBeCloseTo(0.4)
     estim.setCeiling(0.2)
     expect(estim.settings.value.volume).toBeCloseTo(0.2)
+  })
+})
+
+describe('the Coyote section', () => {
+  it('says what it is, how to stay safe, and cannot start without a box', async () => {
+    const w = mount(CoyoteSection, opts)
+    await w.find('header').trigger('click')
+    await nextTick()
+    const text = w.text()
+    expect(text).toContain('DG-LAB Coyote 3')
+    expect(text).toContain('Experimental')
+    expect(text).toContain('Not tested on a real Coyote yet')
+    expect(text).toContain('18+')
+    expect(text).toMatch(/Never above the waist/)
+    expect(text).toMatch(/Panic sets both channels to 0/)
+    const start = w.findAll('button').find(b => b.text() === 'Start')!
+    expect(start.attributes('disabled')).toBeDefined()
+    expect(useCoyote().armed.value).toBe(false)
+    w.unmount()
   })
 })
 

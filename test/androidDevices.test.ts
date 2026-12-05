@@ -4,6 +4,7 @@ import { intifaceUrl, phoneIntifaceField } from '~/lib/android/intiface'
 import { activePicker, closePicker, openPicker, upsertItem } from '~/lib/android/picker'
 import { fromBase64, toBase64, usbLabel } from '~/lib/android/serial'
 import { androidMajor, mediaTitle, sessionSummary } from '~/lib/android/session'
+import { COYOTE_BATTERY, COYOTE_BATTERY_SERVICE, COYOTE_NAME_PREFIX, COYOTE_SERVICE } from '~/lib/coyote'
 import { cancelFrame, requestFrame, setFrameTimer } from '~/lib/frames'
 
 const HANDY = '77834d26-40f7-11ee-be56-0242ac120002'
@@ -43,12 +44,23 @@ describe('matchesRequest', () => {
     expect(matchesRequest({}, { acceptAllDevices: true })).toBe(true)
     expect(matchesRequest({ name: 'x' }, { filters: [{}] })).toBe(false)
   })
+
+  it('finds the Coyote 3 by its name, not the DG-LAB sensor', () => {
+    // What composables/useCoyote.ts asks for.
+    const coyote = { filters: [{ namePrefix: COYOTE_NAME_PREFIX }], optionalServices: [COYOTE_SERVICE, COYOTE_BATTERY_SERVICE] }
+    expect(matchesRequest({ name: '47L121000' }, coyote)).toBe(true)
+    expect(matchesRequest({ name: '47L120100' }, coyote)).toBe(false)
+    expect(matchesRequest({ uuids: [COYOTE_SERVICE] }, coyote)).toBe(false)
+    expect(canonicalUuid(0x180C)).toBe(COYOTE_SERVICE)
+    expect(canonicalUuid('0x1500')).toBe(COYOTE_BATTERY)
+  })
 })
 
 describe('lookingFor', () => {
   it('names the picker after what is wanted', () => {
     expect(lookingFor({ filters: [{ services: [HANDY] }, { namePrefix: 'OHD_' }] }).title).toBe('Choose your Handy')
     expect(lookingFor({ filters: [{ services: ['heart_rate'] }] }).title).toBe('Choose a heart-rate monitor')
+    expect(lookingFor({ filters: [{ namePrefix: COYOTE_NAME_PREFIX }] }).title).toBe('Choose your Coyote')
     expect(lookingFor({ acceptAllDevices: true }).title).toBe('Choose a Bluetooth device')
   })
 
