@@ -9,8 +9,10 @@ import UiInput from '~/components/ui/UiInput.vue'
 import UiModal from '~/components/ui/UiModal.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
 import UiStat from '~/components/ui/UiStat.vue'
+import { eroScriptsBrowserHere, openInEroScripts } from '~/composables/useEroScriptsLink'
 import { toast } from '~/composables/useToast'
 import { formatDate, formatSize, scriptBadge } from '~/lib/entryInfo'
+import { topicOfUrl } from '~/lib/eroscripts'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { videoMetaDb } from '~/lib/idb'
 import { scriptProfile, speedUnits } from '~/lib/scriptIntensity'
@@ -42,6 +44,15 @@ const open = computed({
 function close() {
   entry.value = null
   draft.value = null
+}
+
+/** The source link is an EroScripts post that playhound's own browser can open. */
+const forumPost = computed(() => eroScriptsBrowserHere && !!draft.value?.url && !!topicOfUrl(draft.value.url))
+/** Open the source post in the EroScripts view; what's typed here is saved first, as Save would. */
+function openSourceHere() {
+  const url = draft.value?.url ?? ''
+  void save()
+  openInEroScripts(url)
 }
 
 // ─── Script profile ───────────────────────────────────────────────────────
@@ -262,6 +273,16 @@ const listId = `ph-tags-${Math.random().toString(36).slice(2, 8)}`
         <UiInput v-model="draft.date" label="Date" placeholder="2024-10-05" />
         <UiInput v-model="draft.url" label="Source URL" placeholder="https://…" class="col-span-2">
           <template #suffix>
+            <button
+              v-if="forumPost"
+              v-tip="'Open in playhound’s EroScripts browser'"
+              type="button"
+              aria-label="Open in playhound’s EroScripts browser"
+              class="text-fg-faint mr-0.5 rounded center h-5 w-5 hover:text-fg"
+              @click="openSourceHere"
+            >
+              <span class="i-carbon-cloud-download text-[13px]" />
+            </button>
             <a
               v-if="draft.url"
               v-tip="'Open link'"

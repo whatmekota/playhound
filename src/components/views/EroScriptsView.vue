@@ -15,6 +15,7 @@ import { rememberAvatars } from '~/composables/useAvatars'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { downloadedMarks, isDownloaded } from '~/composables/useDownloaded'
 import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
+import { eroScriptsTopicRequest } from '~/composables/useEroScriptsLink'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
@@ -74,6 +75,8 @@ interface ESTopic {
   subtitleUrls?: { url: string, filename: string }[]
   videoLinks?: VideoLink[]
   loading?: boolean
+  /** Opened from a link (a video's source URL): only its id and slug are known until the post loads. */
+  stub?: boolean
 }
 
 interface FunscriptEntry {
@@ -1209,7 +1212,14 @@ async function loadDetail(topic: ESTopic) {
     return
   topic.loading = true
   try {
-    const data = await apiFetch(`/t/${topic.slug}/${topic.id}.json`)
+    const data = await apiFetch(topic.slug ? `/t/${topic.slug}/${topic.id}.json` : `/t/${topic.id}.json`)
+    // A post opened from a link knows only its id and slug until now.
+    if (topic.stub) {
+      topic.title = data?.title ?? topic.title
+      topic.slug = data?.slug ?? topic.slug
+      topic.category_id = data?.category_id ?? topic.category_id
+      topic.stub = false
+    }
     // A post saved from search results lacks its cover and counts: take them now.
     topic.image_url ??= data?.image_url ?? null
     topic.like_count ??= data?.like_count ?? null
@@ -1353,6 +1363,30 @@ function openDetail(topic: ESTopic, { fromPost = false } = {}) {
   markOpened(topic).catch(() => {})
   void loadDetail(t)
 }
+
+/**
+ * A post asked for from outside the view (a video's source URL): opened as if
+ * picked from a list. What only the post itself knows (title, cover, tags)
+ * fills in as it loads.
+ */
+watch(eroScriptsTopicRequest, (req) => {
+  if (!req)
+    return
+  eroScriptsTopicRequest.value = null
+  const known = [...items.value, ...(openTopic.value ? [openTopic.value] : [])].find(t => t.id === req.id)
+  openDetail(known ?? {
+    id: req.id,
+    slug: req.slug,
+    title: req.slug ? req.slug.replace(/-/g, ' ') : `Post ${req.id}`,
+    views: null,
+    like_count: null,
+    created_at: '',
+    category_id: 0,
+    tags: [],
+    image_url: null,
+    stub: true,
+  })
+}, { immediate: true })
 
 /** Back to the post this one was opened from, or closed. */
 function closeTopic() {

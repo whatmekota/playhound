@@ -362,3 +362,26 @@ export async function forumWrite(
     throw new ForumWriteError('failed', res.status, 'EroScripts sent an unexpected answer')
   }
 }
+
+// ─── Links ───────────────────────────────────────────────────────────────────
+
+/**
+ * The post an EroScripts link points to: `/t/slug/123`, `/t/slug/123/4` (a
+ * reply in it) or `/t/123`, on the forum's own address. Null for anything else.
+ */
+export function topicOfUrl(url: string): { id: number, slug: string } | null {
+  let u: URL
+  try {
+    u = new URL(url.trim())
+  }
+  catch {
+    return null
+  }
+  if (!/^(?:www\.)?discuss\.eroscripts\.com$/i.test(u.hostname))
+    return null
+  const m = u.pathname.match(/^\/t\/(?:([^/]+)\/)?(\d+)(?:\/\d+)?\/?$/)
+  if (!m)
+    return null
+  const id = Number(m[2])
+  return Number.isSafeInteger(id) && id > 0 ? { id, slug: m[1] ? decodeURIComponent(m[1]) : '' } : null
+}
