@@ -144,9 +144,10 @@ export function useTCode() {
     write(out).catch(e => console.warn('TCode write error:', e.message))
   }
 
-  async function homeAllAxes(interval = 500) {
+  /** `skip`: channels something else is easing home itself (a plugin's held axes). */
+  async function homeAllAxes(interval = 500, skip?: ReadonlySet<string>) {
     const ver = deviceStore.tcodeVersion
-    const channels = new Set([...deviceStore.enabledAxes.map(a => a.channel), 'L0'])
+    const channels = new Set([...deviceStore.enabledAxes.map(a => a.channel), 'L0'].filter(ch => !skip?.has(ch)))
     for (const channel of channels) {
       const axisCfg = deviceStore.axisConfigs[channel]
       if (!axisCfg)
