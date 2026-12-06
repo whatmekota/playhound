@@ -22,6 +22,7 @@ import {
   cloneRule,
   CONDITIONS,
   describeRule,
+  kindRange,
   MAX_ACTIONS,
   MAX_CONDITIONS,
   MAX_LOWER_PER_EDGE,
@@ -358,7 +359,7 @@ const triggerHint = computed(() => (r: Rule) => {
                     <span class="label">When</span>
                     <div class="flex gap-1.5 items-center">
                       <UiSelect :model-value="r.trigger.kind" :options="triggerOptions(r.trigger.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setTrigger(r, $event)" />
-                      <RuleParamField :item="r.trigger" :param="triggerDef(r.trigger.kind).param" @update="patch(r.trigger, $event)" />
+                      <RuleParamField :item="r.trigger" :param="triggerDef(r.trigger.kind).param" :range="kindRange(triggerDef(r.trigger.kind))" @update="patch(r.trigger, $event)" />
                     </div>
                     <div v-if="triggerDef(r.trigger.kind).lowers && (control.settings.enabled || r.trigger.lower)" class="flex gap-1.5 items-center">
                       <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
@@ -384,7 +385,7 @@ const triggerHint = computed(() => (r: Rule) => {
                     <div v-for="(c, ci) in r.conditions" :key="ci" class="flex flex-col gap-1">
                       <div class="flex gap-1.5 items-center">
                         <UiSelect :model-value="c.kind" :options="conditionOptions(c.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
-                        <RuleParamField :item="c" :param="conditionDef(c.kind).param" @update="patch(c, $event)" />
+                        <RuleParamField :item="c" :param="conditionDef(c.kind).param" :range="kindRange(conditionDef(c.kind))" @update="patch(c, $event)" />
                         <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
                       </div>
                       <div v-if="conditionDef(c.kind).lowers && (control.settings.enabled || c.lower)" class="pr-7 flex gap-1.5 items-center">
@@ -412,7 +413,7 @@ const triggerHint = computed(() => (r: Rule) => {
                     <div v-for="(a, ai) in r.actions" :key="ai" class="flex flex-col gap-1">
                       <div class="flex gap-1.5 items-center">
                         <UiSelect :model-value="a.kind" :options="actionOptions(a.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
-                        <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
+                        <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" :range="kindRange(actionDef(a.kind))" @update="patch(a, $event)" />
                         <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
                       </div>
                       <div v-if="WIDE.has(actionDef(a.kind).param)" class="pr-7 flex">

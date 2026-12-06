@@ -10,7 +10,9 @@ import {
   findPluginCommand,
   heartLine,
   intensityTarget,
+  kindRange,
   LOG_MAX,
+  MAX_INTENSITY_PCT,
   MIN_COOLDOWN_SEC,
   normaliseRulesConfig,
   pushLog,
@@ -411,14 +413,56 @@ describe('words', () => {
 describe('intensity', () => {
   it('a set or nudge stays inside the knob range', () => {
     expect(intensityTarget({ kind: 'intensity-set', value: 60 }, 1)).toBe(0.6)
-    expect(intensityTarget({ kind: 'intensity-nudge', value: 10 }, 0.95)).toBe(1)
+    expect(intensityTarget({ kind: 'intensity-nudge', value: 10 }, 0.95)).toBe(1.05)
     expect(intensityTarget({ kind: 'intensity-nudge', value: -50 }, 0.3)).toBe(0.1)
+    expect(intensityTarget({ kind: 'intensity-nudge', value: 30 }, 1.9)).toBe(2)
+    expect(intensityTarget({ kind: 'intensity-set', value: 250 }, 1)).toBe(2)
   })
 
-  it('a knob turned past 100% by hand is nudged from there, not pulled back to 100%', () => {
+  it('goes past 100%, as far as the knob does', () => {
+    expect(MAX_INTENSITY_PCT).toBe(200)
+    expect(intensityTarget({ kind: 'intensity-set', value: 150 }, 1)).toBe(1.5)
+    expect(intensityTarget({ kind: 'intensity-set', value: 200 }, 0.5)).toBe(2)
+    expect(intensityTarget({ kind: 'intensity-nudge', value: 10 }, 1.5)).toBe(1.6)
     expect(intensityTarget({ kind: 'intensity-nudge', value: -10 }, 1.5)).toBe(1.4)
-    expect(intensityTarget({ kind: 'intensity-nudge', value: 10 }, 1.5)).toBe(1.5)
     expect(intensityTarget({ kind: 'intensity-set', value: 60 }, 1.5)).toBe(0.6)
+  })
+
+  it('keeps intensity numbers up to 200% when read back, other percents up to 100%', () => {
+    const cfg = normaliseRulesConfig({
+      rules: [
+        {
+          trigger: { kind: 'intensity-up', value: 180 },
+          conditions: [{ kind: 'intensity-below', value: 190 }, { kind: 'intensity-above', value: 900 }, { kind: 'script-above', value: 150 }],
+          actions: [{ kind: 'intensity-set', value: 150 }, { kind: 'intensity-nudge', value: -500 }, { kind: 'vibe-strength', value: 150 }],
+        },
+      ],
+    })
+    const [r] = cfg.rules
+    expect(r.trigger.value).toBe(180)
+    expect(r.conditions.map(c => c.value)).toEqual([190, 200, 100])
+    expect(r.actions.map(a => a.value)).toEqual([150, -190, 100])
+  })
+
+  it('an intensity trigger and condition see the knob past 100%', () => {
+    const up = rule({ trigger: { kind: 'intensity-up', value: 150 }, cooldownSec: 5 })
+    const { out } = run(config([up]), [
+      { s: { intensity: 120 } },
+      { s: { now: T0 + 1000, intensity: 160 } },
+    ])
+    expect(out).toEqual([[], ['r1']])
+    const at = (intensity: number) =>
+      evaluate(config([rule({ conditions: [{ kind: 'intensity-above', value: 150 }] })]), state({ intensity }), [{ kind: 'edge' }], emptyMemory()).fired.length
+    expect(at(140)).toBe(0)
+    expect(at(170)).toBe(1)
+  })
+
+  it('each kind keeps its number in a range of its own', () => {
+    const range = (kind: string) => kindRange([...TRIGGERS, ...CONDITIONS, ...ACTIONS].find(d => d.kind === kind)!)
+    expect(range('intensity-set')).toEqual([10, 200])
+    expect(range('intensity-nudge')).toEqual([-190, 190])
+    expect(range('intensity-above')).toEqual([0, 200])
+    expect(range('vibe-strength')).toEqual([0, 100])
   })
 
   it('ramps a step at a time and lands exactly', () => {

@@ -29,6 +29,8 @@ import RuleVideoPicker from './RuleVideoPicker.vue'
 const props = defineProps<{
   item: RuleParams
   param: ParamKind
+  /** Where a number is kept (lib/rules kindRange): typing past the top stops at it. */
+  range?: readonly [number, number]
 }>()
 
 const emit = defineEmits<{ update: [patch: RuleParams] }>()
@@ -47,9 +49,13 @@ const UNIT: Partial<Record<NonNullable<ParamKind>, string>> = {
 const NUMBER = new Set<ParamKind>(['bpm', 'rise', 'over', 'minutes', 'percent', 'delta', 'seconds', 'count', 'speed'])
 
 function setNumber(raw: string | number) {
-  const v = typeof raw === 'number' ? raw : Number.parseFloat(raw)
-  if (Number.isFinite(v))
-    emit('update', { value: roundParam(props.param, v) })
+  let v = typeof raw === 'number' ? raw : Number.parseFloat(raw)
+  if (!Number.isFinite(v))
+    return
+  // Only the top while typing: holding the bottom would fight the first digit (6 of 60 under 10).
+  if (props.range)
+    v = Math.min(props.range[1], isSignedParam(props.param) ? Math.max(props.range[0], v) : v)
+  emit('update', { value: roundParam(props.param, v) })
 }
 
 // ─── Plugin commands ──────────────────────────────────────────────────────────

@@ -27,6 +27,7 @@ import type { StrokeCount } from './scriptTweaks'
 import type { VibeCurve } from './vibeMap'
 import { LINE_FLOOR_OVER_REST, lowerLine } from './heartRate'
 import { TEMPO_TEXT } from './playerControls'
+import { MAX_INTENSITY, MIN_INTENSITY } from './scriptScale'
 
 export type RulePhase = 'entry' | 'build' | 'peak' | 'descent'
 
@@ -77,7 +78,13 @@ export interface KindDef<K extends string> {
   icon: string
   /** A heart line that can come down after each edge (`lower`). */
   lowers?: boolean
+  /** Where the param is kept, when not its kind's usual range: intensity goes up to the knob's 200%. */
+  range?: readonly [number, number]
 }
+
+/** Intensity a rule can set or look for: the knob's own range, 10–200%. */
+export const MIN_INTENSITY_PCT = Math.round(MIN_INTENSITY * 100)
+export const MAX_INTENSITY_PCT = Math.round(MAX_INTENSITY * 100)
 
 /** Params that may be below zero: the editor gives them a sign button, since phone number pads often have no minus. */
 export function isSignedParam(p: ParamKind): boolean {
@@ -99,8 +106,8 @@ export const TRIGGERS: readonly KindDef<TriggerKind>[] = [
   { kind: 'edge-end', label: 'An edge ends', param: null, icon: 'i-carbon-hourglass' },
   { kind: 'edges-reach', label: 'Edges this session reach', param: 'count', value: 3, icon: 'i-carbon-hourglass' },
   { kind: 'finish', label: 'You finish (I came)', param: null, icon: 'i-carbon-rain-drop' },
-  { kind: 'intensity-up', label: 'Intensity rises to', param: 'percent', value: 80, icon: 'i-carbon-meter-alt' },
-  { kind: 'intensity-down', label: 'Intensity falls to', param: 'percent', value: 40, icon: 'i-carbon-meter-alt' },
+  { kind: 'intensity-up', label: 'Intensity rises to', param: 'percent', value: 80, icon: 'i-carbon-meter-alt', range: [0, MAX_INTENSITY_PCT] },
+  { kind: 'intensity-down', label: 'Intensity falls to', param: 'percent', value: 40, icon: 'i-carbon-meter-alt', range: [0, MAX_INTENSITY_PCT] },
   { kind: 'speed-up', label: 'Video speed rises to', param: 'speed', value: 1.5, icon: 'i-carbon-meter' },
   { kind: 'speed-down', label: 'Video speed falls to', param: 'speed', value: 0.75, icon: 'i-carbon-meter' },
   { kind: 'strokes', label: 'Strokes switch to', param: 'strokes', icon: 'i-carbon-chart-line' },
@@ -147,8 +154,8 @@ export const CONDITIONS: readonly KindDef<ConditionKind>[] = [
   { kind: 'edges-over', label: 'Edges so far more than', param: 'count', value: 3, icon: 'i-carbon-hourglass' },
   { kind: 'edges-under', label: 'Edges so far fewer than', param: 'count', value: 3, icon: 'i-carbon-hourglass' },
   { kind: 'edges-exactly', label: 'Edges so far exactly', param: 'count', value: 3, icon: 'i-carbon-hourglass' },
-  { kind: 'intensity-above', label: 'Intensity at least', param: 'percent', value: 50, icon: 'i-carbon-meter-alt' },
-  { kind: 'intensity-below', label: 'Intensity at most', param: 'percent', value: 50, icon: 'i-carbon-meter-alt' },
+  { kind: 'intensity-above', label: 'Intensity at least', param: 'percent', value: 50, icon: 'i-carbon-meter-alt', range: [0, MAX_INTENSITY_PCT] },
+  { kind: 'intensity-below', label: 'Intensity at most', param: 'percent', value: 50, icon: 'i-carbon-meter-alt', range: [0, MAX_INTENSITY_PCT] },
   { kind: 'speed-above', label: 'Video speed at least', param: 'speed', value: 1.25, icon: 'i-carbon-meter' },
   { kind: 'speed-below', label: 'Video speed at most', param: 'speed', value: 1, icon: 'i-carbon-meter' },
   { kind: 'strokes', label: 'Strokes are', param: 'strokes', icon: 'i-carbon-chart-line' },
@@ -219,8 +226,8 @@ export interface RuleAction {
 
 export const ACTIONS: readonly KindDef<ActionKind>[] = [
   { kind: 'edge', label: 'Call an edge', param: null, icon: 'i-carbon-hourglass' },
-  { kind: 'intensity-set', label: 'Set intensity to', param: 'percent', value: 60, icon: 'i-carbon-meter-alt' },
-  { kind: 'intensity-nudge', label: 'Change intensity by', param: 'delta', value: 10, icon: 'i-carbon-meter-alt' },
+  { kind: 'intensity-set', label: 'Set intensity to', param: 'percent', value: 60, icon: 'i-carbon-meter-alt', range: [MIN_INTENSITY_PCT, MAX_INTENSITY_PCT] },
+  { kind: 'intensity-nudge', label: 'Change intensity by', param: 'delta', value: 10, icon: 'i-carbon-meter-alt', range: [MIN_INTENSITY_PCT - MAX_INTENSITY_PCT, MAX_INTENSITY_PCT - MIN_INTENSITY_PCT] },
   { kind: 'vibe-strength', label: 'Set vibration strength to', param: 'percent', value: 70, icon: 'i-carbon-activity' },
   { kind: 'vibe-curve', label: 'Set the vibration curve to', param: 'curve', icon: 'i-carbon-activity' },
   { kind: 'motion-source', label: 'Switch motion source to', param: 'source', icon: 'i-carbon-wave-height' },
@@ -274,8 +281,6 @@ export const MAX_RULES = 50
 export const MAX_ACTIONS = 6
 export const MAX_CONDITIONS = 6
 export const MAX_TEXT = 120
-/** Intensity a rule can set: the knob's own range. */
-export const MIN_INTENSITY_PCT = 10
 /** A cool-down takes this long at most. */
 export const MAX_COOL_DOWN_SEC = 120
 /** A heart line comes down at most this much per edge (lib/heartRate caps the total). */
@@ -398,7 +403,7 @@ export function cleanTag(v: unknown): string {
 }
 
 /** Range a param of each kind is kept in. */
-function paramRange(p: ParamKind): [number, number] {
+function paramRange(p: ParamKind): readonly [number, number] {
   switch (p) {
     case 'bpm': return [30, 230]
     case 'rise': return [2, 60]
@@ -411,6 +416,11 @@ function paramRange(p: ParamKind): [number, number] {
     case 'speed': return [0.25, 4]
     default: return [0, 0]
   }
+}
+
+/** Range a trigger's, condition's or action's number is kept in. */
+export function kindRange(def: KindDef<string>): readonly [number, number] {
+  return def.range ?? paramRange(def.param)
 }
 
 /** A number as a param of this kind holds it: speeds in 0.05 steps, the rest whole. */
@@ -457,7 +467,7 @@ function sanitiseParams<T extends { value?: number, phase?: RulePhase, tag?: str
     case null:
       break
     default: {
-      const [lo, hi] = paramRange(def.param)
+      const [lo, hi] = kindRange(def)
       out.value = roundParam(def.param, num(raw.value, lo, hi, def.value ?? lo))
     }
   }
@@ -1044,16 +1054,11 @@ export function rampStep(from: number, to: number, dt: number, perSec = RAMP_PER
   return from + Math.sign(to - from) * step
 }
 
-/**
- * Where a set or nudge takes the knob (0.1–1), from where it is now. A rule
- * never takes it past 100%, but a knob turned past that by hand is not
- * yanked back down by a nudge: −10% from 150% is 140%.
- */
+/** Where a set or nudge takes the knob from where it is now, inside the knob's own 10–200%. */
 export function intensityTarget(a: RuleAction, current: number): number {
   const v = (a.value ?? 0) / 100
   const raw = a.kind === 'intensity-set' ? v : current + v
-  const top = a.kind === 'intensity-set' ? 1 : Math.max(1, current)
-  return Math.min(top, Math.max(MIN_INTENSITY_PCT / 100, Math.round(raw * 100) / 100))
+  return Math.min(MAX_INTENSITY, Math.max(MIN_INTENSITY, Math.round(raw * 100) / 100))
 }
 
 // ─── Vibration ─────────────────────────────────────────────────────────────────
