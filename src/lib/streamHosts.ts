@@ -8,7 +8,7 @@
  */
 
 export type StreamHostId
-  = | 'pixeldrain' | 'gofile' | 'iwara' | 'rule34video' | 'pmvhaven' | 'mega'
+  = | 'pixeldrain' | 'gofile' | 'iwara' | 'rule34video' | 'pmvhaven' | 'mega' | 'soundgasm'
     | 'twitter' | 'pornhub' | 'hanime1' | 'rule34xyz' | 'rule34xxx' | 'bunkr' | 'spankbang' | 'xvideos'
 
 export interface StreamHost {
@@ -32,6 +32,8 @@ const RULES: Rule[] = [
   { id: 'rule34video', label: 'Rule34Video', icon: 'i-carbon-video', ytdlp: false, host: /(?:^|\.)rule34video\.com$/, path: /^\/videos?\/\d/ },
   { id: 'pmvhaven', label: 'PMVHaven', icon: 'i-carbon-music', ytdlp: false, host: /(?:^|\.)pmvhaven\.com$/, path: /^\/video\/\S/ },
   { id: 'mega', label: 'MEGA', icon: 'i-carbon-cloud', ytdlp: false, host: /(?:^|\.)mega\.(?:nz|io)$/, path: /^\/(?:file|folder|#!|#F!)|^\/$/ },
+  // Audio: a scripted track plays like a video with no picture, and downloads as .m4a.
+  { id: 'soundgasm', label: 'Soundgasm', icon: 'i-carbon-music', ytdlp: false, host: /(?:^|\.)soundgasm\.net$/, path: /^\/u\/[^/]+\/[^/]+/ },
   { id: 'twitter', label: 'X', icon: 'i-carbon-logo-x', ytdlp: true, host: /(?:^|\.)(?:x|twitter)\.com$/, path: /\/status\/\d/ },
   { id: 'pornhub', label: 'Pornhub', icon: 'i-carbon-video', ytdlp: true, host: /(?:^|\.)pornhub\.(?:com|org)$/, path: /^\/view_video\.php/ },
   { id: 'hanime1', label: 'Hanime1', icon: 'i-carbon-video', ytdlp: true, host: /(?:^|\.)hanime1\.me$/, path: /^\/watch/ },

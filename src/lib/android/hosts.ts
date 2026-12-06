@@ -208,6 +208,23 @@ async function pmvhaven(u: URL): Promise<PendingItem[]> {
   return [one(found.title, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: found.url, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }])]
 }
 
+// ─── Soundgasm ────────────────────────────────────────────────────────────────
+/** The audio on a Soundgasm page: its .m4a from the player setup, and the title from the player's title box. */
+export function soundgasmAudio(html: string, path = ''): { url: string, title: string } | null {
+  const url = html.match(/m4a:\s*"(https:\/\/media\.soundgasm\.net\/[^"]+?\.m4a)"/)?.[1]
+  if (!url)
+    return null
+  const title = (html.match(/<div class="jp-title"[^>]*>([^<]+)/)?.[1] ?? '').replace(/&amp;/g, '&').trim()
+  return { url, title: title || decodeURIComponent(path.split('/').pop() || 'soundgasm') }
+}
+
+async function soundgasm(u: URL): Promise<PendingItem[]> {
+  const found = soundgasmAudio(await (await get(u.href)).text(), u.pathname)
+  if (!found)
+    throw new ResolveError('Soundgasm: no audio on the page')
+  return [one(found.title, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: found.url, headers: {}, name: 'x.m4a' } }])]
+}
+
 // ─── MEGA ─────────────────────────────────────────────────────────────────────
 // megajs reads the link (and its key) and the folder tree; the app asks
 // MEGA for a file's download address when it is played and decrypts as it
@@ -261,6 +278,7 @@ const HOSTS: { re: RegExp, id: string, label: string, fn: (u: URL) => Promise<Pe
   { re: /(?:^|\.)rule34video\.com$/, id: 'rule34video', label: 'Rule34Video', fn: rule34video },
   { re: /(?:^|\.)pmvhaven\.com$/, id: 'pmvhaven', label: 'PMVHaven', fn: pmvhaven },
   { re: /(?:^|\.)mega\.(?:nz|io)$/, id: 'mega', label: 'MEGA', fn: mega },
+  { re: /(?:^|\.)soundgasm\.net$/, id: 'soundgasm', label: 'Soundgasm', fn: soundgasm },
 ]
 
 /** Hosts the app resolves itself; anything else would need yt-dlp. */

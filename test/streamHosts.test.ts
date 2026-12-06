@@ -15,6 +15,7 @@ describe('stream hosts', () => {
     expect(id('https://rule34video.com/video/3773837/duke-shiwa/')).toBe('rule34video')
     expect(id('https://rule34video.com/videos/3135969/boom-mlp-hmv/')).toBe('rule34video')
     expect(id('https://pmvhaven.com/video/furry-hmv_6a91a6139318cecabab8a769')).toBe('pmvhaven')
+    expect(id('https://soundgasm.net/u/SofConMac/milking-machine-2')).toBe('soundgasm')
     expect(id('https://mega.nz/file/AbCdEf#key')).toBe('mega')
     expect(id('https://mega.nz/folder/AbCdEf#key')).toBe('mega')
     expect(id('https://mega.nz/#!AbCdEf!key')).toBe('mega')
@@ -33,6 +34,7 @@ describe('stream hosts', () => {
   it('leaves profiles, shops and the forum itself alone', () => {
     expect(id('https://www.iwara.tv/profile/someone')).toBeNull()
     expect(id('https://pmvhaven.com/profile/6ac3f5d701e438c2b22082af')).toBeNull()
+    expect(id('https://soundgasm.net/u/SofConMac')).toBeNull()
     expect(id('https://x.com/someone')).toBeNull()
     expect(id('https://www.patreon.com/someone')).toBeNull()
     expect(id('https://discord.gg/abc')).toBeNull()

@@ -201,10 +201,11 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   hide what you don't want, and find what you downloaded from. See
   [The EroScripts browser](#the-eroscripts-browser).
 - **Streams straight from the post.** Pixeldrain, Gofile, MEGA, Iwara,
-  Rule34Video and PMVHaven links play without downloading anything first, with
-  seeking and a quality choice; Pornhub, XVideos, Hanime1, rule34.xyz and many
-  more go through yt-dlp, which playhound fetches for you if you want it. Or
-  download the video with its scripts, named so the library pairs them.
+  Rule34Video, PMVHaven and Soundgasm links play without downloading anything
+  first, with seeking and a quality choice; Pornhub, XVideos, Hanime1,
+  rule34.xyz and many more go through yt-dlp, which playhound fetches for you
+  if you want it. Or download the video with its scripts, named so the library
+  pairs them.
 - **Remotes.** Use a phone over Wi-Fi (big buttons, panic in the thumb zone), a
   gamepad, or an [ESP32 "Cheap Yellow Display"](firmware/cyd-face) face that
   watches the session and reacts. The face also comes as Kerfus, the cat robot,
@@ -506,6 +507,7 @@ Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
 | Host                                                   | Tried and working | How                                                                                                                                             |
 | ------------------------------------------------------ | :---------------: | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pixeldrain, Gofile, MEGA, Iwara, Rule34Video, PMVHaven |         ✓         | playhound's own resolvers; MEGA is decrypted as it streams                                                                                      |
+| Soundgasm (audio)                                      |         ✓         | playhound's own resolver; saved as .m4a                                                                                                         |
 | Pornhub, XVideos, Hanime1, rule34.xyz                  |         ✓         | [yt-dlp](https://github.com/yt-dlp/yt-dlp): the first time a link needs it, playhound offers to fetch the official release and keeps it updated |
 | Many more sites yt-dlp supports                        |                   | yt-dlp                                                                                                                                          |
 | X                                                      |                   | yt-dlp, but age-restricted posts only show video to logged-in users                                                                             |
@@ -514,7 +516,7 @@ Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
 Everything goes through the small local proxy the Windows app runs (or
 `start.bat` / `pnpm dev:proxy` from source). The Android app needs no proxy:
 it makes the same requests itself, and resolves Pixeldrain, Gofile, MEGA,
-Iwara, Rule34Video and PMVHaven on the phone; yt-dlp sites need the desktop
+Iwara, Rule34Video, PMVHaven and Soundgasm on the phone; yt-dlp sites need the desktop
 app. If the forum or one of these sites
 is blocked where you are, put an HTTP proxy in **Settings → Network**: the
 forum, streaming and yt-dlp all go through it. Left empty, playhound uses

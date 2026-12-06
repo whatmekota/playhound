@@ -2,7 +2,7 @@ import type { ForumSend } from '~/lib/eroscripts'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blobPart } from '~/lib/android/folders'
-import { gofileWt, iwaraSources, megaDownloadRequest, pixeldrainFsFiles, pmvhavenVideo, resolvesOnAndroid, rule34Links, UA } from '~/lib/android/hosts'
+import { gofileWt, iwaraSources, megaDownloadRequest, pixeldrainFsFiles, pmvhavenVideo, resolvesOnAndroid, rule34Links, soundgasmAudio, UA } from '~/lib/android/hosts'
 import { setMediaBase } from '~/lib/android/nativeFile'
 import { cookiesOf, forumProxyFetch, nativeFetch, proxyRequest } from '~/lib/android/net'
 import { forumWrite, resetForumWriteBudget } from '~/lib/eroscripts'
@@ -29,6 +29,14 @@ describe('the resolvers, in the app', () => {
     const html = '<meta property="og:title" content="Song &amp; Dance - PMVHaven">"https:\\u002F\\u002Fbucket.example\\u002Fvideos\\u002Fx\\u002Fclip.mp4"'
     expect(pmvhavenVideo(html)).toEqual({ url: 'https://bucket.example/videos/x/clip.mp4', title: 'Song & Dance' })
     expect(pmvhavenVideo('<html></html>')).toBeNull()
+  })
+
+  it('finds the audio and its title on a Soundgasm page', () => {
+    const html = '<div class="jp-title" aria-label="title">milking machine 2</div><script>$(this).jPlayer("setMedia", {\n  m4a: "https://media.soundgasm.net/sounds/e7cb2979578df2e343b6f9458e8045960c2d3b49.m4a"\n});</script>'
+    expect(soundgasmAudio(html)).toEqual({ url: 'https://media.soundgasm.net/sounds/e7cb2979578df2e343b6f9458e8045960c2d3b49.m4a', title: 'milking machine 2' })
+    expect(soundgasmAudio(html.replace(/<div[^>]*>[^<]*<\/div>/, ''), '/u/someone/a%20track')?.title).toBe('a track')
+    expect(soundgasmAudio('<html></html>')).toBeNull()
+    expect(resolvesOnAndroid('https://soundgasm.net/u/someone/a-track')).toBe(true)
   })
 
   it('orders Iwara\'s qualities and leaves out the preview', () => {

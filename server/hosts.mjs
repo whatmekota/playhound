@@ -160,6 +160,18 @@ async function pmvhaven(u) {
   return [one(metaTitle(html).replace(/ - PMVHaven$/, ''), [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: original, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }])]
 }
 
+// ─── Soundgasm ────────────────────────────────────────────────────────────────
+// Audio. The page names its .m4a in a plain `m4a: "…"` line of its player
+// setup, and the title in the player's title box; the file needs no referer.
+async function soundgasm(u) {
+  const html = await netFetch(u.href).then(r => r.text())
+  const url = html.match(/m4a:\s*"(https:\/\/media\.soundgasm\.net\/[^"]+?\.m4a)"/)?.[1]
+  if (!url)
+    throw new ResolveError('Soundgasm: no audio on the page')
+  const title = (html.match(/<div class="jp-title"[^>]*>([^<]+)/)?.[1] ?? '').replace(/&amp;/g, '&').trim() || decodeURIComponent(u.pathname.split('/').pop() ?? 'soundgasm')
+  return [one(title, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url, headers: {}, name: 'x.m4a' } }])]
+}
+
 // ─── MEGA ─────────────────────────────────────────────────────────────────────
 // The key is in the link; megajs decrypts as it streams. Folders are walked
 // for their videos. Anonymous MEGA has a transfer quota per IP.
@@ -187,6 +199,7 @@ const HOSTS = [
   { re: /(?:^|\.)rule34video\.com$/, id: 'rule34video', label: 'Rule34Video', fn: rule34video },
   { re: /(?:^|\.)pmvhaven\.com$/, id: 'pmvhaven', label: 'PMVHaven', fn: pmvhaven },
   { re: /(?:^|\.)mega\.(?:nz|io)$/, id: 'mega', label: 'MEGA', fn: mega },
+  { re: /(?:^|\.)soundgasm\.net$/, id: 'soundgasm', label: 'Soundgasm', fn: soundgasm },
 ]
 
 export async function resolve(href) {
