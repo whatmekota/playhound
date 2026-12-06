@@ -1,8 +1,9 @@
 import type { VideoEntry } from './libraryStore'
+import type { HeldAxis } from '~/plugins/api13'
 import type { Access } from '~/plugins/manifest'
 import type { Chord } from '~/plugins/shortcuts'
 import type { SourceRelease } from '~/plugins/sources'
-import type { DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
+import type { AxisControl, AxisTarget, DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MotionTakeOptions, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
 import type { ScriptFile } from '~/stores/scriptStore'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -36,6 +37,7 @@ import { ensureMediaInfo, ensureThumb, loadUserMeta } from '~/lib/thumbs'
 import { analysisForPlugin, analysisFromPlugin, blobOf, readLibraryScripts, safeFileName, saveWithDialog } from '~/plugins/api4'
 import { libraryStrokeProfile, musicPlan } from '~/plugins/api5'
 import { clipListsForPlugin, clipsForPlugin } from '~/plugins/api9'
+import { applyAxisTarget, cleanAxisTarget, newAxisRun, PLUGIN_AXES, stillAxisRun } from '~/plugins/api13'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
@@ -1223,7 +1225,9 @@ export const usePluginStore = defineStore('plugins', () => {
     const readout = (): MotionReadout => {
       // The generator's own stroke, when it is the one moving (not a script).
       const g = scripts.hasScripts && player.isPlaying ? null : generatorStroke()
+      const drivable = drivableChannels()
       return {
+        ...(drivable.length ? { axes: drivable } : {}),
         spm: motion.currentSpm,
         depth: motion.currentDepth,
         // What was last sent to the stroke axis (the generator's or a script's, whichever drives it), before range and invert.
@@ -1241,9 +1245,22 @@ export const usePluginStore = defineStore('plugins', () => {
     /** Whether this plugin may start moving the stroke: not through a panic, switched off, or stopped. */
     const mayStartMotion = () => !safety.panicked && running.get(id) === r && motion.mayPluginMove(id)
 
-    function takeMotion(): MotionControl | null {
+    function takeMotion(opts?: MotionTakeOptions): MotionControl | null {
       if (!mayStartMotion())
         return null
+      const ax = makeAxes()
+      // Axes only: the user's generator, source and settings are not touched, and its holder stays.
+      if (opts && typeof opts === 'object' && opts.stroke === false) {
+        return {
+          get active() {
+            return ax.usable()
+          },
+          set() {},
+          hold() {},
+          release: ax.kill,
+          axes: ax.control,
+        }
+      }
       motionHolder.value?.release()
       const before = {
         source: motion.source,
@@ -1261,8 +1278,10 @@ export const usePluginStore = defineStore('plugins', () => {
       motion.enabled = true
       // Someone else picked a source: the plugin has lost it, nothing to restore.
       const stopWatch = watch(() => motion.source, (s) => {
-        if (s !== 'manual')
+        if (s !== 'manual') {
           finish(false)
+          ax.kill()
+        }
       })
       // Turned off by anything else: the control ends, it can't turn it on again.
       const stopOff = watch(() => motion.enabled, (on) => {
@@ -1313,6 +1332,7 @@ export const usePluginStore = defineStore('plugins', () => {
             motion.manualSpm = 0
         },
         release: () => finish(true),
+        axes: ax.control,
       }
     }
 
@@ -1433,6 +1453,108 @@ export const usePluginStore = defineStore('plugins', () => {
         position: () => path.at(performance.now()),
         release: () => finish(true),
       }
+    }
+
+    // ─── Extra axes (API 13) ───────────────────────────────────────────────
+    /** The extra channels a plugin may drive now: the enabled ones, with something connected. */
+    function drivableChannels(): string[] {
+      if (!anyDevice.value)
+        return []
+      const on = new Set(useDeviceStore().enabledAxes.map(a => a.channel))
+      return PLUGIN_AXES.filter(c => on.has(c))
+    }
+
+    /** Channels this plugin has driven; one it no longer owns was taken over, and it must not take it back. */
+    const claimed = new Set<string>()
+    const axisKills = new Set<() => void>()
+    const ownedAxes = () => Object.entries(motion.heldAxes).filter(([, h]) => h.owner === id)
+    const letGo = ([ch, h]: [string, HeldAxis]) => {
+      stillAxisRun(h.run)
+      h.releasing = true
+      claimed.delete(ch)
+    }
+    later(() => {
+      for (const kill of [...axisKills])
+        kill()
+      ownedAxes().forEach(letGo)
+    })
+
+    /** One AxisControl; every call is wrapped so host code never throws into the plugin. */
+    function makeAxes() {
+      let dead = false
+      const gone = new Set<string>()
+      const usable = () => !dead && anyDevice.value
+      const guard = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
+        try {
+          fn(...a)
+        }
+        catch (err) {
+          console.error(`[plugin ${id}] axes call failed`, err)
+        }
+      }
+      const stopDeviceWatch = watch(anyDevice, (on) => {
+        if (!on)
+          kill()
+      }, { flush: 'sync' })
+      function kill() {
+        if (dead)
+          return
+        dead = true
+        stopDeviceWatch()
+        axisKills.delete(kill)
+        try {
+          ownedAxes().forEach(letGo)
+        }
+        catch (err) {
+          console.error(`[plugin ${id}] axes release failed`, err)
+        }
+      }
+      axisKills.add(kill)
+      const control: AxisControl = {
+        get channels() {
+          return usable() ? drivableChannels() : []
+        },
+        set: guard((channel: string, target: AxisTarget) => {
+          if (!usable() || safety.panicked || typeof channel !== 'string' || gone.has(channel) || !drivableChannels().includes(channel))
+            return
+          let held = motion.heldAxes[channel]
+          if (held && held.owner !== id && claimed.has(channel))
+            return
+          const clean = cleanAxisTarget(target)
+          if (!held) {
+            motion.heldAxes[channel] = { owner: id, ownerName: manifestName, run: newAxisRun(useDeviceStore().axisConfigs[channel]?.defaultPos ?? 0.5) }
+            held = motion.heldAxes[channel]
+          }
+          // The later set wins the channel; the run carries on from where it is.
+          held.owner = id
+          held.ownerName = manifestName
+          delete held.releasing
+          claimed.add(channel)
+          applyAxisTarget(held.run, clean)
+        }),
+        still: guard((channel: string) => {
+          const held = dead || gone.has(channel) ? undefined : motion.heldAxes[channel]
+          if (held?.owner === id)
+            stillAxisRun(held.run)
+        }),
+        stopAll: guard(() => {
+          if (!dead)
+            ownedAxes().filter(([ch]) => !gone.has(ch)).forEach(([, h]) => stillAxisRun(h.run))
+        }),
+        release: guard((channel?: string) => {
+          if (channel === undefined) {
+            kill()
+            return
+          }
+          if (dead || typeof channel !== 'string')
+            return
+          gone.add(channel)
+          const held = motion.heldAxes[channel]
+          if (held?.owner === id)
+            letGo([channel, held])
+        }),
+      }
+      return { control, kill, usable }
     }
 
     // ─── Scripts ───────────────────────────────────────────────────────────
@@ -2413,6 +2535,18 @@ export const usePluginStore = defineStore('plugins', () => {
     if (motionHolder.value?.id === id)
       motionHolder.value.release()
   }
+
+  // Every plugin-driven axis settles at once, without waiting for its plugin; resuming restarts nothing.
+  watch(() => safety.panicked, (on) => {
+    if (!on)
+      return
+    for (const h of Object.values(useMotionStore().heldAxes)) {
+      try {
+        stillAxisRun(h.run)
+      }
+      catch {}
+    }
+  }, { flush: 'sync' })
 
   // ─── Sources (the plugin store) ───────────────────────────────────────────
 

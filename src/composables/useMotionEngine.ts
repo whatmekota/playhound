@@ -1,5 +1,5 @@
 import type { StrokeShape } from '~/lib/motionMath'
-import { computed, watch } from 'vue'
+import { computed, toRaw, watch } from 'vue'
 import { activeLinks, createStrokeHistory, linkedPosition } from '~/lib/axisLink'
 import { directDrive } from '~/lib/directPath'
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
@@ -17,10 +17,12 @@ import {
 import { anchoredCentre, createSubdivisionHold, musicDepth, paceStrokesPerBeat, pickStrokesPerBeat, steerPhase, strokeVariation } from '~/lib/musicMotion'
 import { createMoodGenerator } from '~/lib/sessionMoods'
 import { createMovePlanner, createPhaseUnwrapper, oscillatorMove } from '~/lib/strokePlan'
+import { axisSettled, stepAxis, stillAxisRun } from '~/plugins/api13'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
+import { useSafetyStore } from '~/stores/safetyStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useBinauralBeats } from './useBinauralBeats'
@@ -46,6 +48,9 @@ let lastPhase = 0
 let spm = 0
 let depth = 0
 let running = false
+/** The standalone frame of the held axes; null while the generator drives them or none are held. */
+let axisRaf: number | null = null
+let axisLastTs: number | null = null
 
 /** Music source: the stroke's own 0–1 phase, steered onto the beat grid. */
 let musicPhase = 0
@@ -124,6 +129,7 @@ export function useMotionEngine() {
   const { sendPosition, homeAllAxes } = useTCode()
   const { getPulseClock } = useBinauralBeats()
   const control = useSessionControlStore()
+  const safety = useSafetyStore()
   const handy = useHandy()
   const bp = useButtplug()
   const latencyMs = useDeviceLatency()
@@ -253,6 +259,98 @@ export function useMotionEngine() {
     return motion.source === 'music' ? anchoredCentre(d, motion.musicAnchor, motion.center) : moodNow?.center ?? motion.center
   }
 
+  /**
+   * The intensity knob and an edge's hold both turn generated motion down:
+   * depth fully, rate more gently for the knob (a slow shallow stroke reads
+   * as gentler than a fast shallow one, a crawl does not) and fully for the
+   * hold. The existing ramps make every change smooth.
+   */
+  function knobFactors() {
+    const knob = clamp(control.intensityScale, 0.1, 1)
+    const hold = 1 - clamp(control.holdBack, 0, 1)
+    return { depthFactor: knob * hold, rateFactor: (0.6 + 0.4 * knob) * hold }
+  }
+
+  /**
+   * One frame of every axis a plugin holds, with the limits L0 lives under.
+   * The generator calls this with the stroke's phase step; the standalone loop
+   * below calls it with 0 while the generator is off.
+   */
+  function driveHeld(dt: number, strokeStep: number, depthFactor: number, rateFactor: number) {
+    const held = toRaw(motion.heldAxes)
+    const channels = Object.keys(held)
+    if (!channels.length)
+      return
+    const interval = Math.round(SEND_INTERVAL_MS * (1 + 0.5 * (1 - depthFactor)))
+    const device = useDeviceStore()
+    // Panic and a playing script outrank the plugin: ease home, whatever it set last.
+    const yielding = safety.panicked || funscriptBusy.value
+    const gone: string[] = []
+    for (const ch of channels) {
+      const entry = held[ch]
+      const home = device.axisConfigs[ch]?.defaultPos ?? 0.5
+      if (yielding && entry.run.mode === 'run')
+        stillAxisRun(entry.run)
+      // Settled: stop sending, a playing script may be driving this channel.
+      if (entry.run.mode === 'still' && axisSettled(entry.run, home)) {
+        if (entry.releasing)
+          gone.push(ch)
+        continue
+      }
+      const limits = {
+        maxSpm: motion.maxSpm,
+        spmRampPerSec: motion.spmRampPerSec,
+        depthRampPerSec: motion.depthRampPerSec,
+        depthFactor,
+        rateFactor,
+        home,
+      }
+      sendPosition(ch, stepAxis(entry.run, limits, strokeStep, dt), interval)
+    }
+    if (gone.length) {
+      const next = { ...held }
+      for (const ch of gone)
+        delete next[ch]
+      motion.heldAxes = next
+    }
+  }
+
+  /**
+   * Held axes must move while the user's stroke is off (a plugin that took the
+   * axes only), and the generator only ticks while shouldRun. So a small loop
+   * of its own runs exactly while axes are held and the generator is not: the
+   * generator drives them itself when it runs (one send per frame, never two),
+   * this loop sends nothing else and never touches the user's source, enabled
+   * flag or L0.
+   * shortcut: the loop keeps ticking while an entry exists, settled or not,
+   * because a later set only mutates the run; upgrade to a wake-up from the
+   * store if idle frames ever matter.
+   */
+  function axisTick(ts: number) {
+    axisRaf = null
+    if (running || !Object.keys(toRaw(motion.heldAxes)).length) {
+      axisLastTs = null
+      return
+    }
+    const dt = clamp((ts - (axisLastTs ?? ts)) / 1000, 0, 0.1)
+    axisLastTs = ts
+    const { depthFactor, rateFactor } = knobFactors()
+    driveHeld(dt, 0, depthFactor, rateFactor)
+    axisRaf = requestFrame(axisTick, DEVICE_BACKSTOP_MS)
+  }
+
+  function syncAxisLoop() {
+    const want = !running && Object.keys(toRaw(motion.heldAxes)).length > 0
+    if (want && axisRaf === null) {
+      axisLastTs = null
+      axisRaf = requestFrame(axisTick, DEVICE_BACKSTOP_MS)
+    }
+    else if (!want && axisRaf !== null) {
+      cancelFrame(axisRaf)
+      axisRaf = null
+    }
+  }
+
   function tick(ts: number) {
     if (!running)
       return
@@ -263,14 +361,7 @@ export function useMotionEngine() {
     const dt = clamp((ts - lastTs) / 1000, 0, 0.1)
     lastTs = ts
 
-    // The intensity knob and an edge's hold both turn generated motion down:
-    // depth fully, rate more gently for the knob (a slow shallow stroke reads
-    // as gentler than a fast shallow one, a crawl does not) and fully for the
-    // hold. The existing ramps make every change smooth.
-    const knob = clamp(control.intensityScale, 0.1, 1)
-    const hold = 1 - clamp(control.holdBack, 0, 1)
-    const depthFactor = knob * hold
-    const rateFactor = (0.6 + 0.4 * knob) * hold
+    const { depthFactor, rateFactor } = knobFactors()
     const divisor = motion.source === 'music' ? musicDivisor(rateFactor) : 1
 
     moodNow = motion.source === 'session'
@@ -370,11 +461,16 @@ export function useMotionEngine() {
     lastPhase = phase
     slowPhase = (slowPhase + step + 4 * TAU) % (4 * TAU)
 
+    driveHeld(dt, step, depthFactor, rateFactor)
+    const held = toRaw(motion.heldAxes)
+
     // Linked axes follow the stroke as it was their delay ago (a lead can't
     // be known ahead here, so it plays as none).
     strokeHistory.push(ts, pos)
     const links = activeLinks(motion.axisLinks, [])
     for (const link of links) {
+      if (link.channel in held)
+        continue
       const source = link.source ?? 'L0'
       const history = source === 'L0' ? strokeHistory : axisHistories.get(source)
       const at = history?.at(ts, link.delayMs) ?? null
@@ -394,9 +490,9 @@ export function useMotionEngine() {
         0.5,
         depth * motion.secondaryDepth,
       )
-      if (!links.some(l => l.channel === 'R0'))
+      if (!('R0' in held) && !links.some(l => l.channel === 'R0'))
         sendPosition('R0', twist, interval)
-      if (!links.some(l => l.channel === 'R1'))
+      if (!('R1' in held) && !links.some(l => l.channel === 'R1'))
         sendPosition('R1', roll, interval)
     }
 
@@ -414,6 +510,7 @@ export function useMotionEngine() {
     if (running)
       return
     running = true
+    syncAxisLoop()
     lastTs = null
     strokeHistory.clear()
     axisHistories.clear()
@@ -440,6 +537,7 @@ export function useMotionEngine() {
     if (!running)
       return
     running = false
+    syncAxisLoop()
     stopAxisHistory?.()
     stopAxisHistory = null
     if (rafId !== null) {
@@ -471,7 +569,7 @@ export function useMotionEngine() {
     motion.currentSpm = 0
     motion.currentDepth = 0
     if (home)
-      void homeAllAxes(600)
+      void homeAllAxes(600, new Set(Object.keys(toRaw(motion.heldAxes))))
   }
 
   watch(shouldRun, (run) => {
@@ -481,6 +579,8 @@ export function useMotionEngine() {
     else
       stop(!funscriptBusy.value)
   }, { immediate: true })
+
+  watch(() => Object.keys(motion.heldAxes).length, syncAxisLoop, { immediate: true })
 
   return {
     start,

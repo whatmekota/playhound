@@ -1,5 +1,6 @@
 import type { AxisLink, LinkPreset } from '~/lib/axisLink'
 import type { MusicPace, StrokeAnchor } from '~/lib/musicMotion'
+import type { HeldAxis } from '~/plugins/api13'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { defaultLinks, sanitizeLinkPresets, sanitizeLinks } from '~/lib/axisLink'
@@ -186,6 +187,13 @@ export const useMotionStore = defineStore('motion', () => {
   /** Map intensity onto V0 vibration. */
   const vibrateFromIntensity = ref(false)
 
+  /**
+   * Extra axes a plugin drives live (plugin API 13), by channel. Not saved.
+   * The engine steps each run every frame; a held channel is skipped by the
+   * links and the secondary axes.
+   */
+  const heldAxes = ref<Record<string, HeldAxis>>({})
+
   // ─── Live readout (written by the engine) ─────────────────────────────────
   const currentSpm = ref(0)
   const currentDepth = ref(0)
@@ -343,6 +351,7 @@ export const useMotionStore = defineStore('motion', () => {
     secondaryAxes,
     secondaryDepth,
     vibrateFromIntensity,
+    heldAxes,
     currentSpm,
     currentDepth,
     currentPos,
