@@ -98,7 +98,7 @@ async function save() {
       const lists = plStore.renameTagInSmart(from, to).length
       const rules = renameTagInRules(config.value, from, to).length
       const along = [lists ? plural(lists, 'smart playlist') : '', rules ? plural(rules, 'rule') : ''].filter(Boolean)
-      toast.success(merged ? `Merged into ${to}` : `Renamed to ${to}`, {
+      toast.success(merged ? `Merged into “${to}”` : `Renamed to “${to}”`, {
         detail: [plural(changed.length, 'video'), ...along].join(', '),
         icon: 'i-carbon-tag',
         key: 'tag-edit',
@@ -107,7 +107,7 @@ async function save() {
     }
     else {
       const changed = await library.deleteTag(from)
-      toast(`Deleted ${from}`, {
+      toast(`Deleted “${from}”`, {
         detail: `Taken off ${plural(changed.length, 'video')}`,
         icon: 'i-carbon-trash-can',
         key: 'tag-edit',
