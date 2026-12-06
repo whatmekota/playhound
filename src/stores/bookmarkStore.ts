@@ -1,5 +1,9 @@
+import type { MarkKind } from '~/lib/marks'
+import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { DEFAULT_LEAD } from '~/lib/marks'
+import { KEYS } from '~/lib/persist'
 import { formatTime } from '~/lib/time'
 
 export interface Bookmark {
@@ -10,8 +14,17 @@ export interface Bookmark {
   createdAt: number
 }
 
+/** The Bookmarks panel's lists: your bookmarks, or every finish or edge. */
+export type BookmarksTab = 'bookmarks' | MarkKind
+
+export interface BookmarksPanelPrefs {
+  tab: BookmarksTab
+  /** Seconds before a finish or edge that playing it starts. */
+  lead: number
+}
+
 // Legacy key kept so existing bookmarks survive the rename.
-const STORAGE_KEY = 'ph:bookmarks'
+const STORAGE_KEY = KEYS.bookmarks.key
 
 function load(): Bookmark[] {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') }
@@ -49,5 +62,31 @@ export const useBookmarkStore = defineStore('bookmarks', () => {
       b.label = label
   }
 
-  return { bookmarks, forVideo, add, remove, rename }
+  /** Is there one on this video at about this moment already? */
+  function has(videoName: string, time: number): boolean {
+    return bookmarks.value.some(b => b.videoName === videoName && Math.abs(b.time - time) < 0.5)
+  }
+
+  // ─── Finishes and edges ──────────────────────────────────────────────────────
+  // Listed from the stats (lib/marks.ts); all that is kept here is the
+  // panel's choices and which marks were taken off its lists.
+  const panel = useLocalStorage<BookmarksPanelPrefs>(KEYS.bookmarksPanel.key, { tab: 'bookmarks', lead: DEFAULT_LEAD }, { mergeDefaults: true })
+  /** By markId. Off the lists only: Stats and the timeline still count them. */
+  const hiddenMarks = useLocalStorage<string[]>(KEYS.hiddenMarks.key, [])
+
+  function hideMark(id: string) {
+    if (!hiddenMarks.value.includes(id))
+      hiddenMarks.value = [...hiddenMarks.value, id]
+  }
+
+  function unhideMark(id: string) {
+    hiddenMarks.value = hiddenMarks.value.filter(x => x !== id)
+  }
+
+  /** Bring every hidden finish (or edge) back. */
+  function unhideMarks(kind: MarkKind) {
+    hiddenMarks.value = hiddenMarks.value.filter(x => !x.startsWith(`${kind}:`))
+  }
+
+  return { bookmarks, forVideo, add, remove, rename, has, panel, hiddenMarks, hideMark, unhideMark, unhideMarks }
 })
