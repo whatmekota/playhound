@@ -380,7 +380,7 @@ export const usePluginStore = defineStore('plugins', () => {
       // Nothing moves in a panic, so lowering is safe, and at once; raising waits for the user.
       if (target < control.intensityScale) {
         stopRamp()
-        control.setIntensityScale(target)
+        control.setIntensityScale(target, 'plugin')
         mark.left = control.intensityScale
       }
       return control.intensityScale
@@ -398,7 +398,7 @@ export const usePluginStore = defineStore('plugins', () => {
       const now = performance.now()
       pos = rampStep(pos, target, now - at)
       at = now
-      control.setIntensityScale(pos)
+      control.setIntensityScale(pos, 'plugin')
       shown = control.intensityScale
       mark.left = shown
       if (pos === target) {
@@ -418,6 +418,25 @@ export const usePluginStore = defineStore('plugins', () => {
       })
     }
     return target
+  }
+
+  /**
+   * The plugin that has the knob now, by id: moving it, or the knob is where
+   * that plugin left it (nobody has turned it since) and it hasn't handed it
+   * back with restore(). Heart-rate steering waits while one does.
+   */
+  function knobHolder(): string | null {
+    if (ramp && running.has(ramp.owner))
+      return ramp.owner
+    const control = useSessionControlStore()
+    // Someone else turned it last: whatever the marks say, no plugin holds it now.
+    if (control.knobBy !== 'plugin')
+      return null
+    for (const id of knobBefore.keys()) {
+      if (running.has(id) && stillPlugins(id, control.intensityScale))
+        return id
+    }
+    return null
   }
 
   // Panic stops a plugin's move at once (the next step would notice, but not before it).
@@ -2605,6 +2624,7 @@ export const usePluginStore = defineStore('plugins', () => {
     setValue,
     motionHolder,
     intensityMax,
+    knobHolder,
     contextFor,
     runCommand,
     runShortcut,

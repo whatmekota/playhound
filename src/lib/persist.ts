@@ -103,6 +103,7 @@ export const KEYS = {
   heartDevice: def('ph:heart.device', 'setting', 'Heart-rate monitor'),
   heartGuard: def('ph:heart.guard', 'setting', 'Heart-rate guard'),
   heartRest: def('ph:heart.rest', 'setting', 'Resting heart rate: measured, or set by hand'),
+  heartSteer: def('ph:heart.steer', 'setting', 'Heart rate steers intensity: the mode and its ranges'),
   eroscriptsCookie: def('ph:eroscripts.cookie', 'setting', 'EroScripts session'),
   remoteRoom: def('ph:remote.room', 'setting', 'Phone remote pairing'),
   remoteEnabled: def('ph:remote.enabled', 'setting', 'Phone remote on/off'),

@@ -31,6 +31,13 @@ import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 
 export type EdgeSource = 'key' | 'gamepad' | 'remote' | 'headset' | 'heart' | 'programme' | 'ui' | 'plugin' | 'rule'
 
+/**
+ * Who turned the intensity knob last. Rules, plugins and heart-rate steering
+ * say so; anything that doesn't (the slider, keys, the phone, the gamepad,
+ * the headset) is the user's own hand.
+ */
+export type KnobHand = 'you' | 'rule' | 'plugin' | 'heart'
+
 /** "I came", as marked (C, the phone, the dock). */
 export interface FinishMark {
   /** Wall clock, ms. */
@@ -69,6 +76,8 @@ export const DEFAULT_EDGE: EdgeSettings = { enabled: true, fallSec: BACK_OFF.fal
 export const useSessionControlStore = defineStore('sessionControl', () => {
   const settings = useLocalStorage<EdgeSettings>(KEYS.edgeSettings.key, { ...DEFAULT_EDGE }, { mergeDefaults: true })
   const intensityScale = useLocalStorage<number>(KEYS.intensityScale.key, 1)
+  /** Who turned the knob last; set just before the knob changes, so a watcher of the knob can tell. */
+  const knobBy = ref<KnobHand>('you')
 
   const envelope = createEdgeEnvelope()
   const soft = createEdgeEnvelope()
@@ -135,7 +144,8 @@ export const useSessionControlStore = defineStore('sessionControl', () => {
     tick(now)
   }
 
-  function setIntensityScale(v: number) {
+  function setIntensityScale(v: number, by: KnobHand = 'you') {
+    knobBy.value = by
     intensityScale.value = Math.max(MIN_INTENSITY, Math.min(MAX_INTENSITY, Math.round(v * 100) / 100))
   }
 
@@ -164,6 +174,7 @@ export const useSessionControlStore = defineStore('sessionControl', () => {
   return {
     settings,
     intensityScale,
+    knobBy,
     edges,
     holdBack,
     softHold,

@@ -98,6 +98,17 @@ const SOURCE_WORDS: Record<string, string> = {
 
 let started = false
 let tryRule: (id: string) => void = () => {}
+/** A rule's ramp is moving the intensity knob right now. */
+let ramping = false
+
+/**
+ * A rule is moving the intensity knob right now. Heart-rate steering
+ * (useHeartSteer) waits while one does: a rule wins for that moment, and
+ * steering carries on from wherever it leaves the knob.
+ */
+export function ruleMovingKnob(): boolean {
+  return ramping
+}
 
 function addLog(entry: Omit<RuleLogEntry, 'at'>) {
   log.value = pushLog(log.value, { at: Date.now(), ...entry })
@@ -287,14 +298,18 @@ function start() {
       if (ramp !== null)
         clearInterval(ramp)
       ramp = null
+      ramping = false
     }
 
     /**
      * Move the knob to `target` a step at a time. Someone else moving it
      * meanwhile (a key, the phone) takes over: the ramp just stops.
+     * Heart-rate steering doesn't count: it waits while this runs
+     * (ruleMovingKnob), so the rule wins for that moment.
      */
     function startRamp(target: number, perSec = RAMP_PER_SEC, onDone?: () => void) {
       stopRamp()
+      ramping = true
       let value = ctl.intensityScale
       let written = value
       let t = performance.now()
@@ -306,7 +321,7 @@ function start() {
         const now = performance.now()
         value = rampStep(value, target, (now - t) / 1000, perSec)
         t = now
-        ctl.setIntensityScale(value)
+        ctl.setIntensityScale(value, 'rule')
         written = ctl.intensityScale
         if (value === target) {
           stopRamp()
@@ -346,7 +361,7 @@ function start() {
         actions.notify({ icon: 'i-carbon-temperature-frigid', text: 'Cooled down', sub: `${name} · intensity left at ${pct(ctl.intensityScale)}` }, 'rule-cool')
       }
       if (seconds <= 0 || from <= floor) {
-        ctl.setIntensityScale(Math.min(from, floor))
+        ctl.setIntensityScale(Math.min(from, floor), 'rule')
         finish()
         return 'paused'
       }

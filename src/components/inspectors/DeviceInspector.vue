@@ -14,6 +14,7 @@ import { isStrengthToy, outputsOf, toyName, useButtplug } from '~/composables/us
 import { TONE_DOT as DOT, explainSerialError, TONE_TILE as TILE, useDeviceConnect } from '~/composables/useDeviceConnect'
 import { useHandy } from '~/composables/useHandy'
 import { useHeartRate } from '~/composables/useHeartRate'
+import { useHeartSteer } from '~/composables/useHeartSteer'
 import { useSettings } from '~/composables/useSettings'
 import { axisOutput, useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
@@ -23,6 +24,7 @@ import { useDeviceLatency } from '~/composables/useVideoSync'
 import { webSerial } from '~/lib/browserApi'
 import { HANDY_OTA_URL } from '~/lib/handy'
 import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/lib/heartRate'
+import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, steerTarget } from '~/lib/heartSteer'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
 import { DEFAULT_VIBE, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
@@ -386,6 +388,89 @@ async function disconnectHeart() {
   await hr.disconnect()
   toast('Heart-rate monitor disconnected', { icon: 'i-carbon-favorite', key: 'heart' })
 }
+
+/** Heart rate steering the intensity knob: who it gives way to is in lib/heartSteer. */
+const { settings: steer, steer: steering } = useHeartSteer()
+const STEER_MODES = [
+  { value: 'off' as const, label: 'Off' },
+  { value: 'calm' as const, label: 'Calm me down', title: 'Intensity falls as your arousal rises' },
+  { value: 'push' as const, label: 'Push me', title: 'Intensity rises with your arousal' },
+]
+const STEER_DEFAULTS = defaultSteer()
+/** Calm runs from its high (at rest) to its low (full arousal); push the other way round. */
+const steerEnds = computed(() => {
+  const mode = steer.value.mode
+  if (mode === 'off')
+    return null
+  const r = steer.value[mode]
+  const d = STEER_DEFAULTS[mode]
+  return mode === 'calm'
+    ? { rest: r.high, peak: r.low, restReset: d.high, peakReset: d.low }
+    : { rest: r.low, peak: r.high, restReset: d.low, peakReset: d.high }
+})
+function setSteerEnd(end: 'rest' | 'peak', v: number) {
+  const mode = steer.value.mode
+  if (mode === 'off')
+    return
+  const r = steer.value[mode]
+  const round = (x: number) => Math.round(x * 100) / 100
+  // Low and high keep a sliver apart, like axis ranges.
+  steer.value[mode] = (mode === 'calm') === (end === 'rest')
+    ? { low: r.low, high: round(Math.max(v, r.low + STEER_SPAN)) }
+    : { low: round(Math.min(v, r.high - STEER_SPAN)), high: r.high }
+}
+const steerHint = computed(() => {
+  switch (steer.value.mode) {
+    case 'calm':
+      return 'Intensity falls as your arousal rises. Moving the knob yourself switches this off.'
+    case 'push':
+      return 'Intensity rises with your arousal. Moving the knob yourself switches this off.'
+    default:
+      return heartLinked.value ? 'Let your arousal turn the intensity knob, down or up.' : 'Connect a monitor to let your arousal turn the intensity knob.'
+  }
+})
+/** What it is doing now. */
+const steerLine = computed(() => {
+  const knob = pct(session.intensityScale)
+  switch (steering.status) {
+    case 'waiting':
+      if (heart.status !== 'connected')
+        return 'Waits for your monitor.'
+      return heart.baseline === null ? 'Starts once your resting rate is known, about a minute in.' : 'Starting…'
+    case 'steering':
+      return steering.target === null || Math.abs(steering.target - session.intensityScale) < 0.015
+        ? `Intensity ${knob}, following your arousal.`
+        : `Intensity ${knob}, heading for ${pct(steering.target)}.`
+    case 'edge':
+      return 'An edge has the knob. Steering carries on after it.'
+    case 'plugin':
+      return `${steering.holder ?? 'A plugin'} has the knob. Steering waits until it hands it back.`
+    case 'rule':
+      return 'A rule is moving the knob. Steering carries on from where it stops.'
+    case 'held':
+      return `No heart rate. Holding ${knob}, and stopping after 10 s.`
+    default:
+      return ''
+  }
+})
+/** The mapping as a line, arousal across and intensity up, with where you are on it. */
+const STEER_W = 96
+const STEER_H = 40
+const steerGraph = computed(() => {
+  const ends = steerEnds.value
+  const mode = steer.value.mode
+  if (!ends || mode === 'off')
+    return null
+  const top = Math.max(1, ends.rest, ends.peak)
+  const y = (v: number) => STEER_H - 3 - (v / top) * (STEER_H - 6)
+  const live = heart.status === 'connected' && heart.baseline !== null
+  return {
+    y0: y(ends.rest),
+    y1: y(ends.peak),
+    full: top > 1 ? y(1) : null,
+    dot: live ? { x: 3 + heart.arousal * (STEER_W - 6), y: y(steerTarget(heart.arousal, mode, steer.value[mode])) } : null,
+  }
+})
 
 // ─── Connection hero ──────────────────────────────────────────────────────────
 // The status line and its tones are useDeviceConnect's.
@@ -1324,7 +1409,7 @@ const logOpen = ref(false)
 
       <!-- The guard calls edges: with edges off (Settings → Edges) it has nothing to do. -->
       <template v-if="session.settings.enabled">
-        <div class="divider-x" />
+        <div class="divider-y" />
 
         <UiSwitch
           v-model="guard.enabled"
@@ -1383,6 +1468,73 @@ const logOpen = ref(false)
           </div>
         </Transition>
       </template>
+
+      <!-- Steering the knob from arousal: shown once there is a monitor, or while a mode is on (to switch it off). -->
+      <div class="divider-y" />
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <span class="text-[12.5px] text-fg">Steer intensity</span>
+          <span class="hint">{{ steerHint }}</span>
+        </div>
+        <UiSegmented v-if="heartLinked || steer.mode !== 'off'" v-model="steer.mode" :options="STEER_MODES" size="xs" block />
+        <Transition name="t-collapse">
+          <div v-if="steerEnds && steerGraph">
+            <div class="min-h-0 overflow-hidden">
+              <div class="pt-0.5 flex flex-col gap-2.5">
+                <div class="gap-2 grid grid-cols-2">
+                  <UiSlider
+                    :model-value="steerEnds.rest"
+                    label="At rest"
+                    :min="STEER_MIN"
+                    :max="STEER_MAX"
+                    :step="0.05"
+                    :format="pct"
+                    :reset="steerEnds.restReset"
+                    tone="danger"
+                    @update:model-value="setSteerEnd('rest', $event)"
+                  />
+                  <UiSlider
+                    :model-value="steerEnds.peak"
+                    label="Full arousal"
+                    :min="STEER_MIN"
+                    :max="STEER_MAX"
+                    :step="0.05"
+                    :format="pct"
+                    :reset="steerEnds.peakReset"
+                    tone="danger"
+                    @update:model-value="setSteerEnd('peak', $event)"
+                  />
+                </div>
+                <div class="flex gap-3 items-center">
+                  <svg
+                    :viewBox="`0 0 ${STEER_W} ${STEER_H}`"
+                    class="text-danger rounded-[var(--radius-sm)] bg-surface-800 shrink-0 h-10 w-24"
+                    role="img"
+                    :aria-label="`Intensity ${pct(steerEnds.rest)} at rest, ${pct(steerEnds.peak)} at full arousal`"
+                  >
+                    <line
+                      v-if="steerGraph.full !== null"
+                      x1="0"
+                      :x2="STEER_W"
+                      :y1="steerGraph.full"
+                      :y2="steerGraph.full"
+                      stroke="currentColor"
+                      stroke-opacity="0.3"
+                      stroke-dasharray="3 3"
+                    />
+                    <polygon :points="`3,${STEER_H} 3,${steerGraph.y0} ${STEER_W - 3},${steerGraph.y1} ${STEER_W - 3},${STEER_H}`" fill="currentColor" opacity="0.12" />
+                    <line x1="3" :y1="steerGraph.y0" :x2="STEER_W - 3" :y2="steerGraph.y1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    <circle v-if="steerGraph.dot" :cx="steerGraph.dot.x" :cy="steerGraph.dot.y" r="3" fill="currentColor" class="transition-all duration-700" />
+                  </svg>
+                  <p class="hint flex-1 min-w-0">
+                    {{ steerLine }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </div>
 
       <div class="flex flex-col">
         <button

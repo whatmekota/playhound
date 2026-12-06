@@ -435,6 +435,9 @@ const stash = await ctx.library.provide({
   first moved it, even above the plugin limit, since that was the user's own
   level; for handing control back. It returns null, and does nothing, if the
   user has turned the knob since.
+- Heart-rate steering (Device → Heart rate → Steer intensity) gives way to a
+  plugin: from your `set()` until your `restore()` (or the user turning the
+  knob) it leaves the knob alone, then carries on from where you left it.
 - Reading needs only `player` (or `session`): `edgeState()` gives `{ phase:
 'idle' | 'falling' | 'holding' | 'rebuilding', remainingSec, holdBack,
 effective, enabled }`, `effective` being what actually comes through, the knob

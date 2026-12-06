@@ -42,6 +42,7 @@ import { useDiscordPresence } from '~/composables/useDiscordPresence'
 import { useEmulatorPhone } from '~/composables/useEmulatorPhone'
 import { useGamepad } from '~/composables/useGamepad'
 import { useHeartRate } from '~/composables/useHeartRate'
+import { useHeartSteer } from '~/composables/useHeartSteer'
 import { useMotionEngine } from '~/composables/useMotionEngine'
 import { startNetProxySync } from '~/composables/useNetProxy'
 import { usePhonePanel } from '~/composables/usePhonePanel'
@@ -167,6 +168,7 @@ useScriptPulse()
 useVideoBeat()
 useHeartRate()
 useRules()
+useHeartSteer()
 useVibeSync()
 useDiscordPresence()
 // Achievements look at all of the above, so they start last.

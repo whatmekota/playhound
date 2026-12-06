@@ -316,6 +316,44 @@ describe('the API holds a plugin to its permissions', () => {
     }
   })
 
+  it('says which plugin holds the knob, for heart-rate steering to wait on', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await contextWith(['session'])
+      const { useSessionControlStore } = await import('~/stores/sessionControlStore')
+      const { usePluginStore } = await import('~/stores/pluginStore')
+      const control = useSessionControlStore()
+      const store = usePluginStore()
+      control.setIntensityScale(1)
+      expect(store.knobHolder()).toBeNull()
+      // Held from the moment it asks, before its ramp writes anything…
+      ctx.session.intensity.set(0.5)
+      expect(store.knobHolder()).toBe('demo')
+      await vi.advanceTimersByTimeAsync(4000)
+      // …and after, until it hands the knob back.
+      expect(store.knobHolder()).toBe('demo')
+      ctx.session.intensity.restore()
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(store.knobHolder()).toBeNull()
+
+      // Someone else turning it last ends the hold, even back at the plugin's level.
+      ctx.session.intensity.set(0.6)
+      await vi.advanceTimersByTimeAsync(8000)
+      control.setIntensityScale(0.6, 'heart')
+      expect(store.knobHolder()).toBeNull()
+      // A plugin switched off holds nothing.
+      ctx.session.intensity.set(0.7)
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(store.knobHolder()).toBe('demo')
+      stop?.()
+      stop = null
+      expect(store.knobHolder()).toBeNull()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('gives a video size and thumbnail to a plugin that reads the library', async () => {
     const none = await contextWith([])
     expect(() => none.library.media('x.mp4')).toThrow('"library" permission')
