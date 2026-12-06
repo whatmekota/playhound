@@ -131,7 +131,7 @@ export function useRemoteHost(actions: {
       title: player.videoPath?.split(/[\\/]/).pop() ?? '',
       playing: player.isPlaying,
       panicked: safety.panicked,
-      motion: motion.enabled,
+      motion: motion.enabled || motion.movingAxes.length > 0,
       audio: audio.isPlaying.value,
       intensity: audio.intensity.value,
       knob: ctl.intensityScale,
@@ -168,7 +168,7 @@ export function useRemoteHost(actions: {
 
   // Keep the phone honest about what the desktop is doing.
   watch(
-    () => [player.isPlaying, player.videoPath, motion.enabled, audio.isPlaying.value, safety.panicked, audio.phase.value, remotePad.value, motion.handHeld],
+    () => [player.isPlaying, player.videoPath, motion.enabled, motion.movingAxes.length, audio.isPlaying.value, safety.panicked, audio.phase.value, remotePad.value, motion.handHeld],
     pushState,
   )
 

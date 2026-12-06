@@ -1,6 +1,6 @@
 import type { AxisLimits, AxisRun } from '~/plugins/api13'
 import { describe, expect, it } from 'vitest'
-import { applyAxisTarget, axisSettled, cleanAxisTarget, HOME_MS, newAxisRun, stepAxis, stillAxisRun } from '~/plugins/api13'
+import { applyAxisTarget, axisSettled, cleanAxisTarget, HOME_MS, newAxisRun, parkAxisRun, stepAxis, stillAxisRun } from '~/plugins/api13'
 
 const TAU = Math.PI * 2
 const DT = 1 / 60
@@ -235,6 +235,53 @@ describe('plugin API 13: ratio and the stroke', () => {
     expect(run.spm).toBe(0)
     expect(run.depth).toBeCloseTo(0.7, 9)
     expect(maxDelta(xs)).toBeLessThanOrEqual(0.5 * DT * 0.5 + 1e-9)
+  })
+})
+
+describe('plugin API 13: ratio speed ramp', () => {
+  const ramped = () => limits({ maxSpm: 150, spmRampPerSec: 25 })
+  /** Cycles per minute the axis made in one frame. */
+  function speed(run: AxisRun, lim: AxisLimits, strokeStep: number) {
+    const c = run.cycles
+    stepAxis(run, lim, strokeStep, DT)
+    return Math.abs(run.cycles - c) / DT * 60
+  }
+
+  it('a ratio jump is ramped', () => {
+    const run = newAxisRun(0.5)
+    applyAxisTarget(run, { ratio: 4, depth: 1 })
+    let last = 0
+    for (let i = 0; i < 600; i++) {
+      const now = speed(run, ramped(), strokeStepAt(100))
+      expect(now - last).toBeLessThanOrEqual(25 * DT + 1e-6)
+      last = now
+    }
+    expect(last).toBeCloseTo(150, 6)
+  })
+
+  it('a ratio raised on a running axis is ramped, backwards too', () => {
+    const run = running({ ratio: 1, depth: 1 }, ramped(), 3)
+    for (let i = 0; i < 600; i++)
+      stepAxis(run, ramped(), -strokeStepAt(30), DT)
+    applyAxisTarget(run, { ratio: 4 })
+    expect(speed(run, ramped(), -strokeStepAt(30))).toBeLessThanOrEqual(30 + 25 * DT + 1e-6)
+  })
+
+  it('one frame without stroke movement does not restart the ramp from zero', () => {
+    const run = newAxisRun(0.5)
+    applyAxisTarget(run, { ratio: 1, depth: 1 })
+    sim(run, ramped(), 600, strokeStepAt(100))
+    expect(speed(run, ramped(), 0)).toBe(0)
+    expect(speed(run, ramped(), strokeStepAt(100))).toBeCloseTo(100, 6)
+  })
+})
+
+describe('plugin API 13: parking an axis', () => {
+  it('leaves it settled at home, so nothing more is sent', () => {
+    const run = running({ spm: 60, depth: 1 })
+    parkAxisRun(run, 0.3)
+    expect(run).toMatchObject({ mode: 'still', depth: 0, spm: 0, pos: 0.3, center: 0.3 })
+    expect(axisSettled(run, 0.3)).toBe(true)
   })
 })
 

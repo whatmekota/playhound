@@ -47,7 +47,7 @@ const mood = useSessionMood()
 
 /** The Start/Stop button. Pressing Start also lets plugins move again after a stop. */
 function startOrStop() {
-  if (motion.source !== 'session') {
+  if (motion.source !== 'session' || motion.movingAxes.length) {
     motion.toggleMotion()
     return
   }
@@ -94,6 +94,9 @@ const WAITING_FOR: Partial<Record<MotionSourceId, string>> = {
   pulse: 'Waiting for the session pulse',
   music: 'Waiting for the video to play',
 }
+
+/** Anything the Start/Stop button would stop: the generator, or axes a plugin moves. */
+const motionOn = computed(() => motion.enabled || motion.movingAxes.length > 0)
 
 const status = computed<{ tone: 'ok' | 'warn' | 'neutral', text: string, pulse?: boolean }>(() => {
   if (motion.source === 'funscript') {
@@ -542,11 +545,11 @@ const PAD_MAP = [
             v-if="motion.isGenerated"
             class="ml-auto"
             size="sm"
-            :variant="motion.enabled ? 'secondary' : 'primary'"
-            :icon="motion.enabled ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
+            :variant="motionOn ? 'secondary' : 'primary'"
+            :icon="motionOn ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
             @click="startOrStop"
           >
-            {{ motion.enabled ? 'Stop' : 'Start' }}
+            {{ motionOn ? 'Stop' : 'Start' }}
           </UiButton>
         </Transition>
       </div>

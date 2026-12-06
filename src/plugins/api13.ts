@@ -167,6 +167,15 @@ export function applyAxisTarget(run: AxisRun, target: AxisTarget): void {
   }
 }
 
+/**
+ * Drop the axis where it stands, as settled: nothing more is sent for it. For a
+ * channel a playing script writes, where even the ease home would fight it.
+ */
+export function parkAxisRun(run: AxisRun, home: number): void {
+  const h = clamp(finite(home, 0.5), 0, 1)
+  Object.assign(run, { mode: 'still', pos: h, center: h, depth: 0, spm: 0, stillT: HOME_MS, stillFrom: h })
+}
+
 /** Ask the run to settle: mode 'still'. */
 export function stillAxisRun(run: AxisRun): void {
   if (run.mode === 'still')
@@ -184,6 +193,10 @@ export function stillAxisRun(run: AxisRun): void {
  *
  * Ratio mode adds ratio x strokeStep (already scaled by knob and hold) to the
  * axis's own cycle count; with strokeStep 0 it holds while depth keeps ramping.
+ * It speeds up no faster than spmRampPerSec, whether the ratio or the stroke
+ * jumped, and slows down at once. run.spm is the speed it has ramped up to; it
+ * falls no faster than the ramp, so one frame without stroke movement does not
+ * start the ramp again from nothing.
  * 'still' drops depth and spm at once and eases the position from where it was
  * to home in HOME_MS (smoothstep), then holds it exactly there.
  */
@@ -225,9 +238,11 @@ export function stepAxis(run: AxisRun, limits: AxisLimits, strokeStep: number, d
 
   let base: number
   if (g.ratio !== null) {
-    base = clamp(g.ratio * finite(strokeStep, 0) / TAU, -cap, cap)
+    const ramp = Math.max(0, finite(limits.spmRampPerSec, 0)) * t
+    const rise = Math.min(cap, (run.spm + ramp) / 60 * t)
+    base = clamp(g.ratio * finite(strokeStep, 0) / TAU, -rise, rise)
     if (t > 0)
-      run.spm = Math.abs(base) / t * 60
+      run.spm = Math.max(Math.abs(base) / t * 60, Math.min(run.spm - ramp, maxSpm))
   }
   else {
     const want = clamp(g.spm * rateFactor, 0, maxSpm)

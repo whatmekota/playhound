@@ -1331,7 +1331,11 @@ export const usePluginStore = defineStore('plugins', () => {
           if (active)
             motion.manualSpm = 0
         },
-        release: () => finish(true),
+        release: () => {
+          finish(true)
+          ax.kill()
+          letGoAll()
+        },
         axes: ax.control,
       }
     }
@@ -1451,16 +1455,20 @@ export const usePluginStore = defineStore('plugins', () => {
           settle('stopped')
         },
         position: () => path.at(performance.now()),
-        release: () => finish(true),
+        release: () => {
+          finish(true)
+          letGoAll()
+        },
       }
     }
 
     // ─── Extra axes (API 13) ───────────────────────────────────────────────
-    /** The extra channels a plugin may drive now: the enabled ones, with something connected. */
+    /** The extra channels a plugin may drive now: the enabled ones, with a TCode device connected and output on (only TCode has them). */
     function drivableChannels(): string[] {
-      if (!anyDevice.value)
+      const d = useDeviceStore()
+      if (!d.connected || !d.deviceEnabled)
         return []
-      const on = new Set(useDeviceStore().enabledAxes.map(a => a.channel))
+      const on = new Set(d.enabledAxes.map(a => a.channel))
       return PLUGIN_AXES.filter(c => on.has(c))
     }
 
@@ -1473,17 +1481,30 @@ export const usePluginStore = defineStore('plugins', () => {
       h.releasing = true
       claimed.delete(ch)
     }
-    later(() => {
+    /** A plugin letting go of the stroke stops every axis it drives. */
+    function letGoAll() {
+      ownedAxes().forEach(letGo)
+    }
+    const killAxes = () => {
       for (const kill of [...axisKills])
         kill()
-      ownedAxes().forEach(letGo)
+    }
+    later(() => {
+      killAxes()
+      letGoAll()
     })
+    // Panic ends every axes control, as it ends the stroke control; so do a Stop,
+    // the user stopping this plugin, and losing the TCode link.
+    later(watch(() => safety.panicked, on => on && killAxes(), { flush: 'sync' }))
+    later(watch(() => motion.pluginsHeld, on => on && killAxes(), { flush: 'sync' }))
+    later(watch(() => motion.stoppedPlugins.includes(id), on => on && killAxes(), { flush: 'sync' }))
+    later(watch(() => useDeviceStore().connected, on => on || killAxes(), { flush: 'sync' }))
 
     /** One AxisControl; every call is wrapped so host code never throws into the plugin. */
     function makeAxes() {
       let dead = false
       const gone = new Set<string>()
-      const usable = () => !dead && anyDevice.value
+      const usable = () => !dead && running.get(id) === r && useDeviceStore().connected
       const guard = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
         try {
           fn(...a)
@@ -1492,15 +1513,10 @@ export const usePluginStore = defineStore('plugins', () => {
           console.error(`[plugin ${id}] axes call failed`, err)
         }
       }
-      const stopDeviceWatch = watch(anyDevice, (on) => {
-        if (!on)
-          kill()
-      }, { flush: 'sync' })
       function kill() {
         if (dead)
           return
         dead = true
-        stopDeviceWatch()
         axisKills.delete(kill)
         try {
           ownedAxes().forEach(letGo)
@@ -1517,13 +1533,25 @@ export const usePluginStore = defineStore('plugins', () => {
         set: guard((channel: string, target: AxisTarget) => {
           if (!usable() || safety.panicked || typeof channel !== 'string' || gone.has(channel) || !drivableChannels().includes(channel))
             return
+          // A script is playing: nothing a plugin sets counts.
+          if (scripts.activeScripts.length && player.isPlaying && !motion.handHeld)
+            return
           let held = motion.heldAxes[channel]
           if (held && held.owner !== id && claimed.has(channel))
             return
           const clean = cleanAxisTarget(target)
+          // Nothing valid: no new hold, no take-over, and a still axis stays still.
+          // Nor after a Stop, until the user starts again.
+          if (!Object.keys(clean).length || !motion.mayPluginMove(id))
+            return
           if (!held) {
             motion.heldAxes[channel] = { owner: id, ownerName: manifestName, run: newAxisRun(useDeviceStore().axisConfigs[channel]?.defaultPos ?? 0.5) }
             held = motion.heldAxes[channel]
+          }
+          // A new holder starts from no speed: neither another plugin's nor what was given back.
+          if (held.owner !== id || held.releasing) {
+            Object.assign(held.run.goal, { spm: 0, ratio: null, depth: 0 })
+            held.run.spm = 0
           }
           // The later set wins the channel; the run carries on from where it is.
           held.owner = id
@@ -2545,6 +2573,16 @@ export const usePluginStore = defineStore('plugins', () => {
         stillAxisRun(h.run)
       }
       catch {}
+    }
+  }, { flush: 'sync' })
+
+  // An axis switched off, or all output off, is stilled: switching it back on restarts nothing.
+  const outputDevice = useDeviceStore()
+  watch(() => outputDevice.deviceEnabled ? outputDevice.enabledAxes.map(a => a.channel).join(' ') : '', (on) => {
+    const live = new Set(on.split(' '))
+    for (const [channel, held] of Object.entries(useMotionStore().heldAxes)) {
+      if (!live.has(channel))
+        stillAxisRun(held.run)
     }
   }, { flush: 'sync' })
 
