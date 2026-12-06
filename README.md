@@ -248,8 +248,15 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
     and deeper it goes. For muted videos, the slideshow and motion with no
     video.
 
+  Community plugins, made by other people and listed in the store under
+  **Community** (not reviewed by playhound):
+  - [NeuroJack](https://github.com/stnfnk/neurojack-playhound) by stnfnk: a
+    Muse EEG headband steers the intensity knob with your focus or relaxation,
+    through its companion Windows app (desktop app).
+
   Writing one is described in [docs/plugins.md](docs/plugins.md), including a
-  dev mode that reloads your plugin as you save.
+  dev mode that reloads your plugin as you save, and how to get yours listed
+  under Community.
 
 - **Desktop app.** For Windows, macOS and Linux. It keeps driving the device
   while minimised, remembers your library folder, updates itself (Windows and
