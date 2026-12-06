@@ -1,0 +1,11 @@
+{
+  "about": "Community plugins listed in playhound's plugin store (Settings → Plugins → Discover → Community). Made by other people; playhound doesn't review their releases. To get yours listed, open a pull request adding it here. The repository's releases must carry a playhound plugin zip and its manifest.json (see docs/plugins.md).",
+  "plugins": [
+    {
+      "repo": "stnfnk/neurojack-playhound",
+      "name": "NeuroJack",
+      "author": "stnfnk",
+      "added": "2026-12-07"
+    }
+  ]
+}

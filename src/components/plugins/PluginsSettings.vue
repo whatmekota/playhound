@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SourceOrigin } from '~/plugins/sources'
 import type { StoreEntry } from '~/plugins/storeEntry'
 import type { PluginCategory } from '~/plugins/storeMeta'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -12,11 +13,13 @@ import UiButton from '~/components/ui/UiButton.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
+import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiTabs from '~/components/ui/UiTabs.vue'
 import { toast } from '~/composables/useToast'
 import { clampLimit } from '~/plugins/session'
+import { originOf } from '~/plugins/sources'
 import { buildEntries, iconRef } from '~/plugins/storeEntry'
 import { ago, CATEGORIES, matchesQuery } from '~/plugins/storeMeta'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -49,10 +52,33 @@ const detail = computed(() => entries.value.find(e => e.key === detailKey.value)
 const searchable = (e: StoreEntry) => ({ name: e.name, repo: e.repo, description: e.description, author: e.author, category: e.category ?? undefined, keywords: e.manifest?.keywords })
 const fits = (e: StoreEntry) => (category.value === 'all' || e.category === category.value) && matchesQuery(searchable(e), query.value)
 
-const discover = computed(() => entries.value
+/** Discover's own filter: where a plugin comes from. */
+const origin = ref<'all' | SourceOrigin>('all')
+const ORIGINS: { origin: SourceOrigin, label: string }[] = [
+  { origin: 'official', label: 'Official' },
+  { origin: 'community', label: 'Community' },
+  { origin: 'yours', label: 'Added by you' },
+]
+const listedHere = computed(() => entries.value
   .filter(e => !e.key.startsWith('local:') && fits(e))
   // Ones that can't be had sink to the end.
   .sort((a, b) => Number(!a.release) - Number(!b.release) || a.name.localeCompare(b.name)))
+const discover = computed(() => listedHere.value.filter(e => origin.value === 'all' || originOf(e.trust) === origin.value))
+/** Discover in groups: under All, Official then Community then the ones added by hand, each with its heading. */
+const discoverGroups = computed(() => ORIGINS
+  .map(o => ({ ...o, entries: discover.value.filter(e => originOf(e.trust) === o.origin) }))
+  .filter(g => g.entries.length))
+const ORIGIN_OPTIONS = computed(() => {
+  const count = (o: SourceOrigin) => listedHere.value.filter(e => originOf(e.trust) === o).length
+  return [
+    { value: 'all' as const, label: 'All' },
+    ...ORIGINS
+      // "Added by you" only once there is one; the others always, so Community is there to find.
+      .filter(o => o.origin !== 'yours' || count('yours') || origin.value === 'yours')
+      .map(o => ({ value: o.origin, label: `${o.label} · ${count(o.origin)}` })),
+  ]
+})
+const COMMUNITY_LIST_URL = 'https://github.com/whatmekota/playhound/blob/master/store/community.json'
 const installed = computed(() => store.plugins.filter((p) => {
   const e = byInstalledId.value.get(p.manifest.id)
   return e ? fits(e) : matchesQuery({ name: p.manifest.name, description: p.manifest.description }, query.value) && category.value === 'all'
@@ -343,28 +369,47 @@ async function retry(key: string) {
           </p>
         </form>
 
-        <div v-if="discover.length" class="store-grid gap-3 grid">
-          <StoreCard
-            v-for="e in discover"
-            :key="e.key"
-            :entry="e"
-            :busy="busy === e.key"
-            :disabled="!!busy"
-            @open="openDetail(e.key)"
-            @get="get(e)"
-          />
-          <button
-            v-if="!filtering && !addOpen"
-            type="button"
-            class="text-fg-muted p-4 focusable border border-edge-strong rounded-[var(--radius-lg)] border-dashed flex flex-col gap-1.5 min-h-[132px] transition-colors items-center justify-center hover:text-fg hover:border-accent/60 hover:bg-accent-soft"
-            @click="showAdd"
-          >
-            <span class="i-carbon-add text-[20px]" />
-            <span class="text-[12.5px] font-medium">Add from GitHub</span>
-            <span class="hint text-center">A plugin someone else made</span>
-          </button>
-        </div>
+        <UiSegmented v-if="listedHere.length" v-model="origin" :options="ORIGIN_OPTIONS" size="sm" class="max-w-full self-start" />
+
+        <template v-if="discover.length">
+          <section v-for="(g, gi) in discoverGroups" :key="g.origin" class="flex flex-col gap-2">
+            <div v-if="origin === 'all' || g.origin === 'community'" class="flex flex-wrap gap-x-2 gap-y-0.5 items-baseline">
+              <h5 v-if="origin === 'all'" class="eyebrow m-0">
+                {{ g.label }}
+              </h5>
+              <span v-if="g.origin === 'community'" class="hint">
+                Made by other people and listed here. Releases aren't reviewed.
+                <a :href="COMMUNITY_LIST_URL" target="_blank" rel="noopener" class="text-accent-300 hover:underline">Get yours listed</a>
+              </span>
+            </div>
+            <div class="store-grid gap-3 grid">
+              <StoreCard
+                v-for="e in g.entries"
+                :key="e.key"
+                :entry="e"
+                :busy="busy === e.key"
+                :disabled="!!busy"
+                @open="openDetail(e.key)"
+                @get="get(e)"
+              />
+              <button
+                v-if="gi === discoverGroups.length - 1 && !filtering && !addOpen && origin !== 'official'"
+                type="button"
+                class="text-fg-muted p-4 focusable border border-edge-strong rounded-[var(--radius-lg)] border-dashed flex flex-col gap-1.5 min-h-[132px] transition-colors items-center justify-center hover:text-fg hover:border-accent/60 hover:bg-accent-soft"
+                @click="showAdd"
+              >
+                <span class="i-carbon-add text-[20px]" />
+                <span class="text-[12.5px] font-medium">Add from GitHub</span>
+                <span class="hint text-center">A plugin someone else made</span>
+              </button>
+            </div>
+          </section>
+        </template>
         <UiEmpty v-else-if="filtering" size="sm" icon="i-carbon-search" title="Nothing matches" description="Try other words, or all categories." />
+        <UiEmpty v-else-if="origin === 'community'" size="sm" icon="i-carbon-user-multiple" title="No community plugins here" description="You may have removed them. Add one from GitHub, or see the list.">
+          <a :href="COMMUNITY_LIST_URL" target="_blank" rel="noopener" class="text-[12.5px] text-accent-300 hover:underline">The community list</a>
+        </UiEmpty>
+        <UiEmpty v-else-if="origin !== 'all'" size="sm" icon="i-carbon-apps" title="Nothing here" description="Nothing from here is in your list right now." />
         <UiEmpty v-else size="sm" icon="i-carbon-apps" title="No plugin sources" description="Follow a GitHub repository that publishes a playhound plugin, and it shows here.">
           <UiButton variant="primary" icon="i-carbon-logo-github" @click="showAdd">
             Add from GitHub
@@ -373,7 +418,7 @@ async function retry(key: string) {
 
         <p class="hint m-0 flex gap-1.5 items-start">
           <span class="i-carbon-warning-alt text-[13px] text-warn mt-px shrink-0" />
-          A plugin runs inside playhound with the access it asks for, and there is no sandbox. The check marks playhound's own; anything else isn't reviewed.
+          A plugin runs inside playhound with the access it asks for, and there is no sandbox. The check marks playhound's own; community plugins and anything you add aren't reviewed.
         </p>
       </template>
 

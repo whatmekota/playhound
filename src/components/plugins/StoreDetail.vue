@@ -111,6 +111,7 @@ async function follow() {
 const TRUST_NOTE = {
   official: { icon: 'i-carbon-checkmark-filled', tone: 'text-accent-300', text: 'Made by playhound’s author.' },
   trusted: { icon: 'i-carbon-favorite-filled', tone: 'text-fg-muted', text: 'From an author known to playhound. Releases aren’t reviewed one by one.' },
+  community: { icon: 'i-carbon-user-multiple', tone: 'text-fg-muted', text: 'A community plugin: made by someone else and listed here so it’s easy to find. playhound doesn’t review its releases, so install it if you trust its author.' },
 }
 </script>
 

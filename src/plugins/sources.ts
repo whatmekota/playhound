@@ -1,5 +1,6 @@
 import type { ImageAsset } from './storeMeta'
 import type { PluginManifest } from './types'
+import { shallowRef } from 'vue'
 import { desktopOnlyReason, PERMISSIONS, PLUGIN_API, readManifest } from './manifest'
 import { incompatibility, isImageAsset, readStoreFields } from './storeMeta'
 
@@ -26,14 +27,52 @@ export const DEFAULT_SOURCES = ['whatmekota/playmate', 'whatmekota/ph2gether', '
 const FIRST_DEFAULTS = ['whatmekota/playmate']
 
 /**
- * Add the defaults this user hasn't been offered yet to their list. `seen` is
- * null when nothing was tracked yet: then the list predates tracking, and only
- * the first default had been offered. Returns the new list and the new `seen`.
+ * Community plugins: made by other people, listed in the store so they're easy
+ * to find. Releases aren't reviewed one by one. The live list is
+ * store/community.json in playhound's repository (COMMUNITY_INDEX_URL), so a
+ * new one doesn't need a new playhound; these are the ones every copy knows
+ * even before it has read that. Like the official ones, each joins a user's
+ * list once, and one they removed stays removed.
  */
-export function addNewDefaults(list: string[], seen: string[] | null): { list: string[], seen: string[] } {
+export const COMMUNITY_SOURCES = ['stnfnk/neurojack-playhound']
+
+/** Where the store reads the current community list. */
+export const COMMUNITY_INDEX_URL = 'https://raw.githubusercontent.com/whatmekota/playhound/master/store/community.json'
+
+/** The repositories a community index lists: `{ plugins: [{ repo: "owner/repo" }] }`. Anything else in it is ignored. */
+export function readCommunityIndex(json: unknown): string[] {
+  const plugins = (json as { plugins?: unknown } | null)?.plugins
+  if (!Array.isArray(plugins))
+    return []
+  const out: string[] = []
+  for (const p of plugins) {
+    const repo = typeof p?.repo === 'string' ? parseRepo(p.repo) : null
+    // Official repositories are official, whatever a list says.
+    if (repo && trustOf(repo) !== 'official' && !out.some(r => r.toLowerCase() === repo.toLowerCase()))
+      out.push(repo)
+  }
+  return out.slice(0, 200)
+}
+
+/** The community list as last read; trustOf goes by it. Reactive, so the store follows a change. */
+const community = shallowRef<ReadonlySet<string>>(new Set(COMMUNITY_SOURCES.map(r => r.toLowerCase())))
+
+/** The community repositories now known: the built-in ones and the index's. */
+export function setCommunitySources(repos: readonly string[]) {
+  community.value = new Set([...COMMUNITY_SOURCES, ...repos].map(r => r.toLowerCase()))
+}
+
+/**
+ * Add the listed plugins this user hasn't been offered yet to their list.
+ * `seen` is null when nothing was tracked yet: then the list predates
+ * tracking, and only the first default had been offered. `listed` is what to
+ * offer: the official plugins, and the community ones. Returns the new list
+ * and the new `seen`.
+ */
+export function addNewDefaults(list: string[], seen: string[] | null, listed: readonly string[] = DEFAULT_SOURCES): { list: string[], seen: string[] } {
   const offered = new Set(seen ?? FIRST_DEFAULTS)
   const next = [...list]
-  for (const repo of DEFAULT_SOURCES) {
+  for (const repo of listed) {
     if (offered.has(repo))
       continue
     offered.add(repo)
@@ -54,14 +93,23 @@ export const OFFICIAL_OWNER = 'whatmekota'
  */
 export const TRUSTED_OWNERS: string[] = []
 
-export type SourceTrust = 'official' | 'trusted' | null
+export type SourceTrust = 'official' | 'trusted' | 'community' | null
 
-/** Whether a repository ("owner/repo") is playhound's own, a trusted author's, or neither. */
+/** Whether a repository ("owner/repo") is playhound's own, a trusted author's, a listed community plugin, or none of these. */
 export function trustOf(repo: string): SourceTrust {
   const owner = repo.split('/')[0]?.toLowerCase() ?? ''
   if (owner === OFFICIAL_OWNER.toLowerCase())
     return 'official'
-  return TRUSTED_OWNERS.some(o => o.toLowerCase() === owner) ? 'trusted' : null
+  if (TRUSTED_OWNERS.some(o => o.toLowerCase() === owner))
+    return 'trusted'
+  return community.value.has(repo.toLowerCase()) ? 'community' : null
+}
+
+/** Where a store entry comes from, for the store's Official / Community / Added by you filter. */
+export type SourceOrigin = 'official' | 'community' | 'yours'
+
+export function originOf(trust: SourceTrust): SourceOrigin {
+  return trust === 'official' ? 'official' : trust ? 'community' : 'yours'
 }
 
 /** "owner/repo" from that or a github.com URL; null if it's neither. */

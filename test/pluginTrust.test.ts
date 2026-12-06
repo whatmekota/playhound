@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { builtInIcon } from '~/plugins/builtInIcons'
-import { addNewDefaults, DEFAULT_SOURCES, OFFICIAL_OWNER, trustOf } from '~/plugins/sources'
+import { addNewDefaults, COMMUNITY_SOURCES, DEFAULT_SOURCES, OFFICIAL_OWNER, originOf, readCommunityIndex, setCommunitySources, trustOf } from '~/plugins/sources'
 import { buildEntries } from '~/plugins/storeEntry'
 
 describe('built-in icons for the official plugins', () => {
@@ -46,5 +47,40 @@ describe('official plugins joining the store list', () => {
   it('doesn\'t bring back one the user removed after it was offered', () => {
     const r = addNewDefaults(['whatmekota/playmate'], [...DEFAULT_SOURCES])
     expect(r.list).toEqual(['whatmekota/playmate'])
+  })
+})
+
+describe('community plugins', () => {
+  it('marks a listed community repository, whatever the case, and nothing else', () => {
+    expect(trustOf(COMMUNITY_SOURCES[0])).toBe('community')
+    expect(trustOf(COMMUNITY_SOURCES[0].toUpperCase())).toBe('community')
+    expect(trustOf('someone/plugin')).toBeNull()
+  })
+  it('follows the list as last read, keeping the built-in ones', () => {
+    setCommunitySources(['someone/plugin'])
+    expect(trustOf('someone/plugin')).toBe('community')
+    expect(trustOf(COMMUNITY_SOURCES[0])).toBe('community')
+    setCommunitySources([])
+    expect(trustOf('someone/plugin')).toBeNull()
+  })
+  it('reads the index, ignoring junk, duplicates and official repositories', () => {
+    expect(readCommunityIndex({ plugins: [{ repo: 'a/b' }, { repo: 'https://github.com/c/d' }, { repo: 'A/B' }, { repo: 'nope' }, { repo: 'whatmekota/playmate' }, null, 7] })).toEqual(['a/b', 'c/d'])
+    expect(readCommunityIndex(null)).toEqual([])
+    expect(readCommunityIndex({ plugins: 'x' })).toEqual([])
+  })
+  it('the repository\'s own list reads back', () => {
+    const json = JSON.parse(readFileSync('store/community.json', 'utf8'))
+    expect(readCommunityIndex(json)).toEqual(expect.arrayContaining(COMMUNITY_SOURCES))
+  })
+  it('joins the store list once, after the official ones, and stays removed', () => {
+    const listed = [...DEFAULT_SOURCES, ...COMMUNITY_SOURCES]
+    const first = addNewDefaults([...DEFAULT_SOURCES], [...DEFAULT_SOURCES], listed)
+    expect(first.list).toEqual(listed)
+    const removed = addNewDefaults([...DEFAULT_SOURCES], first.seen, listed)
+    expect(removed.list).toEqual([...DEFAULT_SOURCES])
+  })
+  it('sorts entries into official, community and added by you', () => {
+    const entries = buildEntries(['whatmekota/playmate', COMMUNITY_SOURCES[0], 'someone/thing'], {}, [])
+    expect(entries.map(e => originOf(e.trust))).toEqual(['official', 'community', 'yours'])
   })
 })

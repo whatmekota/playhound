@@ -49,7 +49,7 @@ import { axisKeyFor, cleanActions, snapshotOf } from '~/plugins/scripts'
 import { clampLimit, DEFAULT_PLUGIN_INTENSITY_MAX, knobTop, pluginTarget, rampStep } from '~/plugins/session'
 import { chordId, chordOf, parseKbd, reservedBy } from '~/plugins/shortcuts'
 import { openSocket, socketsAvailable } from '~/plugins/socket'
-import { addNewDefaults, DEFAULT_SOURCES, fetchRelease, newer, parseRepo, SourceError } from '~/plugins/sources'
+import { addNewDefaults, COMMUNITY_INDEX_URL, COMMUNITY_SOURCES, DEFAULT_SOURCES, fetchRelease, newer, parseRepo, readCommunityIndex, setCommunitySources, SourceError } from '~/plugins/sources'
 import { parseStage, stageOf } from '~/plugins/stage'
 import { loadReleases, saveReleases } from '~/plugins/storeCache'
 import { createWebview } from '~/plugins/webview'
@@ -2367,19 +2367,43 @@ export const usePluginStore = defineStore('plugins', () => {
 
   // ─── Sources (the plugin store) ───────────────────────────────────────────
 
-  const sourceList = useLocalStorage<string[]>(KEYS.pluginSources.key, [...DEFAULT_SOURCES])
-  // New official plugins join the list of someone who already has one, once.
-  {
-    const hadList = localStorage.getItem(KEYS.pluginSources.key) !== null
+  // The community list as last read from playhound's repository; trustOf goes by it.
+  const communityList = useLocalStorage<string[]>(KEYS.pluginCommunity.key, [])
+  if (!Array.isArray(communityList.value))
+    communityList.value = []
+  setCommunitySources(communityList.value)
+  /** What the store lists out of the box: the official plugins, then the community ones. */
+  const listed = () => [...DEFAULT_SOURCES, ...new Set([...COMMUNITY_SOURCES, ...communityList.value])]
+
+  const sourceList = useLocalStorage<string[]>(KEYS.pluginSources.key, listed())
+  // New official and community plugins join the list of someone who already has one, once.
+  function offerListed(fresh = false) {
     let seen: string[] | null = null
     try {
       seen = JSON.parse(localStorage.getItem(KEYS.pluginDefaultsSeen.key) ?? 'null')
     }
     catch {}
-    const r = addNewDefaults(sourceList.value, hadList ? (Array.isArray(seen) ? seen : null) : [...DEFAULT_SOURCES])
+    const r = addNewDefaults(sourceList.value, fresh ? listed() : Array.isArray(seen) ? seen : null, listed())
     if (r.list.length !== sourceList.value.length)
       sourceList.value = r.list
     localStorage.setItem(KEYS.pluginDefaultsSeen.key, JSON.stringify(r.seen))
+  }
+  offerListed(localStorage.getItem(KEYS.pluginSources.key) === null)
+
+  /** Read the community list again; a failure keeps the one read before. */
+  async function refreshCommunity() {
+    try {
+      const res = await pluginFetch(COMMUNITY_INDEX_URL)
+      if (!res.ok)
+        return
+      const repos = readCommunityIndex(await res.json())
+      if (repos.join('\n') !== communityList.value.join('\n')) {
+        communityList.value = repos
+        setCommunitySources(repos)
+      }
+      offerListed()
+    }
+    catch {}
   }
   const checkedAt = useLocalStorage<number>(KEYS.pluginsChecked.key, 0)
   const sources = ref<Record<string, SourceState>>({})
@@ -2462,7 +2486,7 @@ export const usePluginStore = defineStore('plugins', () => {
 
   async function checkSources() {
     checkedAt.value = Date.now()
-    await loadSourceCache()
+    await Promise.all([loadSourceCache(), refreshCommunity()])
     await Promise.all(sourceList.value.map(checkOne))
     keepSources()
   }
