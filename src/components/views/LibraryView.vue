@@ -4,6 +4,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage, watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import CardScrub from '~/components/library/CardScrub.vue'
+import CardTags from '~/components/library/CardTags.vue'
 import CodecNote from '~/components/library/CodecNote.vue'
 import DeleteEntriesModal from '~/components/library/DeleteEntriesModal.vue'
 import EntryInfoModal from '~/components/library/EntryInfoModal.vue'
@@ -246,15 +247,32 @@ const folderMenu = computed<MenuItem[]>(() => [
 const gap = computed(() => compact.value ? 10 : 16)
 const rowGap = computed(() => compact.value ? 12 : 22)
 const INFO_H = 46
+/**
+ * A card narrower than this (a phone's two a row, the smallest desktop
+ * size) gives its tags a line of their own, under the size and creator,
+ * instead of squeezing all three into one.
+ */
+const NARROW_CARD = 200
+const TAG_LINE_H = 20
 const LIST_ROW_H = 48
+
+const cardWidth = (w: number, n: number) => (w - gap.value * (n - 1)) / n
+const infoH = (cardW: number) => cardW < NARROW_CARD ? INFO_H + TAG_LINE_H : INFO_H
 
 const win = useWindowedRows({
   scroller,
   items: () => lq.results,
   cols: w => viewMode.value === 'list' ? 1 : Math.max(1, Math.floor((w + gap.value) / (cardMin.value + gap.value))),
-  rowH: (w, n) => viewMode.value === 'list' ? LIST_ROW_H : Math.round(((w - gap.value * (n - 1)) / n) * 9 / 16 + INFO_H + rowGap.value),
+  rowH: (w, n) => {
+    if (viewMode.value === 'list')
+      return LIST_ROW_H
+    const cw = cardWidth(w, n)
+    return Math.round(cw * 9 / 16 + infoH(cw) + rowGap.value)
+  },
 })
 const { rows, totalH, cols, onScroll } = win
+const cardW = computed(() => cardWidth(win.width.value, cols.value))
+const narrowCards = computed(() => cardW.value < NARROW_CARD)
 
 // A new search or sort starts at the top.
 watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
@@ -803,7 +821,7 @@ function onBackgroundClick(e: MouseEvent) {
                     </div>
                   </div>
 
-                  <div class="px-0.5 pt-2" :style="{ height: `${INFO_H}px` }">
+                  <div class="px-0.5 pt-2" :style="{ height: `${infoH(cardW)}px` }">
                     <p class="text-[13px] leading-[18px] font-medium truncate transition-colors" :class="entry.name === currentName ? 'text-accent-300' : 'text-fg'" :title="entry.name">
                       {{ entry.basename }}
                     </p>
@@ -812,12 +830,16 @@ function onBackgroundClick(e: MouseEvent) {
                       <span v-if="effectiveMeta(entry).rating" class="text-warn shrink-0">
                         {{ '★'.repeat(effectiveMeta(entry).rating ?? 0) }}
                       </span>
-                      <!-- Two tags at most, under the picture rather than on it: the hover scrub covers anything on the frame. -->
-                      <span class="flex flex-1 gap-1 min-w-0 overflow-hidden">
-                        <TagPill v-for="t in tagView.shown(entry, true).slice(0, 2)" :key="t.tag" :tag="t.tag" :auto="t.auto" class="max-w-[96px] !h-4" />
+                      <!-- Two tags at most, under the picture rather than on it: the hover scrub covers anything on the frame.
+                           Whole chips only: one that doesn't fit drops to a second line, out of sight (the spacer lets the first drop too). -->
+                      <span v-if="!narrowCards" class="flex flex-1 flex-wrap gap-x-1 h-4 min-w-0 overflow-hidden">
+                        <i class="h-4 w-0" aria-hidden="true" />
+                        <TagPill v-for="t in tagView.shown(entry, true).slice(0, 2)" :key="t.tag" :tag="t.tag" :auto="t.auto" class="shrink-0 !h-4 !max-w-[96px]" />
                       </span>
+                      <span v-else class="flex-1" />
                       <IntensityMeter :summary="scripts.summaryOf(entry)" />
                     </p>
+                    <CardTags v-if="narrowCards" :tags="tagView.shown(entry, true)" :width="cardW - 4" class="mt-1" />
                   </div>
                 </div>
               </div>
