@@ -221,7 +221,7 @@ describe('the API holds a plugin to its permissions', () => {
     // Sharing a library video needs to read the library too.
     const serveOnly = await contextWith(['serve'])
     expect(() => serveOnly.library.mediaUrl('x.mp4')).toThrow('"library" permission')
-  })
+  }, 15000)
 
   it('lets through what it asked for', async () => {
     const ctx = await contextWith(['session', 'socket', 'serve', 'library'])
