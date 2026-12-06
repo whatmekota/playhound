@@ -62,14 +62,13 @@ function onMeta(e: Event, item: WallItem) {
         v-for="item in sorted"
         :key="item.id"
         class="rounded-[var(--radius-md)] bg-black ring-1 ring-black/40 shadow-[var(--shadow-md)] absolute overflow-hidden"
-        :style="{ left: `${item.x}px`, top: `${item.y}px`, width: `${item.width}px`, height: `${item.height}px` }"
+        :style="{ left: `${item.x}px`, top: `${item.y}px`, width: `${item.width}px`, height: `${item.height}px`, opacity: item.opacity }"
       >
         <img
           v-if="item.type === 'image'"
           :src="item.src"
           :alt="item.label"
           class="h-full w-full block object-cover"
-          :style="{ opacity: item.opacity }"
           draggable="false"
         >
         <video
@@ -81,7 +80,6 @@ function onMeta(e: Event, item: WallItem) {
           autoplay
           playsinline
           class="h-full w-full block object-cover"
-          :style="{ opacity: item.opacity }"
           @loadedmetadata="onMeta($event, item)"
         />
         <iframe
@@ -89,7 +87,6 @@ function onMeta(e: Event, item: WallItem) {
           :src="ytUrl(item.src)"
           :title="item.label"
           class="border-0 h-full w-full block pointer-events-none"
-          :style="{ opacity: item.opacity }"
           allow="autoplay; encrypted-media"
           referrerpolicy="strict-origin-when-cross-origin"
         />

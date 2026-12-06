@@ -182,14 +182,15 @@ const typeIcon = computed(() => props.item.type === 'youtube'
     @pointerleave="hovered = false"
     @contextmenu.prevent.stop="emit('select'); emit('contextmenu', $event)"
   >
-    <!-- Media -->
+    <!-- Media. Its backing, edge and shadow fade with it, so a faded tile is
+         see-through rather than a darker tile. -->
     <div
       class="rounded-[var(--radius-md)] bg-black h-full w-full relative overflow-hidden"
       :class="[
-        selected ? 'ring-2 ring-accent' : hovered ? 'ring-1 ring-white/25' : 'ring-1 ring-black/40',
+        selected || hovered ? '' : 'ring-1 ring-black/40',
         gesture ? 'shadow-[var(--shadow-lg)]' : 'shadow-[var(--shadow-md)]',
       ]"
-      style="transition: box-shadow var(--dur) var(--ease-out)"
+      :style="{ opacity: item.opacity, transition: 'box-shadow var(--dur) var(--ease-out)' }"
     >
       <!-- A library video kept from last time, until the library has been read. -->
       <div
@@ -205,7 +206,6 @@ const typeIcon = computed(() => props.item.type === 'youtube'
         :src="item.src"
         :alt="item.label"
         class="h-full w-full block pointer-events-none object-cover"
-        :style="{ opacity: item.opacity }"
         draggable="false"
         @load="onImageLoad"
       >
@@ -219,7 +219,6 @@ const typeIcon = computed(() => props.item.type === 'youtube'
         autoplay
         playsinline
         class="h-full w-full block pointer-events-none object-cover"
-        :style="{ opacity: item.opacity }"
         @loadedmetadata="onVideoMeta"
       />
       <iframe
@@ -227,11 +226,16 @@ const typeIcon = computed(() => props.item.type === 'youtube'
         :src="youtubeUrl"
         :title="item.label"
         class="border-0 h-full w-full block pointer-events-none"
-        :style="{ opacity: item.opacity }"
         allow="autoplay; encrypted-media"
         referrerpolicy="strict-origin-when-cross-origin"
       />
+    </div>
 
+    <!-- Selection ring and hover chrome, never faded with the media. -->
+    <div
+      class="rounded-[var(--radius-md)] pointer-events-none inset-0 absolute overflow-hidden"
+      :class="selected ? 'ring-2 ring-accent' : hovered ? 'ring-1 ring-white/25' : ''"
+    >
       <!-- Hover chrome. Drawn over media, so white-on-dark is correct here. -->
       <Transition name="t-fade">
         <div v-if="chrome && !gesture" class="pointer-events-none inset-0 absolute">
