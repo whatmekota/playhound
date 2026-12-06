@@ -993,6 +993,27 @@ listing** lists anything the store would leave out, and why.
 releases were downloaded (from GitHub; the store's own reads of
 `manifest.json` and the pictures don't count).
 
+### Getting it listed under Community
+
+Discover sorts plugins into **Official**, **Community** and **Added by you**.
+Community plugins are made by other people and listed so they're easy to find,
+without anyone having to paste a repository. The list is
+[`store/community.json`](../store/community.json) in playhound's repository;
+playhound reads it with each store check, so a new entry needs no new release
+of playhound. To get yours listed, open a pull request adding it:
+
+```json
+{ "repo": "you/your-plugin", "name": "Your plugin", "author": "you", "added": "2026-12-07" }
+```
+
+Only `repo` is read; the rest is for people reading the list. Your
+repository's latest release must already work in the store (zip plus
+`manifest.json`, as above), and give your CSS classes a prefix of their own:
+plugin styles are global. A listed plugin joins each user's store list once;
+someone who removes it doesn't get it back. Being listed isn't a review: the
+plugin's page says it's made by someone else and that its releases aren't
+reviewed.
+
 ### Official and trusted plugins
 
 Plugins from repositories owned by **whatmekota** are playhound's own: the
@@ -1000,6 +1021,7 @@ store and the installed list show a check mark next to them. Authors known to
 the project can be added to a trusted list (`TRUSTED_OWNERS` in
 `src/plugins/sources.ts`); their plugins get a heart. Either mark is a
 statement about the author, not a review of every release, and neither changes
-what a plugin is allowed to do: that's still its permissions. Every other
+what a plugin is allowed to do: that's still its permissions. Community
+plugins carry a people mark and say they're made by someone else. Every other
 plugin's details, and its install screen, say it is **not reviewed by
 playhound**.
