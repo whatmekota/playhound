@@ -24,7 +24,7 @@ function fakeForum(answer: (c: Call) => Response | Promise<Response> = c => (c.m
   return { send, calls }
 }
 
-function setup(o: { answer?: Parameters<typeof fakeForum>[0], signedIn?: boolean, list?: BookmarkTopic[], complete?: boolean, sleep?: (ms: number) => Promise<void> } = {}) {
+function setup(o: { answer?: Parameters<typeof fakeForum>[0], signedIn?: boolean, list?: BookmarkTopic[], complete?: boolean, sleep?: (ms: number) => Promise<void>, findBookmark?: (id: number) => Promise<number | null> } = {}) {
   const f = fakeForum(o.answer)
   const listBookmarks = vi.fn(async () => ({ topics: o.list ?? [], complete: o.complete ?? true }))
   const w = useWishlist({
@@ -32,6 +32,7 @@ function setup(o: { answer?: Parameters<typeof fakeForum>[0], signedIn?: boolean
     cookie: () => '',
     canWrite: () => o.signedIn ?? true,
     listBookmarks,
+    findBookmark: o.findBookmark,
     sleep: o.sleep ?? (ms => vi.advanceTimersByTimeAsync(ms)),
   })
   return { ...f, listBookmarks, w }
@@ -70,6 +71,42 @@ describe('useWishlist', () => {
     expect(calls.map(c => `${c.method} ${c.path}`)).toEqual(['POST /bookmarks.json', 'DELETE /bookmarks/107.json'])
     expect(savedPosts.value).toEqual([])
     expect(wishlistState.value.queue).toEqual([])
+  })
+
+  it('pressing the star of a post bookmarked only on the forum takes the bookmark away, saving nothing', async () => {
+    const { w, calls } = setup()
+    const { saved, write } = w.star(topic(7), { bookmarkId: 55 })
+    expect(saved).toBe(false)
+    expect(await write).toBe(true)
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual(['DELETE /bookmarks/55.json'])
+    expect(savedPosts.value).toEqual([])
+    expect(wishlistState.value.queue).toEqual([])
+  })
+
+  it('an unstar with no bookmark id known looks it up, then deletes it', async () => {
+    const findBookmark = vi.fn(async () => 321)
+    const { w, calls } = setup({ findBookmark })
+    savedPosts.value = [{ ...topic(7), like_count: null, views: null, savedAt: 1, bookmarkId: null, syncState: 'synced' }]
+    expect(await w.star(topic(7)).write).toBe(true)
+    expect(findBookmark).toHaveBeenCalledWith(7)
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual(['DELETE /bookmarks/321.json'])
+    expect(wishlistState.value.queue).toEqual([])
+  })
+
+  it('an unstar whose lookup finds no bookmark sends nothing and leaves nothing queued', async () => {
+    const { w, calls } = setup({ findBookmark: async () => null })
+    savedPosts.value = [{ ...topic(7), like_count: null, views: null, savedAt: 1, bookmarkId: null, syncState: 'pending' }]
+    expect(await w.star(topic(7)).write).toBe(true)
+    expect(calls).toEqual([])
+    expect(wishlistState.value.queue).toEqual([])
+  })
+
+  it('an unstar whose lookup fails stays queued for Sync', async () => {
+    const { w, calls } = setup({ findBookmark: async () => { throw new Error('offline') } })
+    savedPosts.value = [{ ...topic(7), like_count: null, views: null, savedAt: 1, bookmarkId: null, syncState: 'synced' }]
+    await w.star(topic(7)).write
+    expect(calls).toEqual([])
+    expect(wishlistState.value.queue).toMatchObject([{ id: 7, kind: 'delete' }])
   })
 
   it('unstarring a star the forum never had sends nothing', async () => {

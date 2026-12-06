@@ -27,6 +27,12 @@ export interface WishlistDeps {
   canWrite: () => boolean
   /** The user's forum bookmarks (reads only); `complete` is false when the list was cut off. */
   listBookmarks: () => Promise<{ topics: BookmarkTopic[], complete: boolean }>
+  /**
+   * The forum's id of the user's bookmark on a topic, looked up when an
+   * unstar doesn't know it (the create's answer went missing, or the
+   * bookmark was made on the forum); null when there is none.
+   */
+  findBookmark?: (topicId: number) => Promise<number | null>
   sleep?: (ms: number) => Promise<void>
 }
 
@@ -112,15 +118,49 @@ export function useWishlist(deps: WishlistDeps) {
   }
 
   /**
+   * Take a topic's bookmark off the forum. With no id known, it is looked up
+   * first; one that can't be found yet stays queued for the next sync.
+   */
+  async function unbookmark(id: number, known: number | null): Promise<boolean> {
+    let bookmarkId = known
+    if (bookmarkId === null && deps.findBookmark) {
+      try {
+        bookmarkId = await deps.findBookmark(id)
+      }
+      catch {
+        // Couldn't look: the delete stays queued for the next sync.
+        return true
+      }
+      if (bookmarkId === null) {
+        // The forum has none (a create that never went out): nothing to take off.
+        dequeue(id, 'delete')
+        return true
+      }
+      enqueue({ id, kind: 'delete', bookmarkId, at: Date.now() })
+    }
+    return bookmarkId === null ? true : runOp({ kind: 'delete', id, bookmarkId })
+  }
+
+  /**
    * Star or unstar, locally at once; `write` settles when the one forum request
    * for it has. Nothing is requested when signed out, or to delete a star the
    * forum never had; a change that cannot go out stays queued.
+   *
+   * `forum`: the topic is bookmarked on the forum (with that bookmark's id when
+   * known). Such a topic shows starred even if it isn't saved here, so pressing
+   * the star takes the forum bookmark away instead of saving it.
    */
-  function star(t: Star): { saved: boolean, write: Promise<boolean> } {
+  function star(t: Star, forum: { bookmarkId: number | null } | null = null): { saved: boolean, write: Promise<boolean> } {
     lastError.value = ''
     const had = savedPosts.value.find(p => p.id === t.id)
-    const saved = toggleSaved(t)
     const done = Promise.resolve(true)
+    if (!had && forum) {
+      if (!deps.canWrite())
+        return { saved: false, write: done }
+      enqueue({ id: t.id, kind: 'delete', bookmarkId: forum.bookmarkId, at: Date.now() })
+      return { saved: false, write: unbookmark(t.id, forum.bookmarkId) }
+    }
+    const saved = toggleSaved(t)
     if (saved) {
       if (!deps.canWrite())
         return { saved, write: done }
@@ -132,10 +172,10 @@ export function useWishlist(deps: WishlistDeps) {
       dequeue(t.id)
       return { saved, write: done }
     }
-    const bookmarkId = had?.bookmarkId ?? null
+    const bookmarkId = had?.bookmarkId ?? forum?.bookmarkId ?? null
     enqueue({ id: t.id, kind: 'delete', bookmarkId, at: Date.now() })
-    // A star whose create is still queued has no bookmark id yet; the next sync settles it.
-    return { saved, write: deps.canWrite() && bookmarkId !== null ? runOp({ kind: 'delete', id: t.id, bookmarkId }) : done }
+    // With no id known it is looked up; a create still queued (never sent) has nothing to find, and the next sync settles it.
+    return { saved, write: deps.canWrite() ? unbookmark(t.id, bookmarkId) : done }
   }
 
   /** The user pressed Sync: read the forum's bookmarks, reconcile, then make the queued writes once. */

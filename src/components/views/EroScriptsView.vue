@@ -964,11 +964,28 @@ const wishlist = useWishlist({
       throw new Error(bookmarks.failed || 'Your forum bookmarks could not be read')
     return { topics: forumBookmarks.value as unknown as BookmarkTopic[], complete: !bookmarks.partial }
   },
+  // The bookmark on the topic itself (the kind a star makes), from the list if it's there, else from the topic.
+  findBookmark: async (id) => {
+    const listed = forumBookmarkOf(id)
+    if (listed?.bookmarkId != null)
+      return listed.bookmarkId
+    const data = await apiFetch(`/t/${id}.json`, { quiet: true })
+    const own = (Array.isArray(data?.bookmarks) ? data.bookmarks : []).find((b: any) => b?.bookmarkable_type === 'Topic' && b?.bookmarkable_id === id)
+    return typeof own?.id === 'number' ? own.id : null
+  },
 })
+/** The user's forum bookmark on a topic, as the Saved list last read it. */
+function forumBookmarkOf(id: number): { bookmarkId: number | null } | null {
+  const b = forumBookmarks.value.find(t => t.id === id) as (ESTopic & { bookmarkId?: number | null }) | undefined
+  return b ? { bookmarkId: b.bookmarkId ?? null } : null
+}
 const { askPush, declinePush, pending: wishlistPending, pushExisting, syncing: wishlistSyncing, unpushed: wishlistUnpushed, lastError: wishlistError } = wishlist
 
 function toggleSave(t: ESTopic) {
-  const { saved, write } = wishlist.star(t)
+  const { saved, write } = wishlist.star(t, forumBookmarkOf(t.id))
+  // Unstarred: off the Saved list at once, the forum's copy included.
+  if (!saved)
+    forumBookmarks.value = forumBookmarks.value.filter(x => x.id !== t.id)
   toast(saved ? 'Saved for later' : 'Removed from saved', {
     icon: saved ? 'i-carbon-star-filled' : 'i-carbon-star',
     detail: saved ? 'Find it under Saved' : t.title,
