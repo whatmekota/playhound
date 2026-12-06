@@ -65,6 +65,18 @@ export function manualTags(entry: TagSource): string[] {
   return normalizeTags(entry.userMeta?.tags ?? entry.scriptMeta?.tags)
 }
 
+/** No tags of your own: the "No tags" filter and `tag:none`. Automatic tags don't count. */
+export function isUntagged(entry: TagSource): boolean {
+  return manualTags(entry).length === 0
+}
+
+/** `tags` with `from` called `to`, where it was. Where `to` is there already, the two become one. */
+export function renameInTagList(tags: readonly unknown[] | undefined, from: string, to: string): string[] {
+  const f = normalizeTag(from)
+  const t = normalizeTag(to)
+  return normalizeTags(normalizeTags(tags).map(x => (x === f ? t : x)))
+}
+
 // ─── Automatic tags ─────────────────────────────────────────────────────────
 
 export type AutoTagGroup = 'intensity' | 'pace' | 'length' | 'script' | 'format'
@@ -272,6 +284,9 @@ const TAG_TOKEN = /(^|\s)(-?)tag:(?:"([^"]*)"?|(\S*))/gi
 // `type:audio` and `type:video`, said the way people search for a kind of
 // file. Audio is the automatic `audio` tag, so a video is anything without it.
 const TYPE_TOKEN = /(^|\s)(-?)type:(\S*)/gi
+
+/** `tag:none` in the search: videos with no tags of your own (`-tag:none`: with some). */
+export const NO_TAGS_TOKEN = 'none'
 
 /** Pull `tag:name`, `-tag:name` and `type:audio|video` out of a search box's text. */
 export function parseSearch(raw: string): ParsedSearch {

@@ -15,7 +15,7 @@ import { isAndroidApp } from '~/lib/platform'
 import { ownsCompanion } from '~/lib/renamePlan'
 import { sniffScript } from '~/lib/scriptSniff'
 import { isSubtitleName, pairSubtitles, subtitleLabel } from '~/lib/subtitles'
-import { editTagList, normalizeTags } from '~/lib/tags'
+import { editTagList, manualTags, normalizeTag, normalizeTags, renameInTagList } from '~/lib/tags'
 import { whenIdle } from '~/lib/thumbs'
 import { usePlayerStore } from './playerStore'
 
@@ -225,7 +225,36 @@ export const useLibraryStore = defineStore('library', () => {
    * Returns how many videos actually changed.
    */
   async function editTags(entries: VideoEntry[], add: string[], remove: string[] = []): Promise<number> {
-    let changed = 0
+    return (await rewriteTags(entries, before => editTagList(before, add, remove))).length
+  }
+
+  /** The library's videos that have this tag of your own. */
+  function videosTagged(tag: string): VideoEntry[] {
+    const t = normalizeTag(tag)
+    return t ? videos.value.filter(v => manualTags(v).includes(t)) : []
+  }
+
+  /**
+   * One of your tags called something else on every video that has it. When
+   * a video has the new name already, the two become one. Returns the videos
+   * that changed.
+   */
+  async function renameTag(from: string, to: string): Promise<VideoEntry[]> {
+    const f = normalizeTag(from)
+    const t = normalizeTag(to)
+    if (!f || !t || f === t)
+      return []
+    return rewriteTags(videosTagged(f), before => renameInTagList(before, f, t))
+  }
+
+  /** One of your tags taken off every video that has it. Returns the videos that changed. */
+  async function deleteTag(tag: string): Promise<VideoEntry[]> {
+    return rewriteTags(videosTagged(tag), before => editTagList(before, [], [tag]))
+  }
+
+  /** Each video's own tags put through `change`, saved where they changed. Returns the videos that did. */
+  async function rewriteTags(entries: readonly VideoEntry[], change: (before: string[]) => string[]): Promise<VideoEntry[]> {
+    const changed: VideoEntry[] = []
     for (const e of entries) {
       let stored: VideoMeta | undefined
       try {
@@ -236,7 +265,7 @@ export const useLibraryStore = defineStore('library', () => {
       // metadata, overridden by whatever was saved.
       const meta: VideoMeta = { ...(e.scriptMeta ?? {}), ...(stored ?? e.userMeta ?? {}) }
       const before = normalizeTags(meta.tags)
-      const after = editTagList(before, add, remove)
+      const after = change(before)
       if (after.length === before.length && after.every((t, i) => t === before[i]))
         continue
       meta.tags = after
@@ -246,7 +275,7 @@ export const useLibraryStore = defineStore('library', () => {
       // Tagged VR: its thumbnail is made again from one eye when next shown.
       if (becameVr && !e.remote)
         e.thumbnailUrl = null
-      changed++
+      changed.push(e)
     }
     return changed
   }
@@ -1263,6 +1292,9 @@ export const useLibraryStore = defineStore('library', () => {
     clear,
     toggleStar,
     editTags,
+    videosTagged,
+    renameTag,
+    deleteTag,
     pickFolder,
     addFolder,
     removeFolder,

@@ -10,12 +10,13 @@ import type { ScriptSummary } from '~/lib/idb'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { effectiveMeta } from './entryInfo'
 import { intensityBand } from './scriptIntensity'
-import { manualTags, needsSummary, parseSearch, summaryFor, tagSet } from './tags'
+import { isUntagged, manualTags, needsSummary, NO_TAGS_TOKEN, parseSearch, summaryFor, tagSet } from './tags'
 
 export type SortKey = 'name' | 'path' | 'size' | 'date' | 'duration' | 'intensity' | 'peak' | 'type'
 export interface SortState { key: SortKey, asc: boolean }
 
-export type FilterKey = 'scripted' | 'multi' | 'starred' | 'unscripted' | 'audio'
+/** `untagged`: no tags of your own (the Tags menu's "No tags"; automatic tags don't count). */
+export type FilterKey = 'scripted' | 'multi' | 'starred' | 'unscripted' | 'audio' | 'untagged'
 
 export const SORT_LABELS: Record<SortKey, string> = {
   name: 'Name',
@@ -264,8 +265,11 @@ export function filterEntries(videos: readonly VideoEntry[], q: Omit<LibraryQuer
   const byCreator = !!creators || who.include.length > 0 || who.exclude.length > 0
   const f = q.filters
   const bands = q.bands
-  const want = [...(q.tags ?? []), ...search.include]
-  const avoid = search.exclude
+  // `tag:none` is no tags of your own, like the "No tags" filter; `-tag:none` is some.
+  const untagged = f.has('untagged') || search.include.includes(NO_TAGS_TOKEN)
+  const tagged = search.exclude.includes(NO_TAGS_TOKEN)
+  const want = [...(q.tags ?? []), ...search.include.filter(t => t !== NO_TAGS_TOKEN)]
+  const avoid = search.exclude.filter(t => t !== NO_TAGS_TOKEN)
   const byTag = want.length > 0 || avoid.length > 0
   return videos.filter((v) => {
     if (q.folder && v.folder !== q.folder)
@@ -279,6 +283,8 @@ export function filterEntries(videos: readonly VideoEntry[], q: Omit<LibraryQuer
     if (f.has('starred') && !v.starred)
       return false
     if (f.has('audio') && v.kind !== 'audio')
+      return false
+    if ((untagged || tagged) && isUntagged(v) !== untagged)
       return false
     if (bands.size) {
       const s = summaryOf(v.name)
@@ -331,6 +337,8 @@ export interface FilterCounts {
   unscripted: number
   /** Audio files (each has a script, or it would not be listed). */
   audio: number
+  /** No tags of your own. */
+  untagged: number
 }
 
 export function filterCounts(videos: readonly VideoEntry[]): FilterCounts {
@@ -338,6 +346,7 @@ export function filterCounts(videos: readonly VideoEntry[]): FilterCounts {
   let multi = 0
   let starred = 0
   let audio = 0
+  let untagged = 0
   for (const v of videos) {
     if (v.hasScript)
       scripted++
@@ -347,8 +356,10 @@ export function filterCounts(videos: readonly VideoEntry[]): FilterCounts {
       starred++
     if (v.kind === 'audio')
       audio++
+    if (isUntagged(v))
+      untagged++
   }
-  return { scripted, multi, starred, unscripted: videos.length - scripted, audio }
+  return { scripted, multi, starred, unscripted: videos.length - scripted, audio, untagged }
 }
 
 /** Videos per band, among those analysed. */

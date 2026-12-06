@@ -7,7 +7,7 @@ import { refDebounced, useLocalStorage } from '@vueuse/core'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { bandCounts, creatorCounts, creatorKey, filterCounts, nextSort, queryLibrary, SCRIPT_SORTS, SORT_LABELS, TASTE_SORTS, toggleBand as toggleBandIn, toggleCreator as toggleCreatorIn, toggleFilter as toggleFilterIn, toggleTag as toggleTagIn, usesSummaries } from '~/lib/libraryQuery'
 import { KEYS } from '~/lib/persist'
-import { summaryFor } from '~/lib/tags'
+import { autoTagDef, summaryFor } from '~/lib/tags'
 import { TASTE_MIN, tasteFeatures, tasteProfile, tasteScore } from '~/lib/yourType'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -74,12 +74,17 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   }
   function toggleFilter(f: FilterKey) {
     filters.value = toggleFilterIn(filters.value, f)
+    // No tags of your own rules out your tag chips; automatic ones still go with it.
+    if (f === 'untagged' && filters.value.has('untagged'))
+      tags.value = new Set([...tags.value].filter(t => !!autoTagDef(t)))
   }
   function toggleBand(b: IntensityBand) {
     bands.value = toggleBandIn(bands.value, b)
   }
   function toggleTag(tag: string) {
     tags.value = toggleTagIn(tags.value, tag)
+    if (tags.value.has(tag) && !autoTagDef(tag) && filters.value.has('untagged'))
+      filters.value = toggleFilterIn(filters.value, 'untagged')
   }
   function toggleCreator(key: string) {
     creators.value = toggleCreatorIn(creators.value, creatorKey(key))

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { LibraryQueryState } from './useLibraryQuery'
-import { computed } from 'vue'
+import type { TagEdit } from './useLibraryTags'
+import type { MenuItem } from '~/components/ui/menu'
+import { computed, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import { BANDS } from '~/lib/scriptIntensity'
 import { autoTagDef } from '~/lib/tags'
 import CreatorFilterMenu from './CreatorFilterMenu.vue'
+import TagEditModal from './TagEditModal.vue'
 import TagFilterMenu from './TagFilterMenu.vue'
 import { FILTER_CHIPS } from './useLibraryQuery'
 
@@ -14,6 +18,8 @@ import { FILTER_CHIPS } from './useLibraryQuery'
  * and creators. The same chips in the full view and the drawer panel, just
  * smaller in the drawer. Tags and creators are picked from a menu, since a
  * library can have dozens; the picked ones show as chips of their own.
+ * Your own tags can be renamed or deleted everywhere from the Tags menu, or
+ * by right-clicking (long-pressing) a tag's chip.
  */
 const props = defineProps<{
   lq: LibraryQueryState
@@ -37,6 +43,32 @@ const creatorName = (key: string) => props.lq.creatorTally.find(c => c.key === k
 function tagTip(tag: string) {
   const d = autoTagDef(tag)
   return d ? `Automatic · ${d.hint}` : undefined
+}
+
+// ─── Renaming and deleting a tag ──────────────────────────────────────────────
+const tagEdit = ref<TagEdit | null>(null)
+const chipMenu = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
+
+function chipItems(tag: string): MenuItem[] {
+  return [
+    { label: 'Stop filtering by it', icon: 'i-carbon-close', run: () => props.lq.toggleTag(tag) },
+    ...(autoTagDef(tag)
+      ? []
+      : [
+          { separator: true },
+          { label: 'Rename tag…', icon: 'i-carbon-edit', run: () => (tagEdit.value = { mode: 'rename', tag }) },
+          { label: 'Delete tag…', icon: 'i-carbon-trash-can', danger: true, run: () => (tagEdit.value = { mode: 'delete', tag }) },
+        ] as MenuItem[]),
+  ]
+}
+
+/** A tag renamed or deleted: its chip follows it, or goes. */
+function onTagEdited(from: string, to: string | null) {
+  if (!props.lq.tags.has(from))
+    return
+  props.lq.toggleTag(from)
+  if (to && !props.lq.tags.has(to))
+    props.lq.toggleTag(to)
 }
 </script>
 
@@ -78,6 +110,18 @@ function tagTip(tag: string) {
 
     <span class="mx-0.5 bg-edge-strong h-4 w-px" aria-hidden="true" />
     <button
+      v-if="lq.filters.has('untagged')"
+      type="button"
+      class="chip chip-on focusable pressable"
+      :class="compact ? 'is-compact' : ''"
+      aria-label="Stop showing only videos with no tags"
+      @click="lq.toggleFilter('untagged')"
+    >
+      <span class="i-carbon-tag text-[13px]" />
+      No tags
+      <span class="i-carbon-close text-[12px] opacity-70" />
+    </button>
+    <button
       v-for="t in lq.tags"
       :key="t"
       v-tip="tagTip(t)"
@@ -86,6 +130,7 @@ function tagTip(tag: string) {
       :class="compact ? 'is-compact' : ''"
       :aria-label="`Stop filtering by ${t}`"
       @click="lq.toggleTag(t)"
+      @contextmenu.prevent="chipMenu = { x: $event.clientX, y: $event.clientY, items: chipItems(t) }"
     >
       <span class="i-carbon-tag text-[13px]" />
       {{ t }}
@@ -102,11 +147,21 @@ function tagTip(tag: string) {
           @click="toggle"
         >
           <span class="i-carbon-tag text-[13px]" />
-          {{ lq.tags.size ? 'More tags' : 'Tags' }}
+          {{ lq.tags.size || lq.filters.has('untagged') ? 'More tags' : 'Tags' }}
           <span class="i-carbon-chevron-down text-[11px] opacity-60" />
         </button>
       </template>
-      <TagFilterMenu :selected="lq.tags" @toggle="lq.toggleTag" />
+      <template #default="{ close }">
+        <TagFilterMenu
+          :selected="lq.tags"
+          :untagged="lq.filters.has('untagged')"
+          :untagged-count="lq.counts.untagged"
+          @toggle="lq.toggleTag"
+          @untagged="lq.toggleFilter('untagged')"
+          @rename="tag => { close(); tagEdit = { mode: 'rename', tag } }"
+          @delete="tag => { close(); tagEdit = { mode: 'delete', tag } }"
+        />
+      </template>
     </UiPopover>
 
     <template v-if="showCreators">
@@ -147,6 +202,9 @@ function tagTip(tag: string) {
         Clear
       </UiButton>
     </Transition>
+
+    <UiContextMenu v-model="chipMenu" />
+    <TagEditModal v-model="tagEdit" @done="onTagEdited" />
   </div>
 </template>
 

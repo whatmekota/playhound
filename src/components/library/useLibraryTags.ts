@@ -31,6 +31,12 @@ export function filterLibraryByTag(tag: string) {
   useUiStore().openView('library')
 }
 
+/** Rename… or Delete… one of your tags everywhere (TagEditModal). */
+export interface TagEdit {
+  mode: 'rename' | 'delete'
+  tag: string
+}
+
 /**
  * A video something outside the library (a clip) wants shown: the Library
  * view clears its search and filters, scrolls to it and selects it.

@@ -59,6 +59,12 @@ export function evaluateSmartPlaylist(pl: SmartPlaylist, videos: VideoEntry[], s
   })
 }
 
+/** Whether one of a smart playlist's rules is about this tag ("Tagged" or "Not tagged"). */
+export function smartNamesTag(pl: SmartPlaylist, tag: string): boolean {
+  const t = normalizeTag(tag)
+  return !!t && pl.rules.some(r => (r.type === 'has_tag' || r.type === 'lacks_tag') && normalizeTag(r.tag) === t)
+}
+
 /** Whether a smart playlist's contents move as scripts get analysed. */
 export function smartUsesSummaries(pl: SmartPlaylist): boolean {
   return pl.rules.some(r => (r.type === 'has_tag' || r.type === 'lacks_tag') && needsSummary(normalizeTag(r.tag)))
@@ -217,6 +223,27 @@ export const usePlaylistStore = defineStore('playlists', () => {
       pl.rules = rules
   }
 
+  /** Smart playlists with a rule about this tag. */
+  function smartNaming(tag: string): SmartPlaylist[] {
+    return smartPlaylists.value.filter(p => smartNamesTag(p, tag))
+  }
+
+  /**
+   * A tag renamed (or merged into another) everywhere: rules about it follow
+   * the new name. Returns the smart playlists that changed.
+   */
+  function renameTagInSmart(from: string, to: string): SmartPlaylist[] {
+    const f = normalizeTag(from)
+    const t = normalizeTag(to)
+    if (!f || !t || f === t)
+      return []
+    const changed = smartNaming(f)
+    for (const pl of changed) {
+      pl.rules = pl.rules.map(r => ((r.type === 'has_tag' || r.type === 'lacks_tag') && normalizeTag(r.tag) === f ? { ...r, tag: t } : r))
+    }
+    return changed
+  }
+
   return {
     playlists,
     smartPlaylists,
@@ -235,5 +262,7 @@ export const usePlaylistStore = defineStore('playlists', () => {
     deleteSmartPlaylist,
     renameSmartPlaylist,
     setSmartRules,
+    smartNaming,
+    renameTagInSmart,
   }
 })

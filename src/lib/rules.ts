@@ -369,6 +369,30 @@ export function cloneRule(r: Rule): Rule {
   }
 }
 
+/** The trigger, conditions and actions of a rule that name a tag ("A video with a tag starts", "Video has tag", ...). */
+function tagParts(r: Rule, tag: string): { tag?: string }[] {
+  const t = cleanTag(tag)
+  return t ? [r.trigger, ...r.conditions, ...r.actions].filter(p => p.tag !== undefined && cleanTag(p.tag) === t) : []
+}
+
+/** Whether a rule names this library tag anywhere. */
+export function ruleNamesTag(r: Rule, tag: string): boolean {
+  return tagParts(r, tag).length > 0
+}
+
+/** A library tag renamed (or merged into another): rules that name it follow. Changes `cfg` in place; returns the rules that changed. */
+export function renameTagInRules(cfg: RulesConfig, from: string, to: string): Rule[] {
+  const t = cleanTag(to)
+  if (!t || cleanTag(from) === t)
+    return []
+  return cfg.rules.filter((r) => {
+    const parts = tagParts(r, from)
+    for (const p of parts)
+      p.tag = t
+    return parts.length > 0
+  })
+}
+
 export function newRule(): Rule {
   return {
     id: ruleId(),
