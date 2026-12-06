@@ -99,6 +99,15 @@ describe('matching and filtering', () => {
     expect(matchesQuery(vids[1], 'zed')).toBe(false)
   })
 
+  it('searches who made the video, apart from who made the script', () => {
+    const v = entry('Clip', { scriptMeta: { creator: 'Zed' }, userMeta: { artist: 'Night Studio' } })
+    expect(matchesQuery(v, 'night')).toBe(true)
+    expect(matchesQuery(v, 'zed')).toBe(true)
+    expect(names(filterEntries([v, vids[0]], { query: 'studio', filters: new Set(), bands: none }, of))).toEqual(['Clip'])
+    // creator: is the script's maker only.
+    expect(names(filterEntries([v], { query: 'creator:night', filters: new Set(), bands: none }, of))).toEqual([])
+  })
+
   it('applies chips', () => {
     const q = (filters: string[]) => names(filterEntries(vids, { query: '', filters: new Set(filters as any), bands: none }, of))
     expect(q(['scripted'])).toEqual(['Alpha', 'Gamma', 'Delta'])

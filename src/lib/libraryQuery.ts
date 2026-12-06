@@ -81,14 +81,16 @@ export function toggleBand(set: ReadonlySet<IntensityBand>, b: IntensityBand): S
 export const isMulti = (v: VideoEntry) => v.scriptCount > 1 || v.scriptType === 'merged'
 
 /**
- * `q` is already trimmed and lower-cased. Names, creators and the tags given
- * by hand; automatic tags are matched with `tag:` only, or typing "fast"
- * would find every quick script as well as the videos called that.
+ * `q` is already trimmed and lower-cased. Names, who made the script and the
+ * video, and the tags given by hand; automatic tags are matched with `tag:`
+ * only, or typing "fast" would find every quick script as well as the videos
+ * called that.
  */
 export function matchesQuery(v: VideoEntry, q: string): boolean {
   if (!q || v.basename.toLowerCase().includes(q))
     return true
-  return !!(effectiveMeta(v).creator?.toLowerCase().includes(q) || manualTags(v).some(t => t.includes(q)))
+  const m = effectiveMeta(v)
+  return !!(m.creator?.toLowerCase().includes(q) || m.artist?.toLowerCase().includes(q) || manualTags(v).some(t => t.includes(q)))
 }
 
 export type SummaryOf = (name: string) => ScriptSummary | undefined

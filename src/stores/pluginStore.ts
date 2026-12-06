@@ -260,6 +260,7 @@ export async function videoInfo(library: LibraryStore, videoId: string): Promise
     tags: normalizeTags(saved?.tags ?? v.userMeta?.tags ?? scriptTags),
     sourceUrl: httpUrl(saved?.url) ?? httpUrl(v.userMeta?.url) ?? scriptUrl,
     creator: saved?.creator || v.userMeta?.creator || creator,
+    artist: saved?.artist?.trim() || v.userMeta?.artist?.trim() || null,
     scriptFiles: v.scriptFiles.map(f => f.name),
   }
 }

@@ -155,6 +155,9 @@ async function save() {
   addTag()
   const clean: VideoMeta = JSON.parse(JSON.stringify(draft.value))
   clean.tags = normalizeTags(clean.tags)
+  clean.artist = clean.artist?.replace(/\s+/g, ' ').trim()
+  if (!clean.artist)
+    delete clean.artist
   try {
     // Script tweaks live in the same record but are not edited here: keep
     // whatever they are now, not what they were when the dialog opened.
@@ -269,8 +272,25 @@ const listId = `ph-tags-${Math.random().toString(36).slice(2, 8)}`
       <div class="divider-y" />
 
       <div class="gap-3 grid grid-cols-2">
-        <UiInput v-model="draft.creator" label="Creator" placeholder="Who made the script" />
+        <UiInput v-model="draft.artist" label="Video by" placeholder="Who made the video" />
+        <UiInput v-model="draft.creator" label="Script by" placeholder="Who made the script" />
         <UiInput v-model="draft.date" label="Date" placeholder="2024-10-05" />
+        <div class="flex flex-col gap-1">
+          <span class="label">Rating</span>
+          <div class="flex gap-0.5 h-7 items-center">
+            <button
+              v-for="n in 5"
+              :key="n"
+              type="button"
+              class="text-[20px] focusable rounded center pressable"
+              :class="(draft.rating ?? 0) >= n ? 'text-warn' : 'text-fg-faint hover:text-fg-muted'"
+              :aria-label="`${n} star${n === 1 ? '' : 's'}`"
+              @click="draft.rating = draft.rating === n ? 0 : n"
+            >
+              <span :class="(draft.rating ?? 0) >= n ? 'i-carbon-star-filled' : 'i-carbon-star'" />
+            </button>
+          </div>
+        </div>
         <UiInput v-model="draft.url" label="Source URL" placeholder="https://…" class="col-span-2">
           <template #suffix>
             <button
@@ -293,23 +313,6 @@ const listId = `ph-tags-${Math.random().toString(36).slice(2, 8)}`
             ><span class="i-carbon-launch text-[13px]" /></a>
           </template>
         </UiInput>
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <span class="label">Rating</span>
-        <div class="flex gap-0.5 items-center">
-          <button
-            v-for="n in 5"
-            :key="n"
-            type="button"
-            class="text-[20px] focusable rounded pressable"
-            :class="(draft.rating ?? 0) >= n ? 'text-warn' : 'text-fg-faint hover:text-fg-muted'"
-            :aria-label="`${n} star${n === 1 ? '' : 's'}`"
-            @click="draft.rating = draft.rating === n ? 0 : n"
-          >
-            <span :class="(draft.rating ?? 0) >= n ? 'i-carbon-star-filled' : 'i-carbon-star'" />
-          </button>
-        </div>
       </div>
 
       <div class="flex flex-col gap-1">

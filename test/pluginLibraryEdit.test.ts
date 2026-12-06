@@ -44,9 +44,19 @@ describe('plugin library edits', () => {
       tags: ['animation', 'pov'],
       sourceUrl: 'https://discuss.eroscripts.com/t/some-thread/12345',
       creator: 'Croove',
+      artist: null,
       scriptFiles: ['clip.funscript'],
     })
     expect(await videoInfo(lib, 'nope.mp4')).toBeNull()
+  })
+
+  it('gives who made the video, as typed in its info', async () => {
+    const lib = useLibraryStore()
+    await lib.setFiles([fileAt('Lib/clip.mp4'), fileAt('Lib/clip.funscript', SCRIPT)])
+    await videoMetaDb.set('clip.mp4', { artist: ' Night Studio ' })
+    const info = await videoInfo(lib, 'clip.mp4')
+    expect(info?.artist).toBe('Night Studio')
+    expect(info?.creator).toBe('Croove')
   })
 
   it('tags a video and sets its source, which then wins over the script\'s', async () => {

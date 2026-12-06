@@ -281,6 +281,8 @@ export interface LibraryVideoInfo {
   sourceUrl: string | null
   /** As set in its info (by hand, a download or library.setCreator), else from the script's metadata. */
   creator: string | null
+  /** Who made the video itself (artist, studio, channel), as typed in its info; null when nobody says. Not there in playhound 2.4.0 and before. */
+  artist?: string | null
   /** The script files paired with it, by name. */
   scriptFiles: string[]
 }

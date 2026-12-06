@@ -180,6 +180,8 @@ export interface VideoMeta {
   tags?: string[]
   /** Script creator from metadata */
   creator?: string
+  /** Who made the video itself (artist, studio, channel), as typed in its info. `creator` is the script's. */
+  artist?: string
   /** Script date from metadata */
   date?: string
   /** Link to source (e.g. eroscripts) */
