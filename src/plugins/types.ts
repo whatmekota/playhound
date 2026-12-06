@@ -313,32 +313,40 @@ export interface MotionTarget {
 export interface AxisTarget {
   /** Cycles per minute (one full there and back), absolute; ignored while `ratio` is set; capped by the speed ceiling. */
   spm?: number
-  /** Times the stroke generator's own current (ramped) speed, 0–4; wins over `spm`. Needs the stroke (not `take({ stroke: false })`): without it the axis stands still. */
+  /** Times the stroke generator's current speed, 0–4; wins over `spm`. Speeds up no faster than the user's speed ramp. Stands still while the generator is off. */
   ratio?: number
   /** Swing, 0–1 of the axis range. */
   depth?: number
   /** Middle of the swing, 0 (bottom) – 1 (top). */
   center?: number
   shape?: 'sine' | 'ease' | 'pulse' | 'saw' | 'sharp'
-  /** 0–1 of a cycle the axis lags behind: with `ratio` relative to the stroke's phase, with `spm` relative to the axis's own start. */
+  /** 0–1 of a cycle the axis lags behind its own count of cycles, which starts at 0 when the axis starts from still. */
   phase?: number
 }
 
 /**
- * The extra axes, while a plugin holds them (API 13). Range, invert, the speed
- * ceiling, the intensity knob, the edge's hold-back and panic apply as they do
- * to the stroke; playhound moves the axis, the plugin only sets parameters.
+ * The extra axes, while a plugin holds them (API 13). playhound moves the axis,
+ * the plugin only sets parameters, under the user's range, invert and speed
+ * ceiling; the intensity knob and an edge's hold-back scale depth and speed.
+ * Panic, a Stop, and losing the TCode link, end this control. These limits guard
+ * against a plugin with a bug, not a hostile one (see docs/plugins.md).
  */
 export interface AxisControl {
   /** The channels a plugin may drive here, e.g. ['R0', 'R1', 'R2', 'L1', 'L2']. */
   readonly channels: readonly string[]
-  /** Drive one channel. Unknown channels, non-numbers and out-of-range values are ignored or clamped, never thrown; does nothing while panic is on. */
+  /**
+   * Drive one channel. Unknown channels, non-numbers and out-of-range values are
+   * ignored or clamped, never thrown; a target with nothing valid does nothing.
+   * Ignored while a script plays, and once this control has ended: after panic,
+   * after a Stop, or after this plugin released the stroke. After a Stop a new
+   * take() returns null until the user starts again.
+   */
   set: (channel: string, target: AxisTarget) => void
-  /** Depth ramps to 0 and the axis eases to its home in about 600 ms, then stays there until the next `set`. */
+  /** The swing stops and the axis eases to its home in about 600 ms, then stays there until the next `set`. */
   still: (channel: string) => void
   /** `still` for every channel the plugin holds; harmless when repeated or while panic is on. */
   stopAll: () => void
-  /** Ease home, then give the channel back (to a link, the secondary axes, or nothing); no argument gives back all. */
+  /** Ease home, then give the channel back (to a link, the secondary axes, or nothing); no argument gives back all and ends this control. */
   release: (channel?: string) => void
 }
 
@@ -382,7 +390,10 @@ export interface MotionControl {
   set: (target: MotionTarget) => void
   /** Stop stroking but keep control. */
   hold: () => void
-  /** Hand the generator back: its settings as they were before `take()`, and stopped. */
+  /**
+   * Hand the generator back: its settings as they were before `take()`, and
+   * stopped. Every extra axis the plugin drives stops too (API 13).
+   */
   release: () => void
   readonly active: boolean
   /** The extra axes (API 13); absent on a playhound without them. */
@@ -427,7 +438,10 @@ export interface DirectControl {
   stop: () => void
   /** Where it's told to be now, 0–1, before the knob, range and invert. */
   position: () => number
-  /** Hand the stroke back: the Manual source's settings as they were before, and stopped. */
+  /**
+   * Hand the stroke back: the Manual source's settings as they were before,
+   * and stopped. Every extra axis the plugin drives stops too (API 13).
+   */
   release: () => void
   readonly active: boolean
 }
