@@ -15,6 +15,7 @@ import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlaylistStore } from '~/stores/playlistStore'
 import { useSlideshowStore } from '~/stores/slideshow'
 import { useUiStore } from '~/stores/uiStore'
+import { bulkInfoFor } from './bulkInfo'
 
 export interface CtxMenu { x: number, y: number, items: MenuItem[] }
 
@@ -226,6 +227,10 @@ export function useEntryActions(opts: {
       const by = opts.showCreator && creatorOf(one)
       if (by)
         items.push({ label: `More by ${by}`, icon: 'i-carbon-user', run: () => opts.showCreator!(by) })
+    }
+    else {
+      // Who made them, the date, the rating, for all at once (BulkInfoModal, mounted once for every list).
+      items.push({ separator: true }, { label: `Edit info for ${targets.length} videos…`, icon: 'i-carbon-tag-edit', run: () => (bulkInfoFor.value = targets) })
     }
     if (opts.files)
       items.push(...fileItems(targets))

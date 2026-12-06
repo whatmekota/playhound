@@ -3,6 +3,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage, watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { bulkInfoFor } from '~/components/library/bulkInfo'
 import CardScrub from '~/components/library/CardScrub.vue'
 import CardTags from '~/components/library/CardTags.vue'
 import CodecNote from '~/components/library/CodecNote.vue'
@@ -192,6 +193,15 @@ function openCtx(e: MouseEvent, entry: VideoEntry) {
 
 const allSelectedStarred = computed(() => selectedEntries.value.every(e => e.starred))
 
+/** Who made them, the date, the rating: one video's own dialog, or the shared one for several. */
+function editSelectedInfo() {
+  const list = selectedEntries.value
+  if (list.length === 1)
+    infoEntry.value = list[0]
+  else if (list.length)
+    bulkInfoFor.value = list
+}
+
 // ─── Folder ───────────────────────────────────────────────────────────────────
 const rescanning = ref(false)
 
@@ -321,7 +331,7 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
     return
-  if (ui.paletteOpen || ui.settingsOpen || infoEntry.value || newPlaylistFor.value || tagsFor.value || renameFor.value || deleteFor.value)
+  if (ui.paletteOpen || ui.settingsOpen || infoEntry.value || newPlaylistFor.value || tagsFor.value || renameFor.value || deleteFor.value || bulkInfoFor.value)
     return
   if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault()
@@ -990,6 +1000,7 @@ function onBackgroundClick(e: MouseEvent) {
             @click="actions.setStar(selectedEntries, !allSelectedStarred)"
           />
           <UiIconButton icon="i-carbon-tag" label="Tags" @click="tagsFor = selectedEntries" />
+          <UiIconButton icon="i-carbon-information" label="Edit info" @click="editSelectedInfo" />
           <div class="mx-1 divider-x" />
           <UiButton variant="ghost" size="sm" @click="selectAll">
             All
