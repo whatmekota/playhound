@@ -28,7 +28,8 @@ import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, 
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
-import { bookmarkTopics, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
+import { bookmarkTopics, FORUM_READ_BUDGET, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
+import { forumReadGate, isForumReadPath } from '~/lib/forumReadGate'
 import { firstPostLike } from '~/lib/likes'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
 import { oncePerTick } from '~/lib/oncePerTick'
@@ -289,8 +290,15 @@ const needsSession = ref(false)
 /** Waits before trying again when the proxy could not get through: right after start that is often a blip. */
 const UNREACHABLE_RETRIES_MS = [800, 2500]
 
-/** A request for the local proxy; in the Android app, the app makes it as the proxy would. */
+/** A request for the local proxy; a forum read waits out the app's rate-limit pause (forumReadGate.ts). */
 async function viaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal } = {}): Promise<Response> {
+  const send = () => transport(url, headers, init)
+  const forumRead = (init.method ?? 'GET') === 'GET' && url.startsWith(PROXY) && isForumReadPath(url.slice(PROXY.length))
+  return forumRead ? forumReadGate.read(send) : send()
+}
+
+/** The request itself; in the Android app, the app makes it as the proxy would. */
+async function transport(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal }): Promise<Response> {
   if (androidNet) {
     const net = await androidNet
     return url.startsWith(PROXY) ? net.forumProxyFetch(url, { headers, ...init }) : net.nativeFetch(url, { headers, ...init })
@@ -335,9 +343,11 @@ async function apiFetch(path: string, { quiet = false } = {}) {
       ? signedIn.value
         ? 'EroScripts treats you as logged out: the session has expired. Sign in again'
         : 'Free Scripts is only shown to logged-in members: sign in to EroScripts'
-      : unreachable
-        ? `Could not reach EroScripts (${why ?? `the forum answered ${res.status}`}). If it is blocked on your network, set a proxy in Settings → Network`
-        : `EroScripts answered HTTP ${res.status}`)
+      : res.status === 429
+        ? `EroScripts is rate limiting you; try again in ${res.headers.get('retry-after') ?? 60}s`
+        : unreachable
+          ? `Could not reach EroScripts (${why ?? `the forum answered ${res.status}`}). If it is blocked on your network, set a proxy in Settings → Network`
+          : `EroScripts answered HTTP ${res.status}`)
   }
   return res.json()
 }
@@ -871,7 +881,7 @@ const items = computed(() => (onAll.value ? topicFilters.shown.value.slice(0, al
 // last author is taken off. Their script posts are fetched from the forum into
 // the index, once a session: up to AUTHOR_PAGES pages of 50, a page every
 // FORUM_READ_GAP_MS, each shown as it comes in.
-const AUTHOR_PAGES = 10
+const AUTHOR_PAGES = FORUM_READ_BUDGET.authorPages
 const authorsFetched = new Set<string>()
 const authorsFetching = ref<ReadonlySet<string>>(new Set())
 let sortBeforeAuthors: typeof sort.value | null = null
