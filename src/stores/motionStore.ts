@@ -35,6 +35,67 @@ export const useMotionStore = defineStore('motion', () => {
   const source = ref<MotionSourceId>('funscript')
   const enabled = ref(false)
 
+  // ─── Stop holds plugins ───────────────────────────────────────────────────
+  // After a stop, one the user pressed or one made for them (idle, cool-down),
+  // no plugin may start the stroke until the user starts again. Not saved: a
+  // restart of the app starts with everything stopped and nobody running it.
+  const pluginsHeld = ref(false)
+  /** Ids of the plugins a stop reached, or refused since: what the notice names. */
+  const heldPlugins = ref<string[]>([])
+  /** Ids of the plugins the user stopped one by one; only their own Allow lifts it. */
+  const stoppedPlugins = ref<string[]>([])
+
+  function holdPlugins() {
+    pluginsHeld.value = true
+  }
+
+  /** The user lets plugins move again after a stop. */
+  function allowPlugins() {
+    pluginsHeld.value = false
+    heldPlugins.value = []
+  }
+
+  /** Stop: the generator off, and plugins held. */
+  function stopMotion() {
+    // First, so a plugin that has the stroke is known to have been stopped.
+    holdPlugins()
+    enabled.value = false
+  }
+
+  /** The Start/Stop control: the panel's button, the gamepad's, the phone's. */
+  function toggleMotion() {
+    if (enabled.value) {
+      stopMotion()
+      return
+    }
+    allowPlugins()
+    enabled.value = true
+  }
+
+  function stopPlugin(id: string) {
+    if (!stoppedPlugins.value.includes(id))
+      stoppedPlugins.value = [...stoppedPlugins.value, id]
+  }
+
+  function allowPlugin(id: string) {
+    stoppedPlugins.value = stoppedPlugins.value.filter(x => x !== id)
+  }
+
+  function noteHeld(id: string) {
+    if (!heldPlugins.value.includes(id))
+      heldPlugins.value = [...heldPlugins.value, id]
+  }
+
+  /** Whether a plugin may start moving now; a refusal after a stop puts it in the notice. */
+  function mayPluginMove(id: string): boolean {
+    if (stoppedPlugins.value.includes(id))
+      return false
+    if (!pluginsHeld.value)
+      return true
+    noteHeld(id)
+    return false
+  }
+
   // ─── Safety limits ────────────────────────────────────────────────────────
   // Hard ceiling on generated speed. The generator never exceeds this no matter
   // what the session or beat asks for.
@@ -236,6 +297,17 @@ export const useMotionStore = defineStore('motion', () => {
   return {
     source,
     enabled,
+    pluginsHeld,
+    heldPlugins,
+    stoppedPlugins,
+    holdPlugins,
+    allowPlugins,
+    stopMotion,
+    toggleMotion,
+    stopPlugin,
+    allowPlugin,
+    noteHeld,
+    mayPluginMove,
     maxSpm,
     ceilingUnlocked,
     ceilingTop,

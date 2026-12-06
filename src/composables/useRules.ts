@@ -354,6 +354,8 @@ function start() {
         if (safety.panicked)
           return
         playback.pause()
+        // A cool-down is a Stop: plugins stay off until the user starts again.
+        motion.holdPlugins()
         // Generated motion stops the way it always does: depth eases out
         // and the axes go home. A script stops with the video.
         if (motion.enabled && motion.isGenerated)

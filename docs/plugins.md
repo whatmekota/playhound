@@ -184,6 +184,24 @@ The full contract, with comments, is in
 | `asset(path)`                                                                      | a `blob:` URL for a file from the plugin's zip                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `log(...)`                                                                         | `console.log` with the plugin's name in front                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
+## Stop holds
+
+When the user stops the motion, plugins stay stopped. That is the Stop button
+(in the Motion panel, on a gamepad, on the phone remote or stopping a mood), a
+rule's cool-down, sending the device to rest, the latency test and the idle
+stop. From then on `motion.take()` and `motion.direct()` return `null`, and a
+control you held is released (`active` is false, a pending move resolves
+`'released'`). Asking again doesn't change it. It lasts until the user presses
+Start (in the panel, on the gamepad or the phone) or Allow in the Motion panel.
+
+**Take it back** in the Motion panel stops one plugin: that plugin gets `null`
+until the user presses Allow for it. A plugin that has been switched off gets
+`null` too. Nothing tells you when a stop lifts, so call `take()` or `direct()`
+when you have something to do and check what comes back.
+
+This is about moving the stroke yourself. A script on a playing video still
+moves the device; panic is what stops everything.
+
 ## Motion filters
 
 `ctx.motion.filter(fn)` runs every script position through `fn` before it
@@ -823,7 +841,8 @@ apply. A playing script outranks it: the path waits meanwhile, and its clock
 runs on. Panic, or the user picking another motion source, lets go of it
 (`'released'`), and nothing starts moving again by itself afterwards. It
 holds the Manual source as `motion.take()` does, so it's one plugin at a time,
-and taking either again hands the other back.
+and taking either again hands the other back. A [Stop](#stop-holds) lets go of
+it too, and keeps it from being taken again.
 
 ```js
 const d = ctx.motion.direct()

@@ -3,6 +3,7 @@ import type { LinkPreset } from '~/lib/axisLink'
 import type { MotionSourceId, StrokeShape } from '~/stores/motionStore'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import AxisTraces from '~/components/inspectors/AxisTraces.vue'
+import PluginMotionNotice from '~/components/inspectors/PluginMotionNotice.vue'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { useGamepadStatus } from '~/composables/useGamepadStatus'
@@ -22,7 +23,6 @@ import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { CEILING_MAX, CEILING_MAX_UNLOCKED, MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
-import { usePluginStore } from '~/stores/pluginStore'
 import { useRecordingStore } from '~/stores/recordingStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -42,16 +42,19 @@ const { analysis: soundtrackAnalysis } = useSoundtrack()
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
 
-// A plugin moving the device (motion.take or motion.direct) says so here,
-// and the user can take it back.
-const pluginStore = usePluginStore()
-const heldBy = computed(() => {
-  const h = pluginStore.motionHolder
-  return h ? pluginStore.plugins.find(p => p.manifest.id === h.id)?.manifest.name ?? h.id : null
-})
-
 // ─── No script? Let playhound move it ────────────────────────────────────────
 const mood = useSessionMood()
+
+/** The Start/Stop button. Pressing Start also lets plugins move again after a stop. */
+function startOrStop() {
+  if (motion.source !== 'session') {
+    motion.toggleMotion()
+    return
+  }
+  if (!mood.running.value)
+    motion.allowPlugins()
+  mood.toggle()
+}
 const PHASE_WORDS: Record<string, string> = { entry: 'warming up', build: 'building', peak: 'at the peak', descent: 'winding down' }
 const moodLine = computed(() => {
   if (!mood.running.value)
@@ -487,13 +490,7 @@ const PAD_MAP = [
 
 <template>
   <UiPanel>
-    <div v-if="heldBy" class="px-3 py-2 well flex gap-2 items-center">
-      <span class="i-carbon-plug text-[15px] text-accent-300 shrink-0" />
-      <span class="text-[12.5px] text-fg flex-1 min-w-0">{{ heldBy }} is moving your device</span>
-      <UiButton size="xs" variant="ghost" @click="pluginStore.motionHolder?.release()">
-        Take it back
-      </UiButton>
-    </div>
+    <PluginMotionNotice />
 
     <!-- ─── No script? Let playhound move it: the session source in a mood ─── -->
     <section class="p-3 card flex flex-col gap-2.5">
@@ -547,7 +544,7 @@ const PAD_MAP = [
             size="sm"
             :variant="motion.enabled ? 'secondary' : 'primary'"
             :icon="motion.enabled ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'"
-            @click="motion.source === 'session' ? mood.toggle() : (motion.enabled = !motion.enabled)"
+            @click="startOrStop"
           >
             {{ motion.enabled ? 'Stop' : 'Start' }}
           </UiButton>

@@ -60,7 +60,7 @@ export function useRemoteHost(actions: {
         break
       case 'motionToggle':
         if (!safety.panicked)
-          motion.enabled = !motion.enabled
+          motion.toggleMotion()
         break
       case 'audioToggle':
         if (!safety.panicked)

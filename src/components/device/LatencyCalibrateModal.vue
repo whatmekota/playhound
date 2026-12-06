@@ -141,6 +141,9 @@ function begin() {
   // Nothing else may move the stroke axis while the test does.
   if (player.isPlaying)
     playback.pause()
+  // A Stop for plugins: they stay off until the user starts again. Only the
+  // user's own generator comes back after the test.
+  motion.holdPlugins()
   restoreMotion = motion.enabled
   motion.enabled = false
 

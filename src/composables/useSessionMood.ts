@@ -94,7 +94,8 @@ export function useSessionMood() {
   }
 
   function stop() {
-    motion.enabled = false
+    // A Stop like any other: plugins stay off until the user starts again.
+    motion.stopMotion()
     endOwnSession()
   }
 
