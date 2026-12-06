@@ -199,8 +199,9 @@ until the user presses Allow for it. A plugin that has been switched off gets
 `null` too. Nothing tells you when a stop lifts, so call `take()` or `direct()`
 when you have something to do and check what comes back.
 
-This is about moving the stroke yourself. A script on a playing video still
-moves the device; panic is what stops everything.
+The [extra axes](#api-13) are held the same way. This is about what a plugin
+moves itself: a script on a playing video still moves the device, and panic is
+what stops everything.
 
 ## Motion filters
 
@@ -870,58 +871,63 @@ is sent as its moment comes. Write `"api": 12` and `"minPlayhound": "2.4.0"`.
 
 ## API 13
 
-API 13 lets a plugin drive the **extra axes** of a multi-axis device live,
-next to the stroke: twist `R0`, roll `R1`, pitch `R2`, surge `L1` and sway
-`L2`. The plugin sends no positions. It sets parameters (how fast, how far,
-what shape), a few times a minute, and playhound runs a generator for each
-axis the way it runs the stroke's. So the user's range, invert, speed
-ceiling, intensity knob and panic apply to an extra axis as they do to the
-stroke, in one code path. Permission `device`, no new one: the axes come with
-the control `motion.take()` returns. Write `"api": 13` and `"minPlayhound"`
-as the release that first speaks 13, or keep an older `api` and look for the
+API 13 lets a plugin drive the **extra axes** of a multi-axis TCode device
+live, next to the stroke: twist `R0`, roll `R1`, pitch `R2`, surge `L1` and
+sway `L2`. Other kinds of device have no extra axes here. The plugin
+sends no positions. It sets parameters (how fast, how far, what shape) and
+playhound runs a generator for each axis. Permission `device`, no new one: a
+plugin that may move the stroke may now move these too. The axes come with the
+control `motion.take()` returns. Write `"api": 13` and `"minPlayhound"` as
+the release that first speaks 13, or keep an older `api` and look for the
 axes first (below).
 
 ```js
-const axes = ctx.motion.take().axes // undefined on a playhound without API 13
-axes?.set('R0', { spm: 30, depth: 0.5, center: 0.5, shape: 'sine' })
+// Absent on a playhound without API 13, so look before taking
+if (ctx.motion.readout().axes?.includes('R0')) {
+  const control = ctx.motion.take({ stroke: false }) // null while panic is on, and after a Stop
+  control?.axes?.set('R0', { spm: 30, depth: 0.5, center: 0.5, shape: 'sine' })
+}
 ```
 
 **Is it there?** `ctx.motion.readout().axes` is the list of channels the
-plugin may drive now, for example `['R0', 'R1', 'R2', 'L1', 'L2']`. It is
-absent on an older playhound, and absent or empty when nothing can be
-driven. Reading it has no side effects, so use it to decide whether to show a
-feature. The control's `axes` is `undefined` on an older playhound too. A
-plugin that never touches either behaves exactly as before.
+plugin may drive now, for example `['R0', 'R1', 'R2', 'L1', 'L2']`: the ones
+switched on in the device settings, while a TCode device is connected and
+device output is on. It is absent on an older playhound, and absent when
+nothing can be driven. Reading it has no side effects, so use it to decide
+whether to show a feature. It does not say whether `set` counts right now
+(below). Check it before `take({ stroke: false })`: an older playhound ignores
+the option and takes the stroke.
 
 ### What a plugin sets
 
 `axes.set(channel, target)` takes an `AxisTarget`. Every field is optional,
 and a field left out keeps its last value.
 
-| Field    | Unit                  | Meaning                                                                                                                                   |
-| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `spm`    | cycles per minute     | How fast one full there and back goes, absolute. Ignored while `ratio` is set. Never above the speed ceiling (`readout().maxSpm`)         |
-| `ratio`  | 0–4, times the stroke | Speed as a multiple of the stroke generator's current speed, the ramped one the user feels, not the setting. Wins over `spm`              |
-| `depth`  | 0–1 of the axis range | How far the axis swings                                                                                                                   |
-| `center` | 0–1                   | The middle of the swing: 0 is the bottom, 1 the top, before the user's range and invert, as `motion.axes()` has it                        |
-| `shape`  | a name                | `sine`, `ease`, `pulse`, `saw` or `sharp`: the stroke's shapes, with the same meaning on every axis                                       |
-| `phase`  | 0–1 of a cycle        | How far the axis lags behind. With `ratio`, behind the stroke's phase; with `spm`, behind the axis's own start (or the start of a change) |
+| Field    | Unit                  | Meaning                                                                                                                                                     |
+| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spm`    | cycles per minute     | How fast one full there and back goes, absolute. Ignored while `ratio` is set. Never above the speed ceiling (`readout().maxSpm`)                           |
+| `ratio`  | 0–4, times the stroke | Speed as a multiple of the stroke generator's current speed. Wins over `spm`                                                                                |
+| `depth`  | 0–1 of the axis range | How far the axis swings                                                                                                                                     |
+| `center` | 0–1                   | The middle of the swing: 0 is the bottom, 1 the top, before the user's range and invert, as `motion.axes()` has it                                          |
+| `shape`  | a name                | `sine`, `ease`, `pulse`, `saw` or `sharp`: the stroke's shapes                                                                                              |
+| `phase`  | 0–1 of a cycle        | How far the axis lags behind its own count of cycles, which starts at 0 when the axis starts from still. It is not aligned to where the stroke is just then |
 
 Anything else is ignored: unknown fields, an unknown channel, `NaN` and
-infinities. Numbers are clamped into their range and `phase` is wrapped into
-0–1. A bad call never throws into playhound.
+infinities. A `set` with nothing valid in it does nothing at all. Numbers are
+clamped into their range and `phase` is wrapped into 0–1. A bad call never
+throws into playhound.
 
-With `ratio` the axis advances by the ratio times what the stroke advances,
-and `phase` is its offset. The axis counts its own cycles, so a ratio that
-doesn't divide four, such as 0.3 or 1.7, keeps its relation to the stroke
-across any number of strokes instead of jumping at a wrap. The relation is
-counted from the moment the axis starts, so start axes that must stay in step
-with each other (a circle: the same shape and `ratio`, a `phase` a quarter
-apart) in the same call sequence, and they keep drawing it as the stroke
-speeds up and slows down. When the stroke stands still, a `ratio` axis does
-too. With only `spm` an axis has its own clock and needs no stroke. A target
-that gives `spm` and no `ratio` switches `ratio` off; one that gives `ratio`
-switches it on. A change of `phase` slews to the new offset; it doesn't jump.
+With `ratio` the axis advances by the ratio times what the stroke advances. It
+counts its own cycles, so a ratio that doesn't divide four, such as 0.3 or
+1.7, doesn't jump at a wrap. It speeds up no faster than the user's speed
+ramp, so after the ratio or the stroke's speed jumps it lags until it has
+caught up, and its relation to the stroke shifts by what it missed. It slows
+down at once. Axes started in the same call sequence with the same `ratio` stay
+in step with each other (a circle: the same shape, a `phase` a quarter apart).
+When the stroke stands still, a `ratio` axis does too. With only `spm` an axis
+has its own clock and needs no stroke. A target that gives `spm` and no
+`ratio` switches `ratio` off; one that gives `ratio` switches it on. A change of
+`phase` slews to the new offset; it doesn't jump.
 
 ### What a plugin can do
 
@@ -930,68 +936,93 @@ API 13, `axes`:
 
 - `axes.channels`: the channels the plugin may drive here.
 - `axes.set(channel, target)`: start or change an axis. Starting from still
-  grows the depth from 0.
-- `axes.still(channel)`: the depth ramps to 0 and the axis eases to the
-  channel's home position in about 600 ms, then stays there until the next
-  `set`. The plugin still holds the channel.
+  grows the depth and the speed from 0.
+- `axes.still(channel)`: the swing stops and the axis eases to the channel's
+  home position in about 600 ms, then stays there until the next `set`. The
+  plugin still holds the channel.
 - `axes.stopAll()`: `still` for every channel the plugin holds. Safe to call
   again and again, and while panic is on.
 - `axes.release(channel?)`: ease home, then give the channel back (to the
-  user's links and secondary axes, or to nothing). With no argument, all of
-  them. Afterwards calls on that channel do nothing and don't throw.
+  user's links and secondary axes, or to nothing). Afterwards this control
+  does nothing on that channel and doesn't throw. With no argument it gives
+  back every channel the plugin holds and ends this control's `axes`.
 
 `ctx.motion.take({ stroke: false })` drives **only the axes**. It needs no
 session and no playing video. The user's stroke generator, its source and its
-settings stay as they are, through the take and the release, and the control's
-stroke members (`set`, `hold`) do nothing. Use it for something that moves an
-axis and leaves the stroke alone, such as a test button. Every axis then runs
-on an absolute `spm`: a `ratio` has no stroke to follow, so a `ratio` axis
-stands still.
+settings stay as they are, through the take and the release, the control's
+stroke members (`set`, `hold`) do nothing, and its `release()` gives the axes
+back. Use it for something that moves an axis and leaves the stroke alone,
+such as a test button. A `ratio` axis follows the user's own stroke generator
+here, and stands still while that is off.
+
+**Releasing the stroke stops the axes too.** `release()` on a control from
+plain `take()`, or on one from `direct()`, hands the stroke back and lets go of
+every axis the plugin drives, also one set through another control: they ease
+home and are given back. Another plugin taking the stroke from you is not your
+release: your axes keep moving until you release them or something below stops
+them.
 
 ### What stays the user's
 
-An extra axis is held to the user's own settings, and a plugin has no way to
-turn one off:
+An extra axis is held to the user's own settings. Plugins run inside the
+app's page, so these limits guard against a plugin with a bug, not against one
+written to get round them: only install plugins you trust.
 
 - **Range and invert** of the device settings for that channel. A plugin
   sets 0–1 of the axis; where that lands on the device is the user's.
-- **The speed ceiling.** An axis never runs faster than `readout().maxSpm`,
-  whether its speed is an absolute `spm` or a `ratio` times the stroke's.
-- **The intensity knob** and an edge's **hold-back** scale the axes as they
-  scale the stroke.
-- **Ramps.** A change of speed, depth or centre is ramped like the stroke's,
-  and none snaps. A change of `shape` doesn't move the position, and `phase`
-  slews.
+- **The speed ceiling.** An axis never makes more cycles a minute than
+  `readout().maxSpm`, with `spm` or with `ratio`. How fast it travels within a
+  cycle depends on the depth and the shape.
+- **The intensity knob** and an edge's **hold-back** scale an axis's depth and
+  speed. They don't move its centre.
+- **Ramps.** Speed and depth ramp at the user's rates (a `ratio` axis slows
+  down at once), the centre moves at most half the range a second, a change of
+  `shape` cross-fades and a change of `phase` slews.
 - **Panic** stills every channel a plugin holds by itself, without waiting for
-  the plugin's `onPanic`, and `set` does nothing while panic is on. Resuming
-  restarts nothing: the plugin has to set its axes again.
-- **A playing script.** While a script plays, the axes a plugin holds ease to
-  home and wait, as the stroke generator waits; a `set` during the script is
-  eased home again. When the script ends nothing restarts by itself.
-- **Switching the plugin off**, or it crashing, gives its channels back.
-- **Losing the device** makes the control's axes inactive and gives the
-  plugin's channels back. So does the user picking another motion source, for
-  a control from `take()` (a `take({ stroke: false })` control doesn't use the
-  source). Releasing the stroke control itself does not release the axes; call
-  `axes.release()`.
+  the plugin's `onPanic`, and **ends the control's `axes`**, as it ends the
+  stroke control. Resuming restarts nothing by itself: the plugin has to
+  `take()` again and set its axes again.
+- **A Stop** (see [Stop holds](#stop-holds)) stills every held axis, also
+  while the stroke generator is off, **ends the control's `axes`**, and keeps
+  `take()` returning `null` until the user starts again. The Motion panel's
+  Start/Stop button, shown for a generated source, says Stop while a plugin
+  moves axes.
+- **Take it back**, in the Motion panel's notice that names who is moving which
+  axes, does the same for that one plugin, until the user presses Allow for it
+  or restarts playhound.
+- **A playing script.** While a script plays, `set` is ignored. Channels the
+  script writes (its own, linked ones and ones filled in from its stroke) get
+  nothing from the plugin; the other held axes ease home and wait. When the
+  script stops nothing restarts by itself.
+- **A channel switched off** in the device settings, or device output switched
+  off, stills it. Switching it back on restarts nothing by itself.
+- **Switching the plugin off** (or updating or reloading it) gives its
+  channels back, and the copy that was switched off can't `take()` any more. An
+  error the plugin throws later does not switch it off.
+- **Losing the TCode device**, even with another kind of device still
+  connected, ends the control's `axes` and gives the channels back. So does the
+  user picking another motion source, while a plain `take()` still holds the
+  stroke.
 
-There is **no watchdog** in this version: a plugin that hangs keeps the last
-settings it sent until it is switched off or the user presses panic. Call
-`stopAll()` when what drives the plugin stops.
+There is **no watchdog** in this version: a plugin that hangs or stops calling
+keeps its axes moving with the last settings it sent, until one of the things
+above stops them. Call `stopAll()` when what drives the plugin stops.
 
 ### Who gets a channel
 
 When several things want an axis, the order is: **panic**, then **a playing
-script**, then **the plugin's axis while it holds it**, then the user's
-**axis links** and **secondary axes**, which resume on `release()`. So a
-plugin that holds `R0` replaces a link or the secondary depth on `R0` for as
-long as it holds it. A link whose source is a channel a plugin drives keeps
-following it. The other way round, the user's link winning and the plugin's
-`set` being refused, would be safer for someone with deliberate links, but a
-plugin that is switched on would then do nothing without saying why. This
-version picks the plugin; it is an open question and may change. If two
-plugins want the same channel, the later `set` takes it over, continuing from
-where the axis is, and the earlier plugin's calls on that channel do nothing.
+script** (with its links and fill), then **the plugin's axis while it holds
+it**, then the user's **axis links** and **secondary axes**, which resume on
+`release()`. So a plugin that holds `R0`, still or moving, replaces a link or
+the secondary depth on `R0` for as long as it holds it. A link whose source is
+a channel a plugin drives follows it while the stroke generator runs. The
+other way round, the user's link winning and the plugin's `set` being refused,
+would be safer for someone with deliberate links, but a plugin that is
+switched on would then do nothing without saying why. This version picks the
+plugin; it is an open question and may change. If two plugins want the same
+channel, the later `set` takes it over from where the axis is, without the
+earlier plugin's speed and depth, and the earlier plugin's calls on that
+channel do nothing.
 
 ```js
 // Twist for five seconds, with nothing else touched
@@ -1002,18 +1033,17 @@ ctx.commands.register({
     if (!ctx.motion.readout().axes?.includes('R0'))
       return ctx.ui.toast('No twist axis to drive')
     const control = ctx.motion.take({ stroke: false })
+    if (!control?.axes)
+      return ctx.ui.toast('Stopped, or panic is on')
     control.axes.set('R0', { spm: 30, depth: 0.5, center: 0.5, shape: 'sine' })
-    setTimeout(() => {
-      control.axes.release() // eases home, then gives the channel back
-      control.release()
-    }, 5000)
+    setTimeout(() => control.release(), 5000) // eases home, then gives it back
   },
 })
 ```
 
 With the stroke taken as well (`ctx.motion.take()`), an axis can follow it:
-`axes.set('R1', { ratio: 0.5, depth: 0.4, phase: 0.25 })` rolls once for every
-two strokes, a quarter cycle behind.
+`control?.axes?.set('R1', { ratio: 0.5, depth: 0.4, phase: 0.25 })` rolls once
+for every two strokes.
 
 ## An example
 
