@@ -5,6 +5,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { defaultLinks, sanitizeLinkPresets, sanitizeLinks } from '~/lib/axisLink'
 import { MUSIC_PACES, STROKE_ANCHORS } from '~/lib/musicMotion'
+import { stillAxisRun } from '~/plugins/api13'
 
 /**
  * Where the device's stroke position comes from.
@@ -36,9 +37,27 @@ export const useMotionStore = defineStore('motion', () => {
   const source = ref<MotionSourceId>('funscript')
   const enabled = ref(false)
 
+  // ─── Extra axes a plugin holds ────────────────────────────────────────────
+  /**
+   * Extra axes a plugin drives live (plugin API 13), by channel. Not saved.
+   * The engine steps each run every frame; a held channel is skipped by the
+   * links and the secondary axes.
+   */
+  const heldAxes = ref<Record<string, HeldAxis>>({})
+  /** The held channels a plugin is moving now. */
+  const movingAxes = computed(() => Object.keys(heldAxes.value).filter(ch => heldAxes.value[ch].run.mode === 'run'))
+
+  /** Still what plugins hold: all of it, or one plugin's. They keep their channels. */
+  function stillHeldAxes(owner?: string) {
+    for (const held of Object.values(heldAxes.value)) {
+      if (owner === undefined || held.owner === owner)
+        stillAxisRun(held.run)
+    }
+  }
+
   // ─── Stop holds plugins ───────────────────────────────────────────────────
   // After a stop, one the user pressed or one made for them (idle, cool-down),
-  // no plugin may start the stroke until the user starts again. Not saved: a
+  // no plugin may start the stroke or an extra axis until the user starts again. Not saved: a
   // restart of the app starts with everything stopped and nobody running it.
   const pluginsHeld = ref(false)
   /** Ids of the plugins a stop reached, or refused since: what the notice names. */
@@ -46,8 +65,12 @@ export const useMotionStore = defineStore('motion', () => {
   /** Ids of the plugins the user stopped one by one; only their own Allow lifts it. */
   const stoppedPlugins = ref<string[]>([])
 
+  /** Hold plugins off and still every axis one is moving. */
   function holdPlugins() {
+    for (const ch of movingAxes.value)
+      noteHeld(heldAxes.value[ch].owner)
     pluginsHeld.value = true
+    stillHeldAxes()
   }
 
   /** The user lets plugins move again after a stop. */
@@ -65,7 +88,7 @@ export const useMotionStore = defineStore('motion', () => {
 
   /** The Start/Stop control: the panel's button, the gamepad's, the phone's. */
   function toggleMotion() {
-    if (enabled.value) {
+    if (enabled.value || movingAxes.value.length) {
       stopMotion()
       return
     }
@@ -76,6 +99,7 @@ export const useMotionStore = defineStore('motion', () => {
   function stopPlugin(id: string) {
     if (!stoppedPlugins.value.includes(id))
       stoppedPlugins.value = [...stoppedPlugins.value, id]
+    stillHeldAxes(id)
   }
 
   function allowPlugin(id: string) {
@@ -186,13 +210,6 @@ export const useMotionStore = defineStore('motion', () => {
   const secondaryDepth = ref(0.25)
   /** Map intensity onto V0 vibration. */
   const vibrateFromIntensity = ref(false)
-
-  /**
-   * Extra axes a plugin drives live (plugin API 13), by channel. Not saved.
-   * The engine steps each run every frame; a held channel is skipped by the
-   * links and the secondary axes.
-   */
-  const heldAxes = ref<Record<string, HeldAxis>>({})
 
   // ─── Live readout (written by the engine) ─────────────────────────────────
   const currentSpm = ref(0)
@@ -352,6 +369,8 @@ export const useMotionStore = defineStore('motion', () => {
     secondaryDepth,
     vibrateFromIntensity,
     heldAxes,
+    movingAxes,
+    stillHeldAxes,
     currentSpm,
     currentDepth,
     currentPos,

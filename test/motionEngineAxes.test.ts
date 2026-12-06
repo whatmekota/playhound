@@ -15,6 +15,9 @@ vi.mock('~/plugins/api13', () => ({
   stillAxisRun: vi.fn((run: any) => {
     run.mode = 'still'
   }),
+  parkAxisRun: vi.fn((run: any, home: number) => {
+    Object.assign(run, { mode: 'still', pos: home })
+  }),
   axisSettled: vi.fn((run: any, home: number) => run.mode === 'still' && Math.abs((run.pos ?? home) - home) < 0.01),
 }))
 
@@ -181,6 +184,49 @@ describe('held axes in the motion engine', () => {
     entry.run.mode = 'run'
     frames(3)
     expect(entry.run.mode).toBe('still')
+  })
+
+  it('sends nothing on a channel a script drives, not even the ease home', async () => {
+    const scripted = held()
+    const free = held()
+    motion.heldAxes = { R2: scripted, R0: free }
+    await nextTick()
+    frames(3)
+    activeScripts.push({ channel: 'R2' })
+    usePlayerStore().isPlaying = true
+    sent.length = 0
+    frames(40)
+    expect(to('R2')).toHaveLength(0)
+    expect(scripted.run.mode).toBe('still')
+    expect(to('R0').length).toBeGreaterThan(0)
+    expect(free.run.mode).toBe('still')
+  })
+
+  it('sends nothing on a channel linked to a script, or filled from it', async () => {
+    motion.axisLinks = [{ channel: 'R1', on: true, source: 'L0', delayMs: 0, amount: 1, invert: false } as any]
+    motion.synthEnabled = true
+    motion.synthTwist = true
+    motion.synthSurge = false
+    motion.heldAxes = { R1: held(), R0: held(), L1: held() }
+    await nextTick()
+    frames(3)
+    activeScripts.push({ channel: 'L0' })
+    usePlayerStore().isPlaying = true
+    sent.length = 0
+    frames(40)
+    expect(to('R1')).toHaveLength(0)
+    expect(to('R0')).toHaveLength(0)
+    expect(to('L1').length).toBeGreaterThan(0)
+  })
+
+  it('removes a releasing entry on a scripted channel without sending', async () => {
+    activeScripts.push({ channel: 'R2' })
+    usePlayerStore().isPlaying = true
+    motion.heldAxes = { R2: held('p', true, 'still') }
+    await nextTick()
+    frames(1)
+    expect(motion.heldAxes).toEqual({})
+    expect(to('R2')).toHaveLength(0)
   })
 
   it('eases home on panic without the plugin', async () => {

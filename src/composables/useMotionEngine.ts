@@ -1,6 +1,7 @@
 import type { StrokeShape } from '~/lib/motionMath'
 import { computed, toRaw, watch } from 'vue'
-import { activeLinks, createStrokeHistory, linkedPosition } from '~/lib/axisLink'
+import { activeLinks, createStrokeHistory, linkedPosition, resolveLinked } from '~/lib/axisLink'
+import { synthTargets } from '~/lib/axisSynth'
 import { directDrive } from '~/lib/directPath'
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
 import { clampLatency } from '~/lib/latency'
@@ -17,7 +18,7 @@ import {
 import { anchoredCentre, createSubdivisionHold, musicDepth, paceStrokesPerBeat, pickStrokesPerBeat, steerPhase, strokeVariation } from '~/lib/musicMotion'
 import { createMoodGenerator } from '~/lib/sessionMoods'
 import { createMovePlanner, createPhaseUnwrapper, oscillatorMove } from '~/lib/strokePlan'
-import { axisSettled, stepAxis, stillAxisRun } from '~/plugins/api13'
+import { axisSettled, parkAxisRun, stepAxis, stillAxisRun } from '~/plugins/api13'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -272,6 +273,22 @@ export function useMotionEngine() {
   }
 
   /**
+   * The channels the playing script writes (useVideoSync): its own, those
+   * linked to them, and the ones filled in from its stroke.
+   */
+  function scriptChannels(): Set<string> {
+    const scripted = script.activeScripts.map(s => s.channel)
+    // Only which channels resolve matters here, not what they would play.
+    const none = { actions: [] }
+    const played = new Map(scripted.map(ch => [ch, none]))
+    const linked = activeLinks(motion.axisLinks, scripted).map(l => l.channel)
+    const fill = motion.synthEnabled && played.has('L0')
+      ? synthTargets([...scripted, ...linked], { depth: motion.synthDepth, twist: motion.synthTwist, roll: motion.synthRoll, surge: motion.synthSurge })
+      : []
+    return new Set([...scripted, ...linked.filter(ch => resolveLinked(ch, played, motion.axisLinks)), ...fill])
+  }
+
+  /**
    * One frame of every axis a plugin holds, with the limits L0 lives under.
    * The generator calls this with the stroke's phase step; the standalone loop
    * below calls it with 0 while the generator is off.
@@ -285,12 +302,21 @@ export function useMotionEngine() {
     const device = useDeviceStore()
     // Panic and a playing script outrank the plugin: ease home, whatever it set last.
     const yielding = safety.panicked || funscriptBusy.value
+    const driven = funscriptBusy.value ? scriptChannels() : null
     const gone: string[] = []
     for (const ch of channels) {
       const entry = held[ch]
       const home = device.axisConfigs[ch]?.defaultPos ?? 0.5
+      // The script writes this channel: send nothing at all, not even the ease home.
+      if (driven?.has(ch)) {
+        parkAxisRun(motion.heldAxes[ch].run, home)
+        if (entry.releasing)
+          gone.push(ch)
+        continue
+      }
+      // Through the store, not the raw entry, so the motion panel sees it stop.
       if (yielding && entry.run.mode === 'run')
-        stillAxisRun(entry.run)
+        stillAxisRun(motion.heldAxes[ch].run)
       // Settled: stop sending, a playing script may be driving this channel.
       if (entry.run.mode === 'still' && axisSettled(entry.run, home)) {
         if (entry.releasing)

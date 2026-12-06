@@ -1,11 +1,25 @@
 import type { MotionControl, PluginContext } from '~/plugins/types'
+import { mount, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { defineComponent, nextTick, ref } from 'vue'
+import LatencyCalibrateModal from '~/components/device/LatencyCalibrateModal.vue'
+import DeviceInspector from '~/components/inspectors/DeviceInspector.vue'
+import MotionInspector from '~/components/inspectors/MotionInspector.vue'
+import PluginMotionNotice from '~/components/inspectors/PluginMotionNotice.vue'
+import UiButton from '~/components/ui/UiButton.vue'
+import { useGamepad } from '~/composables/useGamepad'
+import { useRemoteHost } from '~/composables/useRemoteHost'
+import { useRules } from '~/composables/useRules'
+import { useSafety } from '~/composables/useSafety'
 import { readManifest } from '~/plugins/manifest'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
+import { usePlayerStore } from '~/stores/playerStore'
+// Imported here, not inside a test: the first, slow import must not count against a test's timeout.
+import { usePluginStore } from '~/stores/pluginStore'
 import { useSafetyStore } from '~/stores/safetyStore'
+import { useScriptStore } from '~/stores/scriptStore'
 
 vi.mock('~/lib/idb', async (orig) => {
   const real = await orig<typeof import('~/lib/idb')>()
@@ -13,10 +27,35 @@ vi.mock('~/lib/idb', async (orig) => {
   return { ...real, pluginDb: none, summaryDb: none, metaDb: none, handleDb: none, videoMetaDb: none }
 })
 
+/** Another kind of device: connected, but not over TCode. */
+const otherDevice = ref(false)
+vi.mock('~/composables/useAnyDevice', async () => {
+  const { computed } = await import('vue')
+  const { useDeviceStore } = await import('~/stores/deviceStore')
+  return {
+    useAnyDevice: () => {
+      const device = useDeviceStore()
+      return computed(() => device.connected || otherDevice.value)
+    },
+  }
+})
+
+/** What the phone remote's host would receive. */
+const phone = { message: (_: unknown) => {}, sent: [] as any[] }
+vi.mock('~/composables/useRemoteLink', async (orig) => {
+  const { ref } = await import('vue')
+  return {
+    ...await orig<typeof import('~/composables/useRemoteLink')>(),
+    useRemoteLink: (_role: string, _room: unknown, onMessage: (m: unknown) => void) => {
+      phone.message = onMessage
+      return { connect() {}, disconnect() {}, send: (m: unknown) => void phone.sent.push(m), connected: ref(false), peers: ref({ remotes: 0 }) }
+    },
+  }
+})
+
 const stops: (() => void)[] = []
 
 async function plugin(pid = 'demo', permissions = ['device']): Promise<PluginContext> {
-  const { usePluginStore } = await import('~/stores/pluginStore')
   const c = usePluginStore().contextFor(readManifest({ id: pid, name: `Plugin ${pid}`, version: '1.0.0', api: 13, permissions }))
   stops.push(c.stop)
   return c.ctx
@@ -190,16 +229,50 @@ describe('plugin axes', () => {
     expect(motion.heldAxes.R0.run.mode).toBe('still')
   })
 
-  it('releasing the stroke control keeps the axes; another source or a lost device ends them', async () => {
-    const { motion, device } = setup()
+  it('releasing the stroke control stops the extra axes too, also those set through another control', async () => {
+    const { motion } = setup()
     const ctx = await plugin()
+    const other = take(await plugin('other'), { stroke: false })
+    other.axes!.set('L1', { spm: 30, depth: 0.5 })
+    const only = take(ctx, { stroke: false })
+    only.axes!.set('R1', { spm: 30, depth: 0.5 })
     const c = take(ctx)
     c.axes!.set('R0', { spm: 30, depth: 0.5 })
     c.release()
     expect(c.active).toBe(false)
-    c.axes!.set('R1', { spm: 30, depth: 0.5 })
-    expect(motion.heldAxes.R1).toBeDefined()
+    for (const ch of ['R0', 'R1']) {
+      expect(motion.heldAxes[ch].run.mode).toBe('still')
+      expect(motion.heldAxes[ch].releasing).toBe(true)
+    }
+    c.axes!.set('R0', { spm: 30, depth: 0.5 })
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    // Another plugin's axes are not its to stop.
+    expect(motion.heldAxes.L1.run.mode).toBe('run')
+  })
 
+  it('releasing a direct() control stops the extra axes too', async () => {
+    const { motion } = setup()
+    const ctx = await plugin()
+    take(ctx, { stroke: false }).axes!.set('R0', { spm: 30, depth: 0.5 })
+    ctx.motion.direct()!.release()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R0.releasing).toBe(true)
+  })
+
+  it('another plugin taking the stroke does not stop the first one\'s axes; its own release still does', async () => {
+    const { motion } = setup()
+    const first = take(await plugin('first'))
+    first.axes!.set('R0', { spm: 30, depth: 0.5 })
+    take(await plugin('second'))
+    expect(first.active).toBe(false)
+    expect(motion.heldAxes.R0.run.mode).toBe('run')
+    first.release()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('another source or a lost device ends the axes', async () => {
+    const { motion, device } = setup()
+    const ctx = await plugin()
     const d = take(ctx)
     d.axes!.set('R0', { spm: 30 })
     motion.source = 'script'
@@ -269,5 +342,329 @@ describe('plugin axes', () => {
     c.set({ spm: 20, depth: 0.5 })
     c.release()
     expect(motion.heldAxes).toEqual({})
+  })
+})
+
+function nothing() {}
+const mounted: { unmount: () => void }[] = []
+
+/** Run a composable inside a component, as the app does. */
+function host<T>(use: () => T): T {
+  let out!: T
+  mounted.push(mount(defineComponent({
+    setup() {
+      out = use()
+      return () => null
+    },
+  })))
+  return out
+}
+
+/** An axes-only plugin swinging R0, the generator off. */
+async function swinging(pid = 'demo') {
+  const base = setup()
+  const ctx = await plugin(pid)
+  const control = take(ctx, { stroke: false })
+  control.axes!.set('R0', { spm: 30, depth: 0.5 })
+  return { ...base, ctx, control, axes: control.axes! }
+}
+
+describe('plugin axes safety', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    otherDevice.value = false
+    phone.sent = []
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as any
+  })
+  afterEach(() => {
+    mounted.splice(0).forEach(w => w.unmount())
+    stops.splice(0).forEach(s => s())
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  // ─── Stop actions ────────────────────────────────────────────────────────
+  it('idle cut-off stills a held axis and ends the control', async () => {
+    const { motion, safety, control } = await swinging()
+    vi.useFakeTimers()
+    safety.idleStopMinutes = 1
+    host(() => useSafety({ pauseVideo: nothing, playVideo: nothing, isVideoPlaying: () => false }))
+    expect(motion.heldAxes.R0.run.mode).toBe('run')
+    vi.advanceTimersByTime(60_000)
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(control.active).toBe(false)
+  })
+
+  it('after a stop nothing a plugin does moves an axis, until the user starts again', async () => {
+    const { motion, ctx, axes } = await swinging()
+    motion.stopMotion()
+    axes.set('R0', { spm: 60 })
+    axes.set('R1', { spm: 60, depth: 1 })
+    expect(take(ctx, { stroke: false })).toBeNull()
+    expect(take(ctx)).toBeNull()
+    expect(take(await plugin('other'), { stroke: false })).toBeNull()
+    window.dispatchEvent(new Event('pointerdown'))
+    expect(take(ctx, { stroke: false })).toBeNull()
+    expect(motion.movingAxes).toEqual([])
+    motion.toggleMotion()
+    // Starting again restarts nothing by itself, and the old control stays ended.
+    expect(motion.movingAxes).toEqual([])
+    axes.set('R0', { spm: 60 })
+    expect(motion.movingAxes).toEqual([])
+    take(await plugin(), { stroke: false }).axes!.set('R0', { spm: 60, depth: 1 })
+    expect(motion.movingAxes).toEqual(['R0'])
+  })
+
+  it('the stop control stops while only axes move, and the next press starts', async () => {
+    const { motion } = await swinging()
+    expect(motion.enabled).toBe(false)
+    motion.toggleMotion()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.enabled).toBe(false)
+    expect(motion.pluginsHeld).toBe(true)
+    motion.toggleMotion()
+    expect(motion.enabled).toBe(true)
+    expect(motion.pluginsHeld).toBe(false)
+  })
+
+  it('gamepad B stills held axes with the generator off', async () => {
+    const { motion } = await swinging()
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
+    vi.stubGlobal('cancelAnimationFrame', nothing)
+    const buttons = Array.from({ length: 16 }, (_, i) => ({ pressed: i === 1 }))
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ connected: true, id: 'pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons }] })
+    motion.gamepadEnabled = true
+    host(() => useGamepad({ next: nothing, prev: nothing, random: nothing, togglePlay: nothing, panic: nothing }))
+    frames.shift()!(0)
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.enabled).toBe(false)
+  })
+
+  it('the phone remote shows moving axes as motion, and its stop stills them', async () => {
+    const { motion } = await swinging()
+    host(() => useRemoteHost({ togglePlay: nothing, next: nothing, prev: nothing, random: nothing, panic: nothing }))
+    phone.message({ type: 'hello' })
+    expect(phone.sent.at(-1).state.motion).toBe(true)
+    phone.message({ type: 'cmd', action: 'motionToggle' })
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.enabled).toBe(false)
+    expect(phone.sent.at(-1).state.motion).toBe(false)
+  })
+
+  it('cool-down stills held axes', async () => {
+    const { motion } = await swinging()
+    const rules = useRules()
+    const before = rules.config.value
+    // Switched off and with a real trigger: the rules' own timer must leave it alone.
+    rules.config.value = { ...before, rules: [{ id: 'c', name: 'Cool', enabled: false, trigger: { kind: 'video-end' }, conditions: [], actions: [{ kind: 'cool-down', value: 0 }] } as any] }
+    rules.tryRule('c')
+    rules.config.value = before
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('send every axis to rest stills held axes', async () => {
+    const { motion } = await swinging()
+    const w = shallowMount(DeviceInspector)
+    mounted.push(w)
+    await (w.vm as any).home()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('starting the latency test stills held axes', async () => {
+    const { motion } = await swinging()
+    const w = shallowMount(LatencyCalibrateModal)
+    mounted.push(w)
+    vi.useFakeTimers()
+    ;(w.vm as any).begin()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('the notice names who moves which axes; taking it back holds until the user allows it again', async () => {
+    const { motion, axes } = await swinging()
+    axes.set('R1', { spm: 30, depth: 0.5 })
+    const other = take(await plugin('other'), { stroke: false }).axes!
+    other.set('L1', { spm: 30, depth: 0.5 })
+    const w = mount(PluginMotionNotice)
+    mounted.push(w)
+    expect(w.text()).toContain('Plugin demo is moving Twist, Roll')
+    expect(w.text()).toContain('Plugin other is moving Surge')
+    await w.get('button[aria-label="Take it back from Plugin demo"]').trigger('click')
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R1.run.mode).toBe('still')
+    expect(motion.heldAxes.L1.run.mode).toBe('run')
+    axes.set('R0', { spm: 60, depth: 1 })
+    expect(take(await plugin(), { stroke: false })).toBeNull()
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    await w.get('button[aria-label="Allow Plugin demo to move your device again"]').trigger('click')
+    expect(w.text()).not.toContain('Allow')
+    take(await plugin(), { stroke: false }).axes!.set('R0', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0.run.mode).toBe('run')
+  })
+
+  it('the notice has one row for a plugin moving the stroke and axes', async () => {
+    setup()
+    const c = take(await plugin())
+    c.axes!.set('R0', { spm: 30, depth: 0.5 })
+    const w = mount(PluginMotionNotice)
+    mounted.push(w)
+    expect(w.text()).toContain('Plugin demo is moving your device, with Twist')
+    expect(w.findAll('button')).toHaveLength(1)
+  })
+
+  it('the main button of the motion panel says Stop while only axes move, and stills them', async () => {
+    const { motion } = await swinging()
+    motion.source = 'manual'
+    const w = shallowMount(MotionInspector, { global: { stubs: { UiPanel: false, UiButton: false, Transition: false }, directives: { tip: {} } } })
+    mounted.push(w)
+    expect(w.findComponent(PluginMotionNotice).exists()).toBe(true)
+    const button = w.findAllComponents(UiButton).find(b => b.text() === 'Stop')!
+    await button.trigger('click')
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.enabled).toBe(false)
+    expect(button.text()).toBe('Start')
+  })
+
+  it('the notice shows nothing while no axis moves', async () => {
+    setup()
+    const w = mount(PluginMotionNotice)
+    mounted.push(w)
+    expect(w.find('button').exists()).toBe(false)
+    expect(w.text()).toBe('')
+  })
+
+  it('switching a stopped plugin off and on is not an allow', async () => {
+    const { motion } = await swinging()
+    usePluginStore().stopPlugin('demo')
+    await usePluginStore().setEnabled('demo', false)
+    expect(motion.stoppedPlugins).toEqual(['demo'])
+    expect(take(await plugin(), { stroke: false })).toBeNull()
+  })
+
+  // ─── Who may move ────────────────────────────────────────────────────────
+  it('set is ignored while a script drives, and works under the hand on the stroke pad', async () => {
+    const { motion, axes } = await swinging()
+    axes.still('R0')
+    useScriptStore().scripts = [{ enabled: true, channel: 'L0', filename: 'a.funscript', offsetMs: 0, parsed: { actions: [] } } as any]
+    usePlayerStore().isPlaying = true
+    axes.set('R0', { spm: 60 })
+    axes.set('R1', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R1).toBeUndefined()
+    motion.handHeld = true
+    axes.set('R1', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R1).toBeDefined()
+  })
+
+  it('a set with nothing valid does not restart a still axis, also after panic and resume', async () => {
+    const { motion, safety, ctx, axes } = await swinging()
+    const junk = [null, {}, Number.NaN, 'x', [], { depth: Number.NaN }, { shape: 'zig' }]
+    axes.still('R0')
+    for (const t of junk)
+      axes.set('R0', t as any)
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    safety.panicked = true
+    safety.panicked = false
+    const again = take(ctx, { stroke: false }).axes!
+    for (const t of junk) {
+      again.set('R0', t as any)
+      again.set('R1', t as any)
+    }
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R1).toBeUndefined()
+  })
+
+  it('a set with nothing valid does not take a channel from another plugin', async () => {
+    const { motion } = await swinging()
+    take(await plugin('b'), { stroke: false }).axes!.set('R0', {})
+    expect(motion.heldAxes.R0.owner).toBe('demo')
+  })
+
+  it('a switched-off plugin cannot take', async () => {
+    const { motion, ctx, control } = await swinging()
+    stops.splice(0).forEach(s => s())
+    expect(take(ctx)).toBeNull()
+    expect(take(ctx, { stroke: false })).toBeNull()
+    expect(control.active).toBe(false)
+    expect(motion.enabled).toBe(false)
+  })
+
+  it('panic ends the axes control; a new take is needed', async () => {
+    const { motion, safety, ctx, control, axes } = await swinging()
+    safety.panicked = true
+    expect(motion.heldAxes.R0.releasing).toBe(true)
+    safety.panicked = false
+    expect(control.active).toBe(false)
+    expect(axes.channels).toEqual([])
+    axes.set('R0', { spm: 60, depth: 1 })
+    axes.set('R1', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R1).toBeUndefined()
+    take(ctx, { stroke: false }).axes!.set('R0', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0.run.mode).toBe('run')
+  })
+
+  it('panic also ends a control taken while nothing was connected', async () => {
+    const { device, motion, safety } = setup()
+    device.netUp = false
+    const control = take(await plugin(), { stroke: false })
+    safety.panicked = true
+    safety.panicked = false
+    device.netUp = true
+    control.axes!.set('R0', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0).toBeUndefined()
+  })
+
+  it('losing the TCode link releases the axes even with another kind of device connected', async () => {
+    otherDevice.value = true
+    const { device, motion, control, axes, ctx } = await swinging()
+    device.netUp = false
+    expect(motion.heldAxes.R0.releasing).toBe(true)
+    expect(control.active).toBe(false)
+    expect(axes.channels).toEqual([])
+    expect('axes' in ctx.motion.readout()).toBe(false)
+    device.netUp = true
+    axes.set('R0', { spm: 60, depth: 1 })
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('switching an axis back on restarts nothing', async () => {
+    const { device, motion, axes } = await swinging()
+    axes.set('R1', { spm: 30, depth: 0.5 })
+    device.axisConfigs.R0.enabled = false
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(motion.heldAxes.R1.run.mode).toBe('run')
+    axes.set('R0', { spm: 60 })
+    device.axisConfigs.R0.enabled = true
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('switching all device output off stills held axes, and set is ignored meanwhile', async () => {
+    const { device, motion, axes } = await swinging()
+    device.deviceEnabled = false
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+    expect(axes.channels).toEqual([])
+    axes.set('R0', { spm: 60 })
+    device.deviceEnabled = true
+    expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('a take-over does not inherit speed, depth or ratio', async () => {
+    const { motion, axes } = await swinging()
+    axes.set('R0', { ratio: 2 })
+    // As if it had ramped up.
+    motion.heldAxes.R0.run.spm = 120
+    take(await plugin('b'), { stroke: false }).axes!.set('R0', { center: 0.8 })
+    expect(motion.heldAxes.R0.owner).toBe('b')
+    expect(motion.heldAxes.R0.run.spm).toBe(0)
+    expect(motion.heldAxes.R0.run.goal).toMatchObject({ spm: 0, ratio: null, depth: 0, center: 0.8 })
+  })
+
+  it('a new control does not inherit speed or depth from a released one', async () => {
+    const { motion, ctx, control } = await swinging()
+    control.release()
+    take(ctx, { stroke: false }).axes!.set('R0', { center: 0.8 })
+    expect(motion.heldAxes.R0.run.goal).toMatchObject({ spm: 0, ratio: null, depth: 0 })
   })
 })
