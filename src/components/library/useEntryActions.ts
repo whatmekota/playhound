@@ -2,6 +2,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { VideoEntry } from '~/stores/libraryStore'
 import type { Playlist } from '~/stores/playlistStore'
 import { ref } from 'vue'
+import { pickable } from '~/composables/useLibraryMedia'
 import { toast } from '~/composables/useToast'
 import { codecNotes } from '~/lib/codecNotes'
 import { plural } from '~/lib/entryInfo'
@@ -9,8 +10,10 @@ import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
 import { useConvertStore } from '~/stores/convertStore'
 import { useLibraryStore } from '~/stores/libraryStore'
+import { useMediaWallStore } from '~/stores/mediaWall'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlaylistStore } from '~/stores/playlistStore'
+import { useSlideshowStore } from '~/stores/slideshow'
 import { useUiStore } from '~/stores/uiStore'
 
 export interface CtxMenu { x: number, y: number, items: MenuItem[] }
@@ -30,7 +33,8 @@ export function showInFolderItem(entry: VideoEntry | null | undefined): MenuItem
 
 /**
  * What can be done to one or more library videos: star, queue, add to a
- * playlist, tag, edit info, and (with `files`) rename or delete. Each list
+ * playlist, the media wall or the slideshow, tag, edit info, and (with
+ * `files`) rename or delete. Each list
  * owns one of these, and renders its context menu and the dialogs
  * (EntryInfoModal, NewPlaylistModal, TagsModal, and with `files`
  * RenameEntryModal and DeleteEntriesModal) itself, so the view and the
@@ -113,6 +117,27 @@ export function useEntryActions(opts: {
     ]
   }
 
+  /**
+   * Videos onto the media wall or into the slideshow, the way their own
+   * "Add from library" puts them there, so they stay after a restart.
+   * Audio tracks and a plugin's streams can't go (the menu leaves them out).
+   */
+  function addToStage(where: 'wall' | 'slideshow', entries: VideoEntry[]) {
+    const videos = entries.filter(pickable)
+    const n = where === 'wall' ? useMediaWallStore().addFromLibrary(videos).length : useSlideshowStore().addFromLibrary(videos)
+    const name = where === 'wall' ? 'the wall' : 'the slideshow'
+    if (!n) {
+      toast.error(`Could not add to ${name}`, { detail: 'The file can\'t be read right now.' })
+      return
+    }
+    toast(`Added to ${name}`, {
+      detail: n === 1 && videos.length === 1 ? videos[0].basename : plural(n, 'video'),
+      icon: where === 'wall' ? 'i-carbon-grid' : 'i-carbon-image',
+      key: 'stage-add',
+      action: ui.view === where ? undefined : { label: 'Open', run: () => ui.openView(where) },
+    })
+  }
+
   async function toggleTag(entries: VideoEntry[], tag: string, on: boolean) {
     try {
       await library.editTags(entries, on ? [tag] : [], on ? [] : [tag])
@@ -169,6 +194,7 @@ export function useEntryActions(opts: {
   function menuFor(targets: VideoEntry[], at: { x: number, y: number }, extra: MenuItem[] = []): MenuItem[] {
     const one = targets.length === 1 ? targets[0] : null
     const allStarred = targets.every(t => t.starred)
+    const stageable = targets.filter(pickable)
     const items: MenuItem[] = []
     if (!one)
       items.push({ heading: true, label: `${targets.length} selected` })
@@ -179,6 +205,12 @@ export function useEntryActions(opts: {
       { separator: true },
       // The menu closes after an item runs, so the playlist list opens on the next tick in its place.
       { label: 'Add to playlist ▸', icon: 'i-carbon-playlist', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Add to playlist' }, ...playlistItems(targets)] })) },
+      ...(stageable.length
+        ? [
+            { label: 'Add to the wall', icon: 'i-carbon-grid', run: () => addToStage('wall', stageable) },
+            { label: 'Add to the slideshow', icon: 'i-carbon-image', run: () => addToStage('slideshow', stageable) },
+          ]
+        : []),
       { label: allStarred ? 'Unstar' : 'Star', icon: allStarred ? 'i-carbon-star-filled' : 'i-carbon-star', run: () => setStar(targets, !allStarred) },
       { label: 'Tags ▸', icon: 'i-carbon-tag', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Tags' }, ...tagItems(targets)] })) },
     )
@@ -227,5 +259,5 @@ export function useEntryActions(opts: {
     ctx.value = { ...at, items: menuFor(targets, at, extra) }
   }
 
-  return { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor, setStar, playlistItems, tagItems, menuFor, openMenu, copyName }
+  return { ctx, infoEntry, newPlaylistFor, tagsFor, renameFor, deleteFor, setStar, playlistItems, tagItems, addToStage, menuFor, openMenu, copyName }
 }

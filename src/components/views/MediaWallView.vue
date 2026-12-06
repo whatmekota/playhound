@@ -20,18 +20,18 @@ import SavedSetups from '~/components/views/SavedSetups.vue'
 import SetupQuickList from '~/components/views/SetupQuickList.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useIdleChrome } from '~/composables/useIdleChrome'
-import { libraryUrl, refOf } from '~/composables/useLibraryMedia'
 import { mediaKind, pickMediaFiles, useMediaDrop } from '~/composables/useMediaDrop'
 import { useSetupActions } from '~/composables/useMediaSetups'
 import { toast } from '~/composables/useToast'
-import { arrangeGrid, GAP, MIN_H, MIN_W, snapRect } from '~/composables/wallGeometry'
+import { arrangeGrid, cascadeOnWall, clampToWall as clampTo, fitToWall as fitTo, GAP, MIN_H, MIN_W, snapRect } from '~/composables/wallGeometry'
 import { useMediaWallStore } from '~/stores/mediaWall'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
 defineOptions({ name: 'MediaWallView' })
 
-const { items, addItem, removeItem, updateItem, clearAll, gap } = useMediaWallStore()
+const wall = useMediaWallStore()
+const { items, addItem, removeItem, updateItem, clearAll, gap, fresh, bringToFront } = wall
 const ui = useUiStore()
 const player = usePlayerStore()
 
@@ -52,6 +52,9 @@ const showGrid = useLocalStorage('ph:wall.grid', true)
 
 /** Saved walls; one saved on a bigger screen is scaled down to fit this one. */
 const wallBounds = () => ({ w: wallW.value, h: wallH.value })
+// Tiles added from the library's menu meanwhile (the drawer's library panel) land on this wall.
+watch([wallW, wallH], () => wall.setBounds(wallBounds()), { immediate: true })
+onBeforeUnmount(() => wall.setBounds(null))
 const setups = useSetupActions('wall', { bounds: wallBounds })
 
 /** Top of the stack first, the way a layers list reads. */
@@ -63,36 +66,14 @@ const chrome = useIdleChrome({
 })
 
 // ─── Adding ─────────────────────────────────────────────────────────────────
-/** Tiles added this session take their media's shape once it has loaded. */
-const fresh = new Set<string>()
+// Tiles added this session (the store's `fresh`) take their media's shape once it has loaded.
 /** Natural aspect per tile, as reported by the media. */
 const aspects = reactive(new Map<string, number>())
 
-function viewCentre() {
-  return { x: (wallW.value || 800) / 2, y: (wallH.value || 600) / 2 }
-}
-
-function clampToWall(x: number, y: number, w: number, h: number) {
-  const W = wallW.value || 800
-  const H = wallH.value || 600
-  return {
-    x: Math.round(Math.max(8, Math.min(W - w - 8, x))),
-    y: Math.round(Math.max(8, Math.min(H - h - 8, y))),
-  }
-}
-
-/** A tile's size made to fit inside the wall, keeping its shape (a phone's wall is narrower than a tile). */
-function fitToWall(w: number, h: number) {
-  const k = Math.min(1, ((wallW.value || Infinity) - 16) / w, ((wallH.value || Infinity) - 16) / h)
-  return { w: Math.round(w * k), h: Math.round(h * k) }
-}
-
+const clampToWall = (x: number, y: number, w: number, h: number) => clampTo(wallBounds(), x, y, w, h)
+const fitToWall = (w: number, h: number) => fitTo(wallBounds(), w, h)
 /** Where the next tile goes when there is no drop point: a gentle cascade. */
-function cascade(w: number, h: number, i = 0) {
-  const c = viewCentre()
-  const step = ((items.value.length + i) % 8) * 24
-  return clampToWall(c.x - w / 2 - 84 + step, c.y - h / 2 - 84 + step, w, h)
-}
+const cascade = (w: number, h: number, i = 0) => cascadeOnWall(wallBounds(), items.value.length + i, w, h)
 
 function addFiles(files: File[], at?: { x: number, y: number }) {
   let last: WallItem | null = null
@@ -128,20 +109,9 @@ function addFromDisk() {
 
 /** Library videos stay on the wall after a restart: it finds them again by path. */
 function addFromLibrary(entries: VideoEntry[]) {
-  let last: WallItem | null = null
-  entries.forEach((e, i) => {
-    const src = libraryUrl(e)
-    if (!src)
-      return
-    // The size a 320 × 180 tile has, in the video's own shape when the library knows it.
-    const aspect = e.width && e.height ? e.width / e.height : 16 / 9
-    const { w, h } = fitToWall(Math.round(Math.sqrt(320 * 180 * aspect)), Math.round(Math.sqrt(320 * 180 / aspect)))
-    last = addItem({ type: 'video', src, label: e.basename, lib: refOf(e), ...cascade(w, h, i), width: w, height: h, opacity: 1, playbackRate: 1, muted: true })
-    fresh.add(last.id)
-    bringToFront(last.id)
-  })
-  if (last)
-    selectedId.value = (last as WallItem).id
+  const added = wall.addFromLibrary(entries, wallBounds())
+  if (added.length)
+    selectedId.value = added[added.length - 1].id
 }
 
 function addYoutube({ youtubeId, label }: { youtubeId: string, label: string }) {
@@ -187,18 +157,7 @@ function matchShape(item: WallItem) {
 }
 
 // ─── Stacking ───────────────────────────────────────────────────────────────
-// Stacking is worked out from the tiles themselves rather than the store's
-// counter, which restarts at 1 on reload while saved YouTube tiles keep their
-// old, higher z.
-function bringToFront(id: string) {
-  const item = items.value.find(i => i.id === id)
-  if (!item)
-    return
-  const top = Math.max(0, ...items.value.filter(i => i.id !== id).map(i => i.zIndex))
-  if (item.zIndex <= top)
-    updateItem(id, { zIndex: top + 1 })
-}
-
+// Bringing to the front is the store's: it works from the tiles themselves.
 function sendToBack(id: string) {
   const rest = items.value.filter(i => i.id !== id).sort((a, b) => a.zIndex - b.zIndex)
   updateItem(id, { zIndex: 1 })

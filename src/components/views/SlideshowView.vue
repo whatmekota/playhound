@@ -17,7 +17,6 @@ import SavedSetups from '~/components/views/SavedSetups.vue'
 import SetupQuickList from '~/components/views/SetupQuickList.vue'
 import SlideshowStage from '~/components/views/SlideshowStage.vue'
 import { useIdleChrome } from '~/composables/useIdleChrome'
-import { libraryUrl, refOf } from '~/composables/useLibraryMedia'
 import { mediaKind, pickMediaFiles, useMediaDrop } from '~/composables/useMediaDrop'
 import { useSetupActions } from '~/composables/useMediaSetups'
 import { useSlideshowEngine } from '~/composables/useSlideshowEngine'
@@ -35,6 +34,7 @@ const {
   isPlaying,
   currentIndex,
   addItem,
+  addFromLibrary: addLibraryVideos,
   removeItem,
   moveItem,
   updateItem,
@@ -149,19 +149,9 @@ async function openLibrary() {
 
 /** Library videos stay in the slideshow after a restart: it finds them again by path. */
 function addFromLibrary(entries: VideoEntry[]) {
-  const wasEmpty = items.length === 0
-  let n = 0
-  for (const e of entries) {
-    const src = libraryUrl(e)
-    if (!src)
-      continue
-    addItem({ type: 'video', src, label: e.basename, lib: refOf(e) })
-    n++
-  }
+  const n = addLibraryVideos(entries)
   if (!n)
     return
-  if (wasEmpty)
-    currentIndex.value = 0
   toast.success(`Added ${n} slide${n === 1 ? '' : 's'}`, { icon: 'i-carbon-video-chat', key: 'ss-add' })
 }
 

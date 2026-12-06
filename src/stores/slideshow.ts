@@ -1,8 +1,9 @@
 import type { LibraryRef, MediaRef, SetupBase } from '~/lib/mediaSetups'
+import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { reactive, ref, watch } from 'vue'
 import { useLFO } from '~/composables/useLFO'
-import { fillLibraryUrls, libraryOpen, onLibraryRead, resolveLibraryRef } from '~/composables/useLibraryMedia'
+import { fillLibraryUrls, libraryOpen, libraryUrl, onLibraryRead, refOf, resolveLibraryRef } from '~/composables/useLibraryMedia'
 import { freeName, lasts, originOf, parseSetups, revive, storable } from '~/lib/mediaSetups'
 import { KEYS } from '~/lib/persist'
 
@@ -133,6 +134,26 @@ const alive = new Set<string>()
 
 function addItem(item: Omit<SlideshowItem, 'id'>) {
   items.push({ ...item, id: crypto.randomUUID() })
+}
+
+/**
+ * Library videos as slides, at the end. They stay after a restart: the
+ * slideshow finds them again by path. A video whose file can't be read now
+ * is left out. Returns how many went in.
+ */
+function addFromLibrary(entries: readonly VideoEntry[]): number {
+  const wasEmpty = items.length === 0
+  let n = 0
+  for (const e of entries) {
+    const src = libraryUrl(e)
+    if (!src)
+      continue
+    addItem({ type: 'video', src, label: e.basename, lib: refOf(e) })
+    n++
+  }
+  if (n && wasEmpty)
+    currentIndex.value = 0
+  return n
 }
 
 function removeItem(id: string) {
@@ -295,6 +316,7 @@ export function useSlideshowStore() {
     isPlaying,
     currentIndex,
     addItem,
+    addFromLibrary,
     removeItem,
     moveItem,
     updateItem,

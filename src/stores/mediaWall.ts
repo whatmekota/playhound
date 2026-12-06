@@ -1,8 +1,9 @@
 import type { LibraryRef, SetupBase } from '~/lib/mediaSetups'
+import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, reactive } from 'vue'
-import { fillLibraryUrls, libraryOpen, onLibraryRead, resolveLibraryRef } from '~/composables/useLibraryMedia'
-import { GAP } from '~/composables/wallGeometry'
+import { fillLibraryUrls, libraryOpen, libraryUrl, onLibraryRead, refOf, resolveLibraryRef } from '~/composables/useLibraryMedia'
+import { cascadeOnWall, fitToWall, GAP } from '~/composables/wallGeometry'
 import { fitLayout, freeName, lasts, originOf, parseSetups, revive, storable } from '~/lib/mediaSetups'
 import { KEYS } from '~/lib/persist'
 
@@ -104,8 +105,54 @@ function updateItem(id: string, updates: Partial<WallItem>) {
     Object.assign(pi, updates)
 }
 
+// Stacking is worked out from the tiles themselves rather than the counter,
+// which restarts at 1 when a saved wall is loaded.
 function bringToFront(id: string) {
-  updateItem(id, { zIndex: zCounter++ })
+  const item = items.value.find(i => i.id === id)
+  if (!item)
+    return
+  const top = Math.max(0, ...items.value.filter(i => i.id !== id).map(i => i.zIndex))
+  if (item.zIndex <= top)
+    updateItem(id, { zIndex: top + 1 })
+}
+
+// ─── Adding from the library ────────────────────────────────────────────────
+/** Tiles added this session: they take their media's shape once it has loaded (the wall view reshapes them). */
+const fresh = new Set<string>()
+
+/** The wall's size while the wall view is open, so tiles added from elsewhere (the library's menu) land on it. */
+let shown: { w: number, h: number } | null = null
+
+function setBounds(b: { w: number, h: number } | null) {
+  shown = b && b.w > 0 && b.h > 0 ? { w: b.w, h: b.h } : null
+}
+
+/** Where new tiles go: the open wall, or about the window's size when it isn't open. */
+function placeBounds(): { w: number, h: number } {
+  return shown ?? (typeof window === 'undefined' ? { w: 0, h: 0 } : { w: window.innerWidth, h: window.innerHeight })
+}
+
+/**
+ * Library videos onto the wall, each a 320 × 180 tile in the video's own
+ * shape, cascading from the middle. They stay after a restart: the wall
+ * finds them again by path. A video whose file can't be read now is left
+ * out. Returns the tiles added.
+ */
+function addFromLibrary(entries: readonly VideoEntry[], bounds = placeBounds()): WallItem[] {
+  const added: WallItem[] = []
+  entries.forEach((e, i) => {
+    const src = libraryUrl(e)
+    if (!src)
+      return
+    const aspect = e.width && e.height ? e.width / e.height : 16 / 9
+    const { w, h } = fitToWall(bounds, Math.round(Math.sqrt(320 * 180 * aspect)), Math.round(Math.sqrt(320 * 180 / aspect)))
+    const pos = cascadeOnWall(bounds, items.value.length + i, w, h)
+    const item = addItem({ type: 'video', src, label: e.basename, lib: refOf(e), ...pos, width: w, height: h, opacity: 1, playbackRate: 1, muted: true })
+    fresh.add(item.id)
+    bringToFront(item.id)
+    added.push(item)
+  })
+  return added
 }
 
 function clearAll() {
@@ -226,6 +273,9 @@ export function useMediaWallStore() {
     bringToFront,
     clearAll,
     gap,
+    fresh,
+    setBounds,
+    addFromLibrary,
     setups,
     capture,
     apply,

@@ -140,6 +140,33 @@ export function resizeRect(start: Rect, dir: { x: number, y: number }, dx: numbe
 /** Space between arranged tiles, in px: below zero they overlap a little. */
 export const GAP = { min: -40, max: 64, default: 16 }
 
+// ─── Placing a new tile ─────────────────────────────────────────────────────
+// A wall not measured yet (0 × 0) is taken as 800 × 600.
+
+/** A tile's size made to fit inside the wall, keeping its shape (a phone's wall is narrower than a tile). */
+export function fitToWall(bounds: { w: number, h: number }, w: number, h: number): { w: number, h: number } {
+  const k = Math.min(1, ((bounds.w || Infinity) - 16) / w, ((bounds.h || Infinity) - 16) / h)
+  return { w: Math.round(w * k), h: Math.round(h * k) }
+}
+
+/** A tile's top-left, kept 8 px inside the wall. */
+export function clampToWall(bounds: { w: number, h: number }, x: number, y: number, w: number, h: number): { x: number, y: number } {
+  const W = bounds.w || 800
+  const H = bounds.h || 600
+  return {
+    x: Math.round(Math.max(8, Math.min(W - w - 8, x))),
+    y: Math.round(Math.max(8, Math.min(H - h - 8, y))),
+  }
+}
+
+/** Where the `n`th tile goes when there is no drop point: a gentle cascade from the middle. */
+export function cascadeOnWall(bounds: { w: number, h: number }, n: number, w: number, h: number): { x: number, y: number } {
+  const cx = (bounds.w || 800) / 2
+  const cy = (bounds.h || 600) / 2
+  const step = (n % 8) * 24
+  return clampToWall(bounds, cx - w / 2 - 84 + step, cy - h / 2 - 84 + step, w, h)
+}
+
 /**
  * Lay tiles out in an even grid that fills the wall, each keeping its own
  * aspect ratio inside its cell. `gap` is the space between cells, and round
