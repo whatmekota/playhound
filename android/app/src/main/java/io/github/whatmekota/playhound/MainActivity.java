@@ -18,6 +18,7 @@ import io.github.whatmekota.playhound.session.SessionPlugin;
 import io.github.whatmekota.playhound.usb.UsbSerialPlugin;
 import io.github.whatmekota.playhound.net.NetPlugin;
 import io.github.whatmekota.playhound.app.AppPlugin;
+import io.github.whatmekota.playhound.app.PhChromeClient;
 import java.util.ArrayDeque;
 
 public class MainActivity extends BridgeActivity {
@@ -50,6 +51,13 @@ public class MainActivity extends BridgeActivity {
             }
         );
         super.onCreate(savedInstanceState);
+        // Capacitor's chrome client without the grey "play" poster over a
+        // video while it loads (app/PhChromeClient.kt). Here, still in
+        // onCreate: it registers for activity results, which must happen
+        // before the activity starts.
+        if (bridge != null) {
+            bridge.getWebView().setWebChromeClient(new PhChromeClient(bridge));
+        }
     }
 
     /**
