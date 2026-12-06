@@ -380,7 +380,8 @@ function fmtDay(ts: number, long = false) {
           </p>
         </section>
 
-        <div class="gap-4 grid lg:grid-cols-2">
+        <!-- Columns that can shrink: the charts draw at the width they measure, so a column that only grows would keep a wide chart wide (sideways scrolling on a phone after a turn) -->
+        <div class="gap-4 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[repeat(2,minmax(0,1fr))]">
           <!-- Top videos -->
           <section class="p-4 card flex flex-col gap-3" :class="totalFinishes ? '' : 'lg:col-span-2'">
             <div class="flex gap-3 items-center">
