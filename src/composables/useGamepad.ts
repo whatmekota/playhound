@@ -94,7 +94,7 @@ export function useGamepad(actions: GamepadActions) {
         if (pressed(pad.buttons, BUTTON.Y))
           actions.random()
         if (pressed(pad.buttons, BUTTON.B))
-          motion.enabled = !motion.enabled
+          motion.toggleMotion()
         // X is the easiest face button to find without looking, after A,
         // which is already play/pause.
         if (pressed(pad.buttons, BUTTON.X))

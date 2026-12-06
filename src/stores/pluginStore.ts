@@ -1238,8 +1238,11 @@ export const usePluginStore = defineStore('plugins', () => {
       }
     }
 
+    /** Whether this plugin may start moving the stroke: not through a panic, switched off, or stopped. */
+    const mayStartMotion = () => !safety.panicked && running.get(id) === r && motion.mayPluginMove(id)
+
     function takeMotion(): MotionControl | null {
-      if (safety.panicked)
+      if (!mayStartMotion())
         return null
       motionHolder.value?.release()
       const before = {
@@ -1261,11 +1264,17 @@ export const usePluginStore = defineStore('plugins', () => {
         if (s !== 'manual')
           finish(false)
       })
+      // Turned off by anything else: the control ends, it can't turn it on again.
+      const stopOff = watch(() => motion.enabled, (on) => {
+        if (!on)
+          finish(motion.source === 'manual')
+      }, { flush: 'sync' })
       function finish(restore: boolean) {
         if (!active)
           return
         active = false
         stopWatch()
+        stopOff()
         if (motionHolder.value?.id === id)
           motionHolder.value = null
         if (restore) {
@@ -1298,8 +1307,6 @@ export const usePluginStore = defineStore('plugins', () => {
             motion.center = clamp(t.center, 0, 1)
           if (t.shape === 'sine' || t.shape === 'ease' || t.shape === 'pulse' || t.shape === 'saw' || t.shape === 'sharp')
             motion.shape = t.shape
-          if (!motion.enabled)
-            motion.enabled = true
         },
         hold() {
           if (active)
@@ -1316,7 +1323,7 @@ export const usePluginStore = defineStore('plugins', () => {
      * edges and the user's range all apply.
      */
     function directMotion(): DirectControl | null {
-      if (safety.panicked)
+      if (!mayStartMotion())
         return null
       motionHolder.value?.release()
       const before = {
@@ -1357,12 +1364,18 @@ export const usePluginStore = defineStore('plugins', () => {
         if (p)
           finish(true)
       })
+      // As with take(): turned off by anything else, the control ends.
+      const stopOff = watch(() => motion.enabled, (on) => {
+        if (!on)
+          finish(motion.source === 'manual' && motion.manualMode === 'direct')
+      }, { flush: 'sync' })
       function finish(restore: boolean) {
         if (!active)
           return
         active = false
         stopWatch()
         stopPanic()
+        stopOff()
         if (directDrive.feed === feed)
           directDrive.feed = null
         settle('released')
@@ -1380,8 +1393,6 @@ export const usePluginStore = defineStore('plugins', () => {
       /** A new move or pattern: the last one resolves 'replaced'; this one 'done' at `end` (null: never). */
       function begin(end: number | null): Promise<DirectEnd> {
         settle('replaced')
-        if (!motion.enabled)
-          motion.enabled = true
         return new Promise((resolve) => {
           const p: { resolve: (e: DirectEnd) => void, timer?: ReturnType<typeof setTimeout> } = { resolve }
           if (end !== null) {
@@ -2385,6 +2396,24 @@ export const usePluginStore = defineStore('plugins', () => {
       motionHolder.value?.release()
   }, { flush: 'sync' })
 
+  // A Stop takes the stroke back too, so the user's next Start never carries
+  // on with what a plugin had set.
+  const stroke = useMotionStore()
+  watch(() => stroke.pluginsHeld, (held) => {
+    const holder = motionHolder.value
+    if (held && holder) {
+      stroke.noteHeld(holder.id)
+      holder.release()
+    }
+  }, { flush: 'sync' })
+
+  /** The user stops one plugin: it lets go now and stays off the stroke until allowed. */
+  function stopPlugin(id: string) {
+    stroke.stopPlugin(id)
+    if (motionHolder.value?.id === id)
+      motionHolder.value.release()
+  }
+
   // ─── Sources (the plugin store) ───────────────────────────────────────────
 
   // The community list as last read from playhound's repository; trustOf goes by it.
@@ -2624,6 +2653,7 @@ export const usePluginStore = defineStore('plugins', () => {
     setEnabled,
     setValue,
     motionHolder,
+    stopPlugin,
     intensityMax,
     knobHolder,
     contextFor,

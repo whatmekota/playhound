@@ -124,7 +124,7 @@ export function useSafety(controls: {
     idleTimer = setTimeout(() => {
       // Only the device: going quiet unattended is sensible, hiding the screen
       // without being asked is not.
-      motion.enabled = false
+      motion.stopMotion()
       void homeAllAxes(600)
       estimStop()
       coyoteStop('idle')

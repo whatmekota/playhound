@@ -339,7 +339,10 @@ export interface MotionReadout {
   scriptDriving: boolean
 }
 
-/** The stroke generator, while a plugin holds it. */
+/**
+ * The stroke generator, while a plugin holds it. A Stop by the user, or one
+ * made for them, releases it (`active` false).
+ */
 export interface MotionControl {
   set: (target: MotionTarget) => void
   /** Stop stroking but keep control. */
@@ -358,7 +361,7 @@ export type DirectEnd = 'done' | 'replaced' | 'stopped' | 'released'
  * the same safety as everything else: the speed ceiling (a path faster than
  * it is followed as fast as it allows), the intensity knob, the user's range
  * and invert, edges. A playing script outranks it: it waits meanwhile, its
- * clock running on. Panic lets go of it (`released`).
+ * clock running on. Panic and a Stop let go of it (`released`).
  */
 export interface DirectControl {
   /**
@@ -1069,13 +1072,17 @@ export interface PluginContext {
     onChange: (fn: (s: ScriptSnapshot) => void) => () => void
   }
   motion: {
-    /** Take the stroke generator (the Manual source). Null while panic is on. */
+    /**
+     * Take the stroke generator (the Manual source). Null while panic is on,
+     * after a Stop until the user starts again, and once the plugin is
+     * switched off.
+     */
     take: () => MotionControl | null
     /**
      * Take the stroke axis to move it yourself, point by point (API 12):
      * see DirectControl. It holds the Manual source as take() does (one
-     * plugin at a time; taking either again hands the other back). Null
-     * while panic is on.
+     * plugin at a time; taking either again hands the other back). Null when
+     * take() would be.
      */
     direct: () => DirectControl | null
     readout: () => MotionReadout

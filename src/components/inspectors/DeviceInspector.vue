@@ -31,6 +31,7 @@ import { serialLog } from '~/lib/serialLog'
 import { DEFAULT_VIBE, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
+import { useMotionStore } from '~/stores/motionStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
@@ -512,6 +513,8 @@ function test(ch: string) {
 }
 
 async function home() {
+  // A Stop for plugins, or their next command moves it off rest again.
+  useMotionStore().holdPlugins()
   await homeAllAxes()
   toast('Sent every axis to rest', { icon: 'i-carbon-home', key: 'axis-home' })
 }
