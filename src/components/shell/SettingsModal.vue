@@ -19,6 +19,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { presenceStatus, usePresenceContext, usePresenceSettings } from '~/composables/useDiscordPresence'
+import { useHideSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
 import { UI_SCALES, useUiScale } from '~/composables/useUiScale'
 import { useUpdates } from '~/composables/useUpdates'
@@ -142,6 +143,7 @@ function setThumbsHot(on: boolean) {
   retakeScriptedThumbs(library.videos)
 }
 const uiScale = useUiScale()
+const hideSystemBars = useHideSystemBars()
 const updates = useUpdates()
 const upd = computed(() => updates.state.value)
 const updateLine = computed(() => {
@@ -493,6 +495,14 @@ function runSetup() {
                 >
                   <UiSegmented v-if="uiScale.supported" v-model="uiScale.scale.value" :options="SCALE_OPTIONS" size="xs" />
                 </UiField>
+              </div>
+
+              <div v-if="isAndroidApp" class="px-4 py-3 card">
+                <UiSwitch
+                  v-model="hideSystemBars"
+                  label="Hide the status and navigation bars"
+                  hint="Use the whole screen. Swipe in from the edge to show them for a moment."
+                />
               </div>
             </template>
 

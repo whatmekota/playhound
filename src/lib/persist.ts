@@ -123,6 +123,7 @@ export const KEYS = {
   splash: def('ph:ui.splash', 'setting', 'Splash screen'),
   resumeOnStart: def('ph:ui.resumeOnStart', 'setting', 'Resume the last video at startup'),
   uiScale: def('ph:ui.scale', 'setting', 'Interface size'),
+  hideSystemBars: def('ph:ui.hideSystemBars', 'setting', 'Android app: hide the status and navigation bars'),
   autoTags: def('ph:library.autoTags', 'setting', 'Show automatic tags'),
   libraryWatch: def('ph:library.watch', 'setting', 'Watch the library folders for new videos'),
   thumbsHot: def('ph:library.thumbsHot', 'setting', 'Thumbnails from the hottest part of the script'),

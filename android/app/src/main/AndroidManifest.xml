@@ -45,7 +45,7 @@
         <activity
             android:name=".net.ForumLoginActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:theme="@style/AppTheme.NoActionBar"
+            android:theme="@style/AppTheme.ForumLogin"
             android:exported="false" />
 
         <provider

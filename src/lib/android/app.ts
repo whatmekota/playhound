@@ -37,8 +37,15 @@ interface PhAppPlugin {
   cancelUpdate: () => Promise<void>
   canInstall: () => Promise<{ allowed: boolean }>
   installUpdate: (o: { path: string }) => Promise<{ started?: boolean, needsPermission?: boolean }>
-  /** Hide (or show) Android's bars for the player's fullscreen; `landscape` turns the phone sideways meanwhile. */
+  /**
+   * Hide Android's bars for the player's fullscreen, or put them back as
+   * setBarsHidden has them; `landscape` turns the phone sideways meanwhile.
+   */
   setFullscreen: (o: { on: boolean, landscape?: boolean }) => Promise<void>
+  /** The status and navigation bars in this colour (#rrggbb); `light` gives them dark icons. */
+  setBarColors: (o: { color: string, light: boolean }) => Promise<void>
+  /** The status and navigation bars hidden (a swipe in from the edge shows them for a moment), or back. */
+  setBarsHidden: (o: { hidden: boolean }) => Promise<void>
   /** While on, the system Back button sends 'back' here instead of leaving the app (lib/android/back.ts). */
   setBackHandler: (o: { on: boolean }) => Promise<void>
   /** FLAG_SECURE: blank in recent apps, and no screenshots or screen recordings of the app. */

@@ -6,6 +6,8 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -48,6 +50,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   and this hides Android's status and navigation bars (a swipe from the
  *   edge shows them for a moment), turns a wide video sideways, and makes
  *   Back leave fullscreen ("fullscreenBack") instead of the app.
+ * - setBarColors / setBarsHidden: the status and navigation bars in the
+ *   theme's background colour, with icons that show on it, or hidden for
+ *   good (Settings → Appearance; a swipe from the edge shows them for a
+ *   moment). The player's fullscreen hides them too, and leaving it goes
+ *   back to that setting.
  * - downloadUpdate / cancelUpdate / installUpdate / canInstall: the in-app
  *   updater. The APK goes to the app's cache ("updates/"), is checked
  *   against the SHA-256 GitHub lists for it, and is handed to Android's
@@ -119,18 +126,19 @@ class AppPlugin : Plugin() {
 
     private var fullscreenBack: OnBackPressedCallback? = null
 
-    /** { on, landscape? }: hide or show the system bars; landscape turns the phone sideways while on. */
+    /**
+     * { on, landscape? }: hide the system bars (on), or put them back as the
+     * user has them (setBarsHidden); landscape turns the phone sideways while on.
+     */
     @PluginMethod
     fun setFullscreen(call: PluginCall) {
         val on = call.getBoolean("on", false) ?: false
         val landscape = call.getBoolean("landscape", false) ?: false
         val act = activity ?: return call.reject("No activity")
         act.runOnUiThread {
-            val window = act.window
-            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            fullscreen = on
+            applyBars(act)
             if (on) {
-                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                bars.hide(WindowInsetsCompat.Type.systemBars())
                 act.requestedOrientation =
                     if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 if (fullscreenBack == null) {
@@ -144,13 +152,105 @@ class AppPlugin : Plugin() {
                 }
             }
             else {
-                bars.show(WindowInsetsCompat.Type.systemBars())
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 fullscreenBack?.remove()
                 fullscreenBack = null
             }
             call.resolve()
         }
+    }
+
+    // ── System bars ──────────────────────────────────────────────────────────
+
+    /** The theme's background, behind the bars. Until the page sends it, the splash's (res/values/styles.xml). */
+    private var barColor = Color.rgb(8, 8, 10)
+
+    /** A light background: dark icons on it. */
+    private var barsLight = false
+
+    /** The user's "Hide the status and navigation bars" (src/composables/useSystemBars.ts). */
+    private var barsHidden = false
+
+    /** The player's fullscreen (setFullscreen): the bars are hidden whatever the setting. */
+    private var fullscreen = false
+
+    /** { color: "#rrggbb", light }: the bars in this colour; `light` for a light one, which gets dark icons. */
+    @PluginMethod
+    fun setBarColors(call: PluginCall) {
+        val color = try {
+            Color.parseColor(call.getString("color") ?: "")
+        }
+        catch (_: IllegalArgumentException) {
+            return call.reject("Not a colour")
+        }
+        val light = call.getBoolean("light", false) ?: false
+        val act = activity ?: return call.reject("No activity")
+        act.runOnUiThread {
+            barColor = color or 0xFF000000.toInt()
+            barsLight = light
+            applyBars(act)
+            call.resolve()
+        }
+    }
+
+    /** { hidden }: the bars hidden for good (a swipe from the edge shows them for a moment), or back. */
+    @PluginMethod
+    fun setBarsHidden(call: PluginCall) {
+        val hidden = call.getBoolean("hidden", false) ?: false
+        val act = activity ?: return call.reject("No activity")
+        act.runOnUiThread {
+            barsHidden = hidden
+            applyBars(act)
+            call.resolve()
+        }
+    }
+
+    /**
+     * The bars as they should be now. Main thread.
+     *
+     * Capacitor's SystemBars keeps the page clear of the bars with padding on
+     * the window's decor view, so what shows behind them is that view's
+     * background (every app draws edge to edge on Android 15 and newer);
+     * older Androids paint the bars in their own colour over it. Both get
+     * the same. In the player's fullscreen it is black, for the edges a
+     * camera cutout keeps clear beside the video. Android 7 can't make the
+     * navigation buttons dark, so a light theme gets black bars there.
+     */
+    private fun applyBars(act: Activity) {
+        val window = act.window
+        val decor = window.decorView
+        val light = barsLight && !fullscreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        val color = if (fullscreen || (barsLight && !light)) Color.BLACK else barColor
+        decor.setBackgroundColor(color)
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = color
+            window.navigationBarColor = color
+        }
+        // No grey veil over the navigation buttons.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        val bars = WindowCompat.getInsetsController(window, decor)
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+        if (fullscreen || barsHidden) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        else bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun load() {
+        // SystemBars is loaded before this plugin and also starts by setting
+        // the bars (to follow the phone's dark mode) on the main thread: after it.
+        bridge.executeOnMainThread { activity?.let { applyBars(it) } }
+    }
+
+    override fun handleOnConfigurationChanged(newConfig: Configuration) {
+        super.handleOnConfigurationChanged(newConfig)
+        // SystemBars puts its own background and icons back when the phone
+        // turns or its dark mode changes; these again once it has.
+        val act = activity ?: return
+        act.window.decorView.post { applyBars(act) }
     }
 
     // ── Back ─────────────────────────────────────────────────────────────────
@@ -194,6 +294,8 @@ class AppPlugin : Plugin() {
 
     override fun handleOnResume() {
         ownLaunch = false
+        // Older Androids can bring hidden bars back while another screen was in front.
+        if (fullscreen || barsHidden) activity?.let { applyBars(it) }
     }
 
     override fun handleOnStop() {

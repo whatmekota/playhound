@@ -54,6 +54,7 @@ import { useScriptPulse } from '~/composables/useScriptPulse'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSessionAudio } from '~/composables/useSessionAudio'
 import { useSettings } from '~/composables/useSettings'
+import { startSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
 import { startUiScale } from '~/composables/useUiScale'
 import { startUpdates } from '~/composables/useUpdates'
@@ -144,6 +145,7 @@ const win = useWindowSize()
 const videoAspect = computed(() => (player.sbs180 || !player.videoWidth || !player.videoHeight ? 16 / 9 : player.videoWidth / player.videoHeight))
 const videoStripH = computed(() => videoStripHeight(win.width.value, win.height.value, videoAspect.value))
 startUiScale()
+startSystemBars()
 startUpdates()
 // Switched-on plugins load once the page is up, so a slow one can't hold it back.
 onMounted(() => void plugins.start())
