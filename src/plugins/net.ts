@@ -1,5 +1,6 @@
 import { isAndroidApp } from '~/lib/android/detect'
 import { desktop } from '~/lib/browserApi'
+import { forumReadGate, isForumReadPath } from '~/lib/forumReadGate'
 
 /**
  * The desktop app's forum proxy (es-proxy.mjs), which plugins call for
@@ -11,9 +12,19 @@ const FORUM_PROXY = /^https?:\/\/(?:localhost|127\.0\.0\.1):7071(?:\/|$)/i
  * fetch() for plugins. In the desktop app the request is made by the main
  * process (desktop/netbridge.mjs), so servers that send no CORS headers still
  * answer; the response streams back as it arrives. In a browser it is plain
- * fetch(), CORS and all.
+ * fetch(), CORS and all. A forum read waits out the app's rate-limit pause like
+ * any other.
  */
 export async function pluginFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (FORUM_PROXY.test(url) && (init.method ?? 'GET').toUpperCase() === 'GET') {
+    const { pathname, search } = new URL(url)
+    if (isForumReadPath(pathname + search))
+      return forumReadGate.read(() => send(url, init))
+  }
+  return send(url, init)
+}
+
+async function send(url: string, init: RequestInit): Promise<Response> {
   const net = desktop?.net
   // The Android app makes it natively (lib/android/net.ts), CORS-free as on the desktop.
   if (!net && isAndroidApp && /^https?:/i.test(url)) {
