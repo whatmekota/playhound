@@ -37,7 +37,7 @@ import { ensureMediaInfo, ensureThumb, loadUserMeta } from '~/lib/thumbs'
 import { analysisForPlugin, analysisFromPlugin, blobOf, readLibraryScripts, safeFileName, saveWithDialog } from '~/plugins/api4'
 import { libraryStrokeProfile, musicPlan } from '~/plugins/api5'
 import { clipListsForPlugin, clipsForPlugin } from '~/plugins/api9'
-import { applyAxisTarget, cleanAxisTarget, newAxisRun, PLUGIN_AXES, stillAxisRun } from '~/plugins/api13'
+import { applyAxisTarget, cleanAxisTarget, newAxisRun, parkAxisRun, PLUGIN_AXES, stillAxisRun } from '~/plugins/api13'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
@@ -1248,7 +1248,7 @@ export const usePluginStore = defineStore('plugins', () => {
     function takeMotion(opts?: MotionTakeOptions): MotionControl | null {
       if (!mayStartMotion())
         return null
-      const ax = makeAxes()
+      const ax = axesFor()
       // Axes only: the user's generator, source and settings are not touched, and its holder stays.
       if (opts && typeof opts === 'object' && opts.stroke === false) {
         return {
@@ -1474,7 +1474,8 @@ export const usePluginStore = defineStore('plugins', () => {
 
     /** Channels this plugin has driven; one it no longer owns was taken over, and it must not take it back. */
     const claimed = new Set<string>()
-    const axisKills = new Set<() => void>()
+    /** The plugin's one axes control: every take() hands out this one until it ends, so none pile up. */
+    let liveAxes: ReturnType<typeof makeAxes> | null = null
     const ownedAxes = () => Object.entries(motion.heldAxes).filter(([, h]) => h.owner === id)
     const letGo = ([ch, h]: [string, HeldAxis]) => {
       stillAxisRun(h.run)
@@ -1485,9 +1486,15 @@ export const usePluginStore = defineStore('plugins', () => {
     function letGoAll() {
       ownedAxes().forEach(letGo)
     }
-    const killAxes = () => {
-      for (const kill of [...axisKills])
-        kill()
+    const killAxes = () => liveAxes?.kill()
+    /** The live axes control, or a new one once the last has ended. Taking again re-opens channels it gave back. */
+    function axesFor() {
+      if (liveAxes && !liveAxes.ended()) {
+        liveAxes.reopen()
+        return liveAxes
+      }
+      liveAxes = makeAxes()
+      return liveAxes
     }
     later(() => {
       killAxes()
@@ -1517,7 +1524,6 @@ export const usePluginStore = defineStore('plugins', () => {
         if (dead)
           return
         dead = true
-        axisKills.delete(kill)
         try {
           ownedAxes().forEach(letGo)
         }
@@ -1525,7 +1531,6 @@ export const usePluginStore = defineStore('plugins', () => {
           console.error(`[plugin ${id}] axes release failed`, err)
         }
       }
-      axisKills.add(kill)
       const control: AxisControl = {
         get channels() {
           return usable() ? drivableChannels() : []
@@ -1544,8 +1549,10 @@ export const usePluginStore = defineStore('plugins', () => {
           // Nor after a Stop, until the user starts again.
           if (!Object.keys(clean).length || !motion.mayPluginMove(id))
             return
+          // Where the channel was last sent (a link, the secondary axes, a script): the run starts there.
+          const at = axisPosition[channel]
           if (!held) {
-            motion.heldAxes[channel] = { owner: id, ownerName: manifestName, run: newAxisRun(useDeviceStore().axisConfigs[channel]?.defaultPos ?? 0.5) }
+            motion.heldAxes[channel] = { owner: id, ownerName: manifestName, run: newAxisRun(useDeviceStore().axisConfigs[channel]?.defaultPos ?? 0.5, at) }
             held = motion.heldAxes[channel]
           }
           // A new holder starts from no speed: neither another plugin's nor what was given back.
@@ -1558,7 +1565,7 @@ export const usePluginStore = defineStore('plugins', () => {
           held.ownerName = manifestName
           delete held.releasing
           claimed.add(channel)
-          applyAxisTarget(held.run, clean)
+          applyAxisTarget(held.run, clean, at)
         }),
         still: guard((channel: string) => {
           const held = dead || gone.has(channel) ? undefined : motion.heldAxes[channel]
@@ -1582,7 +1589,7 @@ export const usePluginStore = defineStore('plugins', () => {
             letGo([channel, held])
         }),
       }
-      return { control, kill, usable }
+      return { control, kill, usable, ended: () => dead, reopen: () => gone.clear() }
     }
 
     // ─── Scripts ───────────────────────────────────────────────────────────
@@ -2564,13 +2571,17 @@ export const usePluginStore = defineStore('plugins', () => {
       motionHolder.value.release()
   }
 
-  // Every plugin-driven axis settles at once, without waiting for its plugin; resuming restarts nothing.
+  // Panic has the last word on every plugin-driven axis, without waiting for
+  // its plugin: each is parked and given back, so nothing more is sent on it
+  // and panic's own command home stands. Resuming restarts nothing.
   watch(() => safety.panicked, (on) => {
     if (!on)
       return
-    for (const h of Object.values(useMotionStore().heldAxes)) {
+    const device = useDeviceStore()
+    for (const [channel, h] of Object.entries(useMotionStore().heldAxes)) {
       try {
-        stillAxisRun(h.run)
+        parkAxisRun(h.run, device.axisConfigs[channel]?.defaultPos ?? 0.5)
+        h.releasing = true
       }
       catch {}
     }

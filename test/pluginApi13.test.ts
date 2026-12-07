@@ -84,6 +84,31 @@ describe('plugin API 13: starting', () => {
     expect(run.depth).toBeLessThanOrEqual(0.5 * DT + 1e-12)
   })
 
+  it('starts from where the axis was last sent, not from home, so taking it over does not jump', () => {
+    const run = newAxisRun(0.5, 0.85)
+    expect(run).toMatchObject({ pos: 0.85, center: 0.85, depth: 0 })
+    applyAxisTarget(run, { spm: 90, depth: 1, center: 0.5 }, 0.85)
+    const lim = limits({ depthRampPerSec: 0.4 })
+    const out = sim(run, lim, 60)
+    expect(Math.abs(out[0] - 0.85)).toBeLessThan(0.02)
+    expect(maxDelta([0.85, ...out], 1)).toBeLessThan(0.05)
+    // Junk for "where it was" is home.
+    expect(newAxisRun(0.4, Number.NaN as any)).toMatchObject({ pos: null, center: 0.4 })
+  })
+
+  it('a still run that starts again starts from where the channel was since sent (a script, a link)', () => {
+    const run = newAxisRun(0.5)
+    parkAxisRun(run, 0.5)
+    applyAxisTarget(run, { spm: 60, depth: 0.5 }, 0.1)
+    expect(run).toMatchObject({ mode: 'run', pos: 0.1, center: 0.1, depth: 0 })
+    expect(Math.abs(stepAxis(run, limits({ depthRampPerSec: 0.4 }), 0, DT) - 0.1)).toBeLessThan(0.02)
+    // A running axis is not moved by it.
+    const on = running({ spm: 60, depth: 0.5 })
+    const pos = on.pos
+    applyAxisTarget(on, { depth: 0.4 }, 0.9)
+    expect(on.pos).toBe(pos)
+  })
+
   it('omitted fields keep their value; spm without ratio ends ratio mode, ratio starts it', () => {
     const run = newAxisRun(0.5)
     applyAxisTarget(run, { spm: 30, depth: 0.6, shape: 'ease' })

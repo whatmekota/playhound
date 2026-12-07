@@ -18,7 +18,7 @@ import {
 import { anchoredCentre, createSubdivisionHold, musicDepth, paceStrokesPerBeat, pickStrokesPerBeat, steerPhase, strokeVariation } from '~/lib/musicMotion'
 import { createMoodGenerator } from '~/lib/sessionMoods'
 import { createMovePlanner, createPhaseUnwrapper, oscillatorMove } from '~/lib/strokePlan'
-import { axisSettled, parkAxisRun, stepAxis, stillAxisRun } from '~/plugins/api13'
+import { axisSettled, HOME_MS, parkAxisRun, stepAxis, stillAxisRun } from '~/plugins/api13'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -30,7 +30,7 @@ import { useBinauralBeats } from './useBinauralBeats'
 import { useButtplug } from './useButtplug'
 import { useHandy } from './useHandy'
 import { moodDoing, sessionMood } from './useSessionMood'
-import { addAxisListener, useTCode } from './useTCode'
+import { addAxisListener, axisPosition, useTCode } from './useTCode'
 import { getBeatGrid, hasFreeTapTempo, isBeatReady, isPageBeatReady } from './useVideoBeat'
 import { useDeviceLatency } from './useVideoSync'
 
@@ -49,9 +49,16 @@ let lastPhase = 0
 let spm = 0
 let depth = 0
 let running = false
-/** The standalone frame of the held axes; null while the generator drives them or none are held. */
+/** The standalone frame of the held axes; null while the generator drives them, or none is held or needs a frame. */
 let axisRaf: number | null = null
 let axisLastTs: number | null = null
+/**
+ * Channels a plugin gave back. The link or secondary axis that writes one
+ * next eases in over HOME_MS from where the channel was last sent, instead of
+ * jumping to wherever its own swing is: null until it starts.
+ */
+const givenBack = new Map<string, { from: number, at: number } | null>()
+let heldAxesFailed = false
 
 /** Music source: the stroke's own 0–1 phase, steered onto the beat grid. */
 let musicPhase = 0
@@ -293,11 +300,12 @@ export function useMotionEngine() {
    * The generator calls this with the stroke's phase step; the standalone loop
    * below calls it with 0 while the generator is off.
    */
-  function driveHeld(dt: number, strokeStep: number, depthFactor: number, rateFactor: number) {
+  function driveHeld(dt: number, strokeStep: number, depthFactor: number, rateFactor: number): boolean {
     const held = toRaw(motion.heldAxes)
     const channels = Object.keys(held)
     if (!channels.length)
-      return
+      return false
+    let busy = false
     const interval = Math.round(SEND_INTERVAL_MS * (1 + 0.5 * (1 - depthFactor)))
     const device = useDeviceStore()
     // Panic and a playing script outrank the plugin: ease home, whatever it set last.
@@ -317,6 +325,11 @@ export function useMotionEngine() {
       // Through the store, not the raw entry, so the motion panel sees it stop.
       if (yielding && entry.run.mode === 'run')
         stillAxisRun(motion.heldAxes[ch].run)
+      // Just stilled, and something has already sent this channel home since
+      // (panic, the idle stop, "send every axis to rest"): leave the move to
+      // that, rather than ease from where the axis was and fight it.
+      if (entry.run.mode === 'still' && entry.run.stillT === undefined && Math.abs((axisPosition[ch] ?? Number.NaN) - home) < 1e-3)
+        parkAxisRun(motion.heldAxes[ch].run, home)
       // Settled: stop sending, a playing script may be driving this channel.
       if (entry.run.mode === 'still' && axisSettled(entry.run, home)) {
         if (entry.releasing)
@@ -332,25 +345,57 @@ export function useMotionEngine() {
         home,
       }
       sendPosition(ch, stepAxis(entry.run, limits, strokeStep, dt), interval)
+      busy = true
     }
     if (gone.length) {
       const next = { ...held }
-      for (const ch of gone)
+      for (const ch of gone) {
         delete next[ch]
+        givenBack.set(ch, null)
+      }
       motion.heldAxes = next
     }
+    return busy
+  }
+
+  /** driveHeld, kept from taking the loop that calls it down with it. */
+  function driveHeldSafely(dt: number, strokeStep: number, depthFactor: number, rateFactor: number): boolean {
+    try {
+      return driveHeld(dt, strokeStep, depthFactor, rateFactor)
+    }
+    catch (err) {
+      if (!heldAxesFailed)
+        console.error('[motion] driving a plugin\'s axes failed', err)
+      heldAxesFailed = true
+      return false
+    }
+  }
+
+  /** A link's or the secondary axes' position on `ch`, eased in from where it was while the channel is freshly given back. */
+  function easedBack(ch: string, pos: number, ts: number): number {
+    if (!givenBack.size || !givenBack.has(ch))
+      return pos
+    let e = givenBack.get(ch)
+    if (!e) {
+      e = { from: axisPosition[ch] ?? pos, at: ts }
+      givenBack.set(ch, e)
+    }
+    const k = Math.max(0, (ts - e.at) / HOME_MS)
+    if (k >= 1) {
+      givenBack.delete(ch)
+      return pos
+    }
+    return e.from + (pos - e.from) * k * k * (3 - 2 * k)
   }
 
   /**
    * Held axes must move while the user's stroke is off (a plugin that took the
    * axes only), and the generator only ticks while shouldRun. So a small loop
-   * of its own runs exactly while axes are held and the generator is not: the
+   * of its own runs while axes are held and the generator is not: the
    * generator drives them itself when it runs (one send per frame, never two),
    * this loop sends nothing else and never touches the user's source, enabled
-   * flag or L0.
-   * shortcut: the loop keeps ticking while an entry exists, settled or not,
-   * because a later set only mutates the run; upgrade to a wake-up from the
-   * store if idle frames ever matter.
+   * flag or L0. It stops once every held axis has settled (nothing to send),
+   * and the watch on the held axes below wakes it when one starts again.
    */
   function axisTick(ts: number) {
     axisRaf = null
@@ -361,7 +406,10 @@ export function useMotionEngine() {
     const dt = clamp((ts - (axisLastTs ?? ts)) / 1000, 0, 0.1)
     axisLastTs = ts
     const { depthFactor, rateFactor } = knobFactors()
-    driveHeld(dt, 0, depthFactor, rateFactor)
+    if (!driveHeldSafely(dt, 0, depthFactor, rateFactor)) {
+      axisLastTs = null
+      return
+    }
     axisRaf = requestFrame(axisTick, DEVICE_BACKSTOP_MS)
   }
 
@@ -487,7 +535,7 @@ export function useMotionEngine() {
     lastPhase = phase
     slowPhase = (slowPhase + step + 4 * TAU) % (4 * TAU)
 
-    driveHeld(dt, step, depthFactor, rateFactor)
+    driveHeldSafely(dt, step, depthFactor, rateFactor)
     const held = toRaw(motion.heldAxes)
 
     // Linked axes follow the stroke as it was their delay ago (a lead can't
@@ -501,7 +549,7 @@ export function useMotionEngine() {
       const history = source === 'L0' ? strokeHistory : axisHistories.get(source)
       const at = history?.at(ts, link.delayMs) ?? null
       if (at !== null)
-        sendPosition(link.channel, linkedPosition(at, link), interval)
+        sendPosition(link.channel, easedBack(link.channel, linkedPosition(at, link), ts), interval)
     }
 
     if (motion.secondaryAxes) {
@@ -517,9 +565,9 @@ export function useMotionEngine() {
         depth * motion.secondaryDepth,
       )
       if (!('R0' in held) && !links.some(l => l.channel === 'R0'))
-        sendPosition('R0', twist, interval)
+        sendPosition('R0', easedBack('R0', twist, ts), interval)
       if (!('R1' in held) && !links.some(l => l.channel === 'R1'))
-        sendPosition('R1', roll, interval)
+        sendPosition('R1', easedBack('R1', roll, ts), interval)
     }
 
     if (motion.vibrateFromIntensity)
@@ -606,7 +654,9 @@ export function useMotionEngine() {
       stop(!funscriptBusy.value)
   }, { immediate: true })
 
-  watch(() => Object.keys(motion.heldAxes).length, syncAxisLoop, { immediate: true })
+  // A held axis that starts, stills or is given back may need frames again:
+  // through the store, so the per-frame stepping (on the raw runs) triggers nothing.
+  watch(() => Object.entries(motion.heldAxes).map(([ch, h]) => `${ch}:${h.run.mode}:${h.releasing ? 1 : 0}`).join(' '), syncAxisLoop, { immediate: true })
 
   return {
     start,

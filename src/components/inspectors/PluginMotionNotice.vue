@@ -5,8 +5,10 @@ import { useMotionStore } from '~/stores/motionStore'
 import { usePluginStore } from '~/stores/pluginStore'
 
 // What plugins are doing with the device, in one place: the ones moving the
-// stroke or extra axes (and a way to take them back), and the ones a stop is
-// keeping off. Extra axes move without the generator, so nothing else says so.
+// stroke or extra axes, or holding an axis at rest (and a way to take them
+// back), and the ones a stop is keeping off. Extra axes move without the
+// generator, and a held axis keeps the user's links and secondary axes off it,
+// so nothing else says so.
 const device = useDeviceStore()
 const motion = useMotionStore()
 const pluginStore = usePluginStore()
@@ -17,17 +19,24 @@ interface Row { key: string, text: string, action: string, label: string, run: (
 
 const rows = computed(() => {
   const out: Row[] = []
-  // Who moves what: the stroke's holder, and the owners of moving axes.
+  // Who moves or holds what: the stroke's holder, and the owners of held axes
+  // (not the ones on their way back).
   const holder = pluginStore.motionHolder?.id
-  const moving = new Map<string, string[]>(holder ? [[holder, []]] : [])
-  for (const channel of motion.movingAxes) {
-    const { owner } = motion.heldAxes[channel]
-    moving.set(owner, [...(moving.get(owner) ?? []), device.axisConfigs[channel]?.label ?? channel])
+  const owners = new Map<string, { moving: string[], resting: string[] }>(holder ? [[holder, { moving: [], resting: [] }]] : [])
+  for (const [channel, held] of Object.entries(motion.heldAxes)) {
+    if (held.releasing)
+      continue
+    const axes = owners.get(held.owner) ?? { moving: [], resting: [] }
+    ;(held.run.mode === 'run' ? axes.moving : axes.resting).push(device.axisConfigs[channel]?.label ?? channel)
+    owners.set(held.owner, axes)
   }
-  for (const [id, axes] of moving) {
+  for (const [id, { moving, resting }] of owners) {
     const stroke = id === holder ? 'your device' : ''
-    const text = `${nameOf(id)} is moving ${[stroke, axes.join(', ')].filter(Boolean).join(', with ')}`
-    out.push({ key: `moving ${id}`, text, action: 'Take it back', label: `Take it back from ${nameOf(id)}`, run: () => pluginStore.stopPlugin(id) })
+    const parts = [
+      stroke || moving.length ? `is moving ${[stroke, moving.join(', ')].filter(Boolean).join(', with ')}` : '',
+      resting.length ? `${stroke || moving.length ? 'holding' : 'is holding'} ${resting.join(', ')} at rest` : '',
+    ].filter(Boolean)
+    out.push({ key: `moving ${id}`, text: `${nameOf(id)} ${parts.join(', and ')}`, action: 'Take it back', label: `Take it back from ${nameOf(id)}`, run: () => pluginStore.stopPlugin(id) })
   }
   for (const id of motion.stoppedPlugins)
     out.push({ key: `stopped ${id}`, text: `${nameOf(id)} is stopped and can't move your device`, action: 'Allow', label: `Allow ${nameOf(id)} to move your device again`, run: () => motion.allowPlugin(id) })

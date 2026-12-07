@@ -396,7 +396,7 @@ export interface MotionControl {
    */
   release: () => void
   readonly active: boolean
-  /** The extra axes (API 13); absent on a playhound without them. */
+  /** The extra axes (API 13); absent on a playhound without them. One per plugin: every take() hands out the same control until it ends. */
   axes?: AxisControl
 }
 

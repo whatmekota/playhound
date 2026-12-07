@@ -6,6 +6,7 @@ import { nextTick } from 'vue'
 // The engine's own wiring is under test, not the axis maths (test/pluginApi13):
 // a stand-in that swings while running and eases home when still.
 vi.mock('~/plugins/api13', () => ({
+  HOME_MS: 600,
   stepAxis: vi.fn((run: any, limits: any, _strokeStep: number, dt: number) => {
     run.pos ??= limits.home
     run.cycles += dt
@@ -23,8 +24,10 @@ vi.mock('~/plugins/api13', () => ({
 
 const sent: [string, number][] = []
 const homed: (ReadonlySet<string> | undefined)[] = []
+const lastSent = await vi.hoisted(async () => ({}) as Record<string, number>)
 vi.mock('~/composables/useTCode', () => ({
   addAxisListener: () => () => {},
+  axisPosition: lastSent,
   useTCode: () => ({
     sendPosition: (ch: string, pos: number) => void sent.push([ch, pos]),
     homeAllAxes: (_ms: number, skip?: ReadonlySet<string>) => void homed.push(skip),
@@ -68,6 +71,7 @@ vi.mock('~/composables/useVideoBeat', () => ({
 vi.mock('~/composables/useVideoSync', () => ({ useDeviceLatency: () => ({ value: 0 }) }))
 
 const { useMotionEngine } = await import('~/composables/useMotionEngine')
+const { stepAxis } = await import('~/plugins/api13')
 const { useMotionStore } = await import('~/stores/motionStore')
 const { useSafetyStore } = await import('~/stores/safetyStore')
 const { usePlayerStore } = await import('~/stores/playerStore')
@@ -86,6 +90,8 @@ describe('held axes in the motion engine', () => {
     sent.length = 0
     homed.length = 0
     activeScripts.length = 0
+    for (const k of Object.keys(lastSent))
+      delete lastSent[k]
     queued = new Map()
     motion = useMotionStore()
     motion.source = 'manual'
@@ -181,7 +187,10 @@ describe('held axes in the motion engine', () => {
     activeScripts.push({})
     usePlayerStore().isPlaying = true
     await nextTick()
-    entry.run.mode = 'run'
+    frames(1)
+    // As a set does: through the store, which wakes the loop that had settled.
+    motion.heldAxes.R2.run.mode = 'run'
+    await nextTick()
     frames(3)
     expect(entry.run.mode).toBe('still')
   })
@@ -254,5 +263,84 @@ describe('held axes in the motion engine', () => {
     expect(motion.heldAxes).toEqual({})
     await nextTick()
     expect(queued.size).toBe(0)
+  })
+
+  it('leaves a just-stilled axis to a move home sent meanwhile (panic, idle stop, send to rest)', async () => {
+    const entry = held()
+    motion.heldAxes = { R2: entry }
+    await nextTick()
+    frames(3)
+    sent.length = 0
+    motion.heldAxes.R2.run.mode = 'still'
+    lastSent.R2 = 0.5
+    frames(5)
+    expect(to('R2')).toHaveLength(0)
+    expect(entry.run.pos).toBe(0.5)
+  })
+
+  it('stops its loop once every held axis has settled, and a set through the store wakes it', async () => {
+    const entry = held()
+    motion.heldAxes = { R2: entry }
+    await nextTick()
+    frames(2)
+    motion.heldAxes.R2.run.mode = 'still'
+    await nextTick()
+    frames(30)
+    expect(queued.size).toBe(0)
+    const settledAt = sent.length
+    frames(5)
+    expect(sent).toHaveLength(settledAt)
+    expect(motion.heldAxes.R2).toBeDefined()
+    motion.heldAxes.R2.run.mode = 'run'
+    await nextTick()
+    expect(queued.size).toBe(1)
+    frames(2)
+    expect(sent.length).toBe(settledAt + 2)
+  })
+
+  it('wakes to remove a settled axis that is given back', async () => {
+    motion.heldAxes = { R2: held('p', false, 'still') }
+    await nextTick()
+    frames(2)
+    expect(queued.size).toBe(0)
+    motion.heldAxes.R2.releasing = true
+    await nextTick()
+    frames(1)
+    expect(motion.heldAxes).toEqual({})
+  })
+
+  it('keeps the stroke going when driving a plugin axis throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(stepAxis).mockImplementationOnce(() => {
+      throw new Error('broken')
+    })
+    motion.enabled = true
+    motion.heldAxes = { R2: held() }
+    await nextTick()
+    frames(4)
+    expect(to('L0')).toHaveLength(4)
+    expect(to('R2')).toHaveLength(3)
+    expect(error).toHaveBeenCalledTimes(1)
+    error.mockRestore()
+  })
+
+  it('a link given back eases in from where the channel was, instead of jumping', async () => {
+    motion.axisLinks = [{ channel: 'R1', on: true, source: 'L0', delayMs: 0, amount: 1, invert: false } as any]
+    motion.enabled = true
+    await nextTick()
+    frames(3)
+    const own = to('R1').at(-1)![1]
+    // The plugin held R1 and left it far from where the link has it.
+    lastSent.R1 = own > 0.5 ? 0.05 : 0.95
+    motion.heldAxes = { R1: held('p', true, 'still') }
+    await nextTick()
+    sent.length = 0
+    frames(1)
+    expect(motion.heldAxes).toEqual({})
+    frames(1)
+    expect(Math.abs(to('R1')[0][1] - lastSent.R1)).toBeLessThan(0.05)
+    frames(40)
+    // Then it follows the stroke again, as the link has it.
+    expect(to('R1').at(-1)![1]).toBeCloseTo(to('L0').at(-1)![1], 6)
   })
 })

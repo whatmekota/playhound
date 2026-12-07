@@ -12,6 +12,8 @@ import { useGamepad } from '~/composables/useGamepad'
 import { useRemoteHost } from '~/composables/useRemoteHost'
 import { useRules } from '~/composables/useRules'
 import { useSafety } from '~/composables/useSafety'
+import { axisPosition } from '~/composables/useTCode'
+import { axisSettled } from '~/plugins/api13'
 import { readManifest } from '~/plugins/manifest'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -178,6 +180,11 @@ describe('plugin axes', () => {
     safety.panicked = true
     expect(motion.heldAxes.R0.run.mode).toBe('still')
     expect(motion.heldAxes.R1.run.mode).toBe('still')
+    // Parked at home and given back: nothing more is sent, panic's own move home stands.
+    for (const ch of ['R0', 'R1']) {
+      expect(axisSettled(motion.heldAxes[ch].run, 0.5)).toBe(true)
+      expect(motion.heldAxes[ch].releasing).toBe(true)
+    }
     a.set('R0', { spm: 60 })
     a.set('L1', { spm: 60 })
     expect(motion.heldAxes.R0.run.mode).toBe('still')
@@ -217,6 +224,39 @@ describe('plugin axes', () => {
     expect(motion.heldAxes.R0.releasing).toBe(true)
     a.set('R0', { spm: 30 })
     expect(motion.heldAxes.R0.run.mode).toBe('still')
+  })
+
+  it('starts a channel from where it was last sent, a new hold and one that starts again', async () => {
+    const { motion } = setup()
+    const a = take(await plugin()).axes!
+    axisPosition.R0 = 0.9
+    a.set('R0', { spm: 30, depth: 0.5 })
+    expect(motion.heldAxes.R0.run).toMatchObject({ pos: 0.9, center: 0.9, depth: 0 })
+    a.still('R0')
+    axisPosition.R0 = 0.2
+    a.set('R0', { spm: 30 })
+    expect(motion.heldAxes.R0.run).toMatchObject({ mode: 'run', pos: 0.2, center: 0.2 })
+    delete axisPosition.R0
+  })
+
+  it('one axes control per plugin: every take hands out the same one, and taking again re-opens a channel it gave back', async () => {
+    const { motion } = setup()
+    const ctx = await plugin()
+    const first = take(ctx, { stroke: false })
+    expect(take(ctx, { stroke: false }).axes).toBe(first.axes)
+    expect(take(ctx).axes).toBe(first.axes)
+    first.axes!.set('R0', { spm: 30, depth: 0.5 })
+    first.axes!.release('R0')
+    first.axes!.set('R0', { spm: 30, depth: 0.5 })
+    expect(motion.heldAxes.R0.releasing).toBe(true)
+    take(ctx, { stroke: false })
+    first.axes!.set('R0', { spm: 30, depth: 0.5 })
+    expect(motion.heldAxes.R0.run.mode).toBe('run')
+    // Ended, the next take gives a fresh one.
+    first.release()
+    const next = take(ctx, { stroke: false })
+    expect(next.axes).not.toBe(first.axes)
+    expect(next.active).toBe(true)
   })
 
   it('shares held channels between a take() and a take({ stroke: false }) of one plugin', async () => {
@@ -524,6 +564,20 @@ describe('plugin axes safety', () => {
     expect(motion.heldAxes.R0.run.mode).toBe('still')
     expect(motion.enabled).toBe(false)
     expect(button.text()).toBe('Start')
+  })
+
+  it('the notice also names an axis a plugin holds at rest, which keeps the links and secondary axes off it', async () => {
+    const { motion, axes } = await swinging()
+    axes.still('R0')
+    const w = mount(PluginMotionNotice)
+    mounted.push(w)
+    expect(w.text()).toContain('Plugin demo is holding Twist at rest')
+    axes.set('R1', { spm: 30, depth: 0.5 })
+    await nextTick()
+    expect(w.text()).toContain('Plugin demo is moving Roll, and holding Twist at rest')
+    await w.get('button[aria-label="Take it back from Plugin demo"]').trigger('click')
+    expect(motion.heldAxes.R0.releasing).toBe(true)
+    expect(w.text()).not.toContain('holding')
   })
 
   it('the notice shows nothing while no axis moves', async () => {

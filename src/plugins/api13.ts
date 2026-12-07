@@ -118,28 +118,47 @@ export function cleanAxisTarget(raw: unknown): AxisTarget {
   return out
 }
 
-/** A fresh run for a channel: still, at home, depth 0. */
-export function newAxisRun(home: number): AxisRun {
+/** Where an axis was last sent, 0–1, if that is known; null otherwise. */
+const startAt = (at: unknown): number | null => typeof at === 'number' && Number.isFinite(at) ? clamp(at, 0, 1) : null
+
+/**
+ * A fresh run for a channel: still, depth 0, and where the axis is (`at`, the
+ * last position sent on it: a link's, the secondary axes', a script's), so
+ * taking a channel over never jumps it. Without `at` it starts from home.
+ */
+export function newAxisRun(home: number, at?: number): AxisRun {
   const h = clamp(finite(home, 0.5), 0, 1)
+  const from = startAt(at)
   return {
     goal: { spm: 0, ratio: null, depth: 0, center: h, shape: 'sine', phase: 0 },
     mode: 'still',
     spm: 0,
     depth: 0,
-    center: h,
+    center: from ?? h,
     cycles: 0,
     offset: 0,
-    pos: null,
+    pos: from,
     shape: 'sine',
     prevShape: 'sine',
     blend: 1,
   }
 }
 
-/** Merge a cleaned target into the run: omitted fields keep their value, the mode becomes 'run'. */
-export function applyAxisTarget(run: AxisRun, target: AxisTarget): void {
+/**
+ * Merge a cleaned target into the run: omitted fields keep their value, the
+ * mode becomes 'run'. `at` is where the axis was last sent: a run that starts
+ * again from still starts there, not where it last stood itself (a script or
+ * a link may have moved the channel since).
+ */
+export function applyAxisTarget(run: AxisRun, target: AxisTarget, at?: number): void {
   const g = run.goal
   const wasStill = run.mode === 'still'
+  const from = wasStill ? startAt(at) : null
+  if (from !== null) {
+    run.pos = from
+    run.center = from
+    run.depth = 0
+  }
   // Ratio rule: a target with `ratio` switches ratio mode on; one with `spm` and no `ratio` switches it off; neither keeps the mode.
   if (target.spm !== undefined)
     g.spm = target.spm
