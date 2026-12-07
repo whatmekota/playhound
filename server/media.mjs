@@ -121,21 +121,32 @@ function serveMega(req, res, t) {
 /** Rewrite every URI in a playlist to come back through /media/<key>/seg. */
 function rewritePlaylist(text, base, key) {
   // ffmpeg (save.mjs) turns down segments whose address does not end like one.
+  // Null for one that is no address at all: it is left as written, which
+  // fetches nothing, rather than failing the whole playlist.
   const via = (u) => {
-    const address = new URL(u, base)
+    let address
+    try {
+      address = new URL(u, base)
+    }
+    catch {
+      return null
+    }
     const ext = /\.\w{1,5}$/.exec(address.pathname)?.[0]
     const query = `u=${encodeURIComponent(address.href)}`
     return ext ? `/media/${key}/seg/s${ext}?${query}&x=${ext}` : `/media/${key}/seg?${query}`
   }
-  // A lone CR ends a line too, and an address may be written without quotes: both are rewritten.
-  return text.split(/\r\n|\r|\n/).map((line) => {
+  // Lines end where ffmpeg ends them: at a lone CR too, and at a NUL. A line
+  // read differently from ffmpeg could hide an address that is never
+  // rewritten. An address may also be written without quotes: both are rewritten.
+  return text.split(/\r\n|[\r\n\0]/).map((line) => {
     if (!line || line.startsWith('#')) {
       return line.replace(/\bURI=(?:"([^"]*)"?|([^",][^,]*))/g, (all, quoted, bare) => {
         const u = quoted ?? bare.trim()
-        return u ? `URI="${via(u)}"` : all
+        const address = u && via(u)
+        return address ? `URI="${address}"` : all
       })
     }
-    return via(line.trim())
+    return via(line.trim()) ?? line
   }).join('\n')
 }
 

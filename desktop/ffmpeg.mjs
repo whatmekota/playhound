@@ -50,7 +50,7 @@ export function buildFor(platform = process.platform, arch = process.arch) {
 
 let binDir = path.join(os.homedir(), '.playhound', 'bin')
 let installing = null
-/** The ffmpeg found last, with its version; undefined: look again. */
+/** The look for ffmpeg (lookUp), a promise; undefined: look again. */
 let found
 
 export function setBinDir(dir) {
@@ -68,40 +68,50 @@ function exec(bin, args, timeout = 15_000) {
   })
 }
 
-/** Its version, if it runs and can make H.264 (some systems' ffmpeg has no x264). */
+/** Its version and whether it can make H.264 (some systems' ffmpeg has no x264); null when it does not run. */
 async function check(bin) {
   try {
     const [v, enc] = await Promise.all([exec(bin, ['-hide_banner', '-version']), exec(bin, ['-hide_banner', '-encoders'])])
-    return /\blibx264\b/.test(enc) ? (/ffmpeg version (\S+)/.exec(v)?.[1] ?? '?') : null
+    return { bin, version: /ffmpeg version (\S+)/.exec(v)?.[1] ?? '?', x264: /\blibx264\b/.test(enc) }
   }
   catch {
     return null
   }
 }
 
-/** Our own copy, else one installed (PATH, or Homebrew's, which a Mac app's PATH leaves out); null when none. */
-async function locate() {
-  if (found !== undefined)
-    return found
-  const candidates = [own(), 'ffmpeg']
-  if (process.platform === 'darwin')
-    candidates.push('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg')
-  found = null
-  for (const bin of candidates) {
-    if (path.isAbsolute(bin) && !fs.existsSync(bin))
-      continue
-    const version = await check(bin)
-    if (version) {
-      found = { bin, version }
-      break
+/**
+ * Our own copy, else one installed (PATH, or Homebrew's, which a Mac app's
+ * PATH leaves out): `convert`, the first that makes H.264, and `remux`, the
+ * first that runs at all, which is enough to repackage a stream. Looked up
+ * once and shared, so callers at the same moment all wait for the one look.
+ */
+function lookUp() {
+  found ??= (async () => {
+    const candidates = [own(), 'ffmpeg']
+    if (process.platform === 'darwin')
+      candidates.push('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg')
+    let remux = null
+    for (const bin of candidates) {
+      if (path.isAbsolute(bin) && !fs.existsSync(bin))
+        continue
+      const f = await check(bin)
+      remux ??= f
+      if (f?.x264)
+        return { convert: f, remux }
     }
-  }
+    return { convert: null, remux }
+  })()
   return found
 }
 
-/** The ffmpeg to run, for the proxy's stream saving: our own copy, else an installed one; null when none. */
+/** The ffmpeg for converting, with its version; null when none. */
+async function locate() {
+  return (await lookUp()).convert
+}
+
+/** The ffmpeg to run for the proxy's stream saving (nothing is encoded, so any will do); null when none. */
 export async function binPath() {
-  return (await locate())?.bin ?? null
+  return (await lookUp()).remux?.bin ?? null
 }
 
 export async function status() {

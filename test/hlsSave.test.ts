@@ -7,14 +7,16 @@ import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // No ffmpeg runs: spawn hands back a stand-in the test drives. The proxy itself is real, on localhost.
-const ff = vi.hoisted(() => ({ there: true, runs: [] as any[], playlist: '', body: '' }))
+const ff = vi.hoisted(() => ({ there: true, x264: true, looks: 0, runs: [] as any[], playlist: '', body: '' }))
 vi.mock('node:child_process', async () => {
   const { EventEmitter } = await import('node:events')
   const { PassThrough } = await import('node:stream')
-  const execFile = (_bin: string, _args: string[], _opts: unknown, done: (err: Error | null, out: string, errOut: string) => void) =>
-    done(ff.there ? null : new Error('ENOENT'), 'ffmpeg version 7.0 libx264', '')
-  const spawn = (bin: string, args: string[]) => {
-    const proc: any = Object.assign(new EventEmitter(), { bin, args, out: args.at(-1), stdout: new PassThrough(), stderr: new PassThrough(), killed: false })
+  const execFile = (_bin: string, args: string[], _opts: unknown, done: (err: Error | null, out: string, errOut: string) => void) => {
+    ff.looks++
+    setImmediate(() => done(ff.there ? null : new Error('ENOENT'), args.includes('-encoders') ? (ff.x264 ? ' V..... libx264' : ' V..... mpeg4') : 'ffmpeg version 7.0', ''))
+  }
+  const spawn = (bin: string, args: string[], opts: any) => {
+    const proc: any = Object.assign(new EventEmitter(), { bin, args, env: opts?.env, out: args.at(-1), stdout: new PassThrough(), stderr: new PassThrough(), killed: false })
     proc.kill = () => {
       proc.killed = true
       setImmediate(() => proc.emit('close', null))
@@ -46,6 +48,8 @@ const app = () => import('../desktop/ffmpeg.mjs' as string)
 beforeEach(async () => {
   vi.resetModules()
   ff.there = true
+  ff.x264 = true
+  ff.looks = 0
   ff.runs.length = 0
   ff.body = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg-1.ts?sig=a.b\n#EXT-X-ENDLIST'
   // No copy of the app's own, whatever this PC has.
@@ -134,14 +138,126 @@ describe('saving an HLS source', () => {
     expect(error).not.toContain(hls.url.split('/media/')[1])
   })
 
-  it('videos an earlier run left behind are removed, and nothing else', async () => {
+  it('what an earlier run left behind goes once it is a day old, and nothing else', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-sweep-'))
-    for (const name of ['playhound-save-abc_1-2.mp4', 'holiday.mp4'])
-      fs.writeFileSync(path.join(dir, name), 'x')
+    for (const name of ['playhound-save-old', 'playhound-save-new', 'holiday']) {
+      fs.mkdirSync(path.join(dir, name))
+      fs.writeFileSync(path.join(dir, name, 'video.mp4'), 'x')
+    }
+    const dayAgo = new Date(Date.now() - 25 * 60 * 60_000)
+    for (const p of [path.join(dir, 'playhound-save-old', 'video.mp4'), path.join(dir, 'playhound-save-old'), path.join(dir, 'holiday')])
+      fs.utimesSync(p, dayAgo, dayAgo)
     const { sweepSaved } = await import('../server/save.mjs' as string)
     sweepSaved(dir)
-    expect(fs.readdirSync(dir)).toEqual(['holiday.mp4'])
+    expect(fs.readdirSync(dir).sort()).toEqual(['holiday', 'playhound-save-new'])
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('each save has a folder of its own, private to the user', async () => {
+    await status(here((await sources())[0].save))
+    const folder = path.dirname(ff.runs[0].out)
+    expect(path.basename(folder)).toMatch(/^playhound-save-/)
+    expect(path.dirname(folder)).toBe(os.tmpdir())
+    if (process.platform !== 'win32')
+      expect(fs.statSync(folder).mode & 0o777).toBe(0o700)
+    ff.runs[0].kill()
+  })
+
+  it('ffmpeg gives up on a read that hangs, and can reach nothing but the proxy', async () => {
+    const was = process.env.HTTPS_PROXY
+    process.env.HTTPS_PROXY = 'http://proxy.invalid:8080'
+    try {
+      await status(here((await sources())[0].save))
+    }
+    finally {
+      if (was === undefined)
+        delete process.env.HTTPS_PROXY
+      else
+        process.env.HTTPS_PROXY = was
+    }
+    const { args, env } = ff.runs[0]
+    expect(args.slice(args.indexOf('-rw_timeout'), args.indexOf('-rw_timeout') + 2)).toEqual(['-rw_timeout', '30000000'])
+    expect(args.indexOf('-rw_timeout')).toBeLessThan(args.indexOf('-i'))
+    expect(args).not.toContain('+faststart')
+    expect(Object.keys(env).filter(k => /^(?:(?:https?|all)_proxy|no_proxy)$/i.test(k)).sort()).toEqual(['http_proxy', 'no_proxy'])
+    expect([env.http_proxy, env.no_proxy]).toEqual(['http://127.0.0.1:9', '127.0.0.1'])
+  })
+
+  it('a save that stops growing, or grows past the cap, is stopped with a reason', async () => {
+    const { limits } = await import('../server/save.mjs' as string)
+    const was = { ...limits }
+    try {
+      limits.stallMs = 60
+      const save = here((await sources())[0].save)
+      await status(save)
+      await vi.waitFor(() => expect(ff.runs[0].killed).toBe(true))
+      await settle()
+      expect((await status(save)).error).toMatch(/stopped sending/)
+      expect(fs.existsSync(path.dirname(ff.runs[0].out))).toBe(false)
+
+      limits.stallMs = 60_000
+      limits.maxBytes = 100
+      await status(save)
+      ff.runs[1].stdout.write('total_size=101\n')
+      await settle()
+      expect(ff.runs[1].killed).toBe(true)
+      expect((await status(save)).error).toMatch(/doesn't seem to end/)
+    }
+    finally {
+      Object.assign(limits, was)
+    }
+  })
+
+  it('a finished file that went missing is a plain 404, and the job goes', async () => {
+    const save = here((await sources())[0].save)
+    await status(save)
+    const [run] = ff.runs
+    run.emit('close', 0)
+    expect(await status(save)).toMatchObject({ state: 'ready' })
+    const res = await fetch(`${save}/file`, { headers: origin })
+    expect(res.status).toBe(404)
+    // Asking again starts a new one.
+    await status(save)
+    expect(ff.runs).toHaveLength(2)
+    ff.runs[1].kill()
+  })
+
+  it('without ffmpeg, asking to save says so and starts nothing', async () => {
+    const [hls] = await sources()
+    ff.there = false
+    ;(await app()).setBinDir('no-such-folder')
+    expect(await status(`${here(hls.url)}/save`)).toMatchObject({ state: 'error', error: expect.stringContaining('needs ffmpeg') })
+    expect(ff.runs).toHaveLength(0)
+  })
+
+  it('an ffmpeg that cannot make H.264 still saves (nothing is encoded), and one look serves everyone', async () => {
+    ff.x264 = false
+    const ffmpeg = await app()
+    // Somewhere that is not there, so only the ffmpeg on PATH is looked at.
+    ffmpeg.setBinDir(path.join(os.tmpdir(), 'ph-no-such-folder'))
+    const [a, b, s] = await Promise.all([ffmpeg.binPath(), ffmpeg.binPath(), ffmpeg.status()])
+    expect([a, b]).toEqual(['ffmpeg', 'ffmpeg'])
+    expect(s.installed).toBe(false)
+    // -version and -encoders, once.
+    expect(ff.looks).toBe(2)
+  })
+
+  it('a NUL ends a playlist line, as it does for ffmpeg, so an address after one is rewritten too', async () => {
+    ff.body = '#EXTM3U\n#EXTINF:4,\0http://elsewhere.invalid/hidden.ts\n#EXT-X-ENDLIST'
+    const [hls] = await sources()
+    const text = await (await fetch(here(hls.url))).text()
+    expect(text).not.toContain('\0')
+    expect(text).toMatch(/^\/media\/[\w-]+\/seg\/s\.ts\?u=http%3A%2F%2Felsewhere\.invalid%2Fhidden\.ts/m)
+  })
+
+  it('an address that is no address is left as written, and the rest still plays', async () => {
+    ff.body = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=http://[oops,IV=0x1\n#EXTINF:4,\nseg-1.ts\n#EXT-X-ENDLIST'
+    const [hls] = await sources()
+    const res = await fetch(here(hls.url))
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(text).toContain('URI=http://[oops,IV=0x1')
+    expect(text).toMatch(/^\/media\/[\w-]+\/seg\/s\.ts\?u=/m)
   })
 
   it('a playlist address written without quotes goes through the proxy too', async () => {
