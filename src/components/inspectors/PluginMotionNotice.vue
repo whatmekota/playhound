@@ -5,8 +5,8 @@ import { useMotionStore } from '~/stores/motionStore'
 import { usePluginStore } from '~/stores/pluginStore'
 
 // What plugins are doing with the device, in one place: the ones moving the
-// stroke or extra axes, or holding an axis at rest (and a way to take them
-// back), and the ones a stop is keeping off. Extra axes move without the
+// stroke or extra axes, or holding an axis at rest (and a way to stop
+// each), and the ones a stop is keeping off. Extra axes move without the
 // generator, and a held axis keeps the user's links and secondary axes off it,
 // so nothing else says so.
 const device = useDeviceStore()
@@ -36,7 +36,7 @@ const rows = computed(() => {
       stroke || moving.length ? `is moving ${[stroke, moving.join(', ')].filter(Boolean).join(', with ')}` : '',
       resting.length ? `${stroke || moving.length ? 'holding' : 'is holding'} ${resting.join(', ')} at rest` : '',
     ].filter(Boolean)
-    out.push({ key: `moving ${id}`, text: `${nameOf(id)} ${parts.join(', and ')}`, action: 'Take it back', label: `Take it back from ${nameOf(id)}`, run: () => pluginStore.stopPlugin(id) })
+    out.push({ key: `moving ${id}`, text: `${nameOf(id)} ${parts.join(', and ')}`, action: `Stop ${nameOf(id)}`, label: `Stop ${nameOf(id)}`, run: () => pluginStore.stopPlugin(id) })
   }
   for (const id of motion.stoppedPlugins)
     out.push({ key: `stopped ${id}`, text: `${nameOf(id)} is stopped and can't move your device`, action: 'Allow', label: `Allow ${nameOf(id)} to move your device again`, run: () => motion.allowPlugin(id) })

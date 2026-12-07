@@ -35,6 +35,8 @@ export const useSafetyStore = defineStore('safety', () => {
     wasMuted: boolean
     /** Plugins were held by a stop before the panic: resuming leaves them held. */
     pluginsHeld?: boolean
+    /** The app lock took the stroke or an axis off a plugin: unlocking keeps plugins held. */
+    cutPlugin?: boolean
   } | null>(null)
 
   function remember(state: NonNullable<typeof suspended.value>) {

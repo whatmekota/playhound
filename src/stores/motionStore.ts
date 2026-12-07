@@ -29,6 +29,9 @@ export const MOTION_SOURCES: { id: MotionSourceId, label: string, hint: string }
 /** Waveform used to turn the stroke phase into a position. */
 export type StrokeShape = 'sine' | 'ease' | 'pulse' | 'saw' | 'sharp'
 
+/** What keeps a plugin off the device: the user stopped it, a Stop holds all, or the app lock does. */
+export type PluginBlock = 'stopped' | 'stop' | 'lock'
+
 /** The speed ceiling's range: up to CEILING_MAX normally, CEILING_MAX_UNLOCKED once the user unlocks it. */
 export const CEILING_MAX = 240
 export const CEILING_MAX_UNLOCKED = 400
@@ -65,8 +68,24 @@ export const useMotionStore = defineStore('motion', () => {
   /** Ids of the plugins the user stopped one by one; only their own Allow lifts it. */
   const stoppedPlugins = ref<string[]>([])
 
+  // A refusal met on the user's own click or key is asked about there and then
+  // (PluginBlockPrompt). One at a time.
+  const asking = ref<{ id: string, why: PluginBlock } | null>(null)
+  /** The event a prompt was answered in, or a Stop was made in: it asks nothing more. */
+  let settled: Event | undefined
+
+  function closeAsk() {
+    settled = window.event
+    asking.value = null
+  }
+
+  /** The hold is the app lock's, not a Stop's: only the words differ. */
+  let heldByLock = false
+
   /** Hold plugins off and still every axis one is moving. */
-  function holdPlugins() {
+  function holdPlugins(byLock = false) {
+    closeAsk()
+    heldByLock = byLock
     for (const ch of movingAxes.value)
       noteHeld(heldAxes.value[ch].owner)
     pluginsHeld.value = true
@@ -97,6 +116,7 @@ export const useMotionStore = defineStore('motion', () => {
   }
 
   function stopPlugin(id: string) {
+    closeAsk()
     if (!stoppedPlugins.value.includes(id))
       stoppedPlugins.value = [...stoppedPlugins.value, id]
     stillHeldAxes(id)
@@ -108,6 +128,8 @@ export const useMotionStore = defineStore('motion', () => {
 
   /** A plugin was removed: it leaves the notice, stopped or held. */
   function forgetPlugin(id: string) {
+    if (asking.value?.id === id)
+      closeAsk()
     allowPlugin(id)
     heldPlugins.value = heldPlugins.value.filter(x => x !== id)
   }
@@ -125,6 +147,21 @@ export const useMotionStore = defineStore('motion', () => {
       return true
     noteHeld(id)
     return false
+  }
+
+  /** What keeps this plugin off now, or null. */
+  function blockOf(id: string): PluginBlock | null {
+    if (stoppedPlugins.value.includes(id))
+      return 'stopped'
+    if (!pluginsHeld.value)
+      return null
+    return heldByLock ? 'lock' : 'stop'
+  }
+
+  function askToAllow(id: string) {
+    const why = blockOf(id)
+    if (why && !asking.value && window.event !== settled)
+      asking.value = { id, why }
   }
 
   // ─── Safety limits ────────────────────────────────────────────────────────
@@ -339,6 +376,10 @@ export const useMotionStore = defineStore('motion', () => {
     allowPlugin,
     noteHeld,
     mayPluginMove,
+    asking,
+    blockOf,
+    askToAllow,
+    closeAsk,
     forgetPlugin,
     maxSpm,
     ceilingUnlocked,

@@ -195,13 +195,19 @@ again doesn't change it. It lasts until the user presses Start (in the panel,
 on the gamepad or the phone), starts a mood, or presses Allow in the Motion
 panel.
 
-Panic and the app lock hold plugins the same way while they last. Resuming
-from a panic puts the hold back as it was before it; unlocking the app leaves
-plugins held until the user starts again. The latency test holds plugins only
-while it runs: a control you held is released, and afterwards the hold is as
-it was before the test.
+Panic and the app lock refuse plugins the same way while they last. Resuming
+from a panic puts the hold back as it was before it. Unlocking the app leaves
+plugins held only if the lock cut one off (it had the stroke or an extra
+axis), or if they were held already; otherwise they are free, as after a start
+without a lock. The latency test holds plugins only while it runs: a control
+you held is released, and afterwards the hold is as it was before the test.
 
-**Take it back** in the Motion panel stops one plugin: that plugin gets `null`
+When `motion.take()` or `motion.direct()` is refused while a click or key of
+the user's is being handled, playhound asks them there and then: **Allow** or
+**Not now**. So call it straight from your handler, not after an `await` or a
+timer. Allow starts nothing: ask for the stroke again afterwards.
+
+**Stop** and the plugin's name, in the Motion panel, stops one plugin: that plugin gets `null`
 until the user presses Allow for it, or switches it on again in Plugins
 (removing it forgets it too). A plugin that has been switched off gets `null`
 too. Nothing tells you when a stop lifts, so call `take()` or `direct()` when
@@ -1001,7 +1007,7 @@ written to get round them: only install plugins you trust.
   `take()` returning `null` until the user starts again. The Motion panel's
   Start/Stop button, shown for a generated source, says Stop while a plugin
   moves axes.
-- **Take it back**, in the Motion panel's notice that names who is moving which
+- **Stop** and the plugin's name, in the Motion panel's notice that names who is moving which
   axes and who holds one at rest, does the same for that one plugin, until the
   user presses Allow for it, switches it on again or restarts playhound.
 - **A playing script.** While a script plays, `set` is ignored. Channels the

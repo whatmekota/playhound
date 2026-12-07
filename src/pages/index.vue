@@ -5,6 +5,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch,
 import OsrEmulator from '~/components/device/OsrEmulator.vue'
 import ScriptEditor from '~/components/editor/ScriptEditor.vue'
 import UnsavedEditsModal from '~/components/editor/UnsavedEditsModal.vue'
+import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
 import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
 import ConvertModal from '~/components/library/ConvertModal.vue'
 import DeleteScriptsModal from '~/components/library/DeleteScriptsModal.vue'
@@ -673,6 +674,8 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <ConvertModal />
     <BulkInfoModal />
     <DeleteScriptsModal />
+    <!-- After the other dialogs, so it opens over one a plugin was clicked in. -->
+    <PluginBlockPrompt />
 
     <!-- Floating windows over whichever view is open -->
     <OsrEmulator v-if="ui.isFloatingOpen('emulator')" />
