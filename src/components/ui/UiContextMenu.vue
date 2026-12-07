@@ -15,6 +15,8 @@ import UiMenu from './UiMenu.vue'
 const model = defineModel<{ x: number, y: number, items: MenuItem[] } | null>({ default: null })
 const el = ref<HTMLElement | null>(null)
 const pos = ref({ x: 0, y: 0 })
+// Never taller than the window: a long menu (or a big interface size on a phone) scrolls instead of running off it.
+const maxH = ref(0)
 
 function close() {
   model.value = null
@@ -34,12 +36,13 @@ function onKey(e: KeyboardEvent) {
 watch(model, async (m) => {
   if (m) {
     pos.value = { x: m.x, y: m.y }
+    maxH.value = Math.max(120, window.innerHeight - 16)
     await nextTick()
     const r = el.value?.getBoundingClientRect()
     if (r) {
       pos.value = {
-        x: Math.min(m.x, window.innerWidth - r.width - 8),
-        y: Math.min(m.y, window.innerHeight - r.height - 8),
+        x: Math.max(8, Math.min(m.x, window.innerWidth - r.width - 8)),
+        y: Math.max(8, Math.min(m.y, window.innerHeight - r.height - 8)),
       }
     }
     document.addEventListener('pointerdown', onDown, true)
@@ -70,9 +73,9 @@ useAndroidBack(() => !!model.value, close)
         v-if="model"
         ref="el"
         data-ui-popover
-        class="p-1 pop fixed z-[1100]"
+        class="p-1 overscroll-contain pop fixed z-[1100] overflow-y-auto"
         style="transform-origin: top left; --pop-dy: 0"
-        :style="{ left: `${pos.x}px`, top: `${pos.y}px` }"
+        :style="{ left: `${pos.x}px`, top: `${pos.y}px`, maxHeight: `${maxH}px` }"
         @contextmenu.prevent
       >
         <UiMenu :items="model.items" @done="close" />
