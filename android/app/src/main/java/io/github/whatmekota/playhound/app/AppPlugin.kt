@@ -21,6 +21,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -208,8 +210,8 @@ class AppPlugin : Plugin() {
     /**
      * The bars as they should be now. Main thread.
      *
-     * Capacitor's SystemBars keeps the page clear of the bars with padding on
-     * the window's decor view, so what shows behind them is that view's
+     * The page is kept clear of the bars with padding on the window's decor
+     * view (keepPageRoom), so what shows behind them is that view's
      * background (every app draws edge to edge on Android 15 and newer);
      * older Androids paint the bars in their own colour over it. Both get
      * the same. In the player's fullscreen it is black, for the edges a
@@ -237,12 +239,53 @@ class AppPlugin : Plugin() {
             bars.hide(WindowInsetsCompat.Type.systemBars())
         }
         else bars.show(WindowInsetsCompat.Type.systemBars())
+        // The page's room depends on whether they are hidden (keepPageRoom).
+        decor.requestApplyInsets()
+    }
+
+    /**
+     * The page's room in the window, as padding on the decor view: clear of
+     * the status and navigation bars and of a camera cutout, and of the
+     * keyboard while it is up. Capacitor's SystemBars does this too (its
+     * "css" insets handling, the default: the page has no viewport-fit=cover,
+     * so it never hands the insets to the page instead), and this takes its
+     * place for one difference. While the bars are hidden (the setting, the
+     * player's fullscreen) they leave the page alone: a swipe in from the
+     * edge shows them for a moment, a phone that reported them as there for
+     * that moment got the page squeezed by their height and let go again with
+     * every swipe, and the whole app jumped up and down (a tester, swiping on
+     * the bottom bar with the bars hidden). Now they only draw over the page
+     * for that moment, which is how Android means them. A cutout still keeps
+     * its edge clear, as before.
+     *
+     * Main thread. SystemBars sets its listener once, in its own load(),
+     * which runs before this plugin's: this one replaces it.
+     */
+    private fun keepPageRoom(act: Activity) {
+        val decor = act.window.decorView
+        val barsAndCutout = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        val ime = WindowInsetsCompat.Type.ime()
+        ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
+            val room = insets.getInsets(if (fullscreen || barsHidden) WindowInsetsCompat.Type.displayCutout() else barsAndCutout)
+            v.setPadding(room.left, room.top, room.right, if (insets.isVisible(ime)) insets.getInsets(ime).bottom else room.bottom)
+            // What the padding took is gone for the views inside. Zero rather
+            // than CONSUMED, as in SystemBars: CONSUMED keeps the WebView from
+            // working out its safe area again (crbug.com/461332423).
+            WindowInsetsCompat.Builder(insets).setInsets(barsAndCutout, Insets.NONE).build()
+        }
+        decor.requestApplyInsets()
     }
 
     override fun load() {
         // SystemBars is loaded before this plugin and also starts by setting
-        // the bars (to follow the phone's dark mode) on the main thread: after it.
-        bridge.executeOnMainThread { activity?.let { applyBars(it) } }
+        // the bars (to follow the phone's dark mode) and its insets listener:
+        // after it, on the main thread.
+        bridge.executeOnMainThread {
+            activity?.let {
+                keepPageRoom(it)
+                applyBars(it)
+            }
+        }
     }
 
     override fun handleOnConfigurationChanged(newConfig: Configuration) {

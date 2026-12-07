@@ -9,6 +9,13 @@
   /* No grey flash on every tap, no double-tap zoom delay. */
   -webkit-tap-highlight-color: transparent;
 }
+/* The page as a whole never scrolls (body is overflow: hidden, index.html)
+   or stretches, whatever is swiped: it is the window's height, and only
+   panels inside it scroll. What CSS can't stop (the browser moving it to
+   show something) lib/android/pinPage.ts undoes. */
+html.ph-android {
+  overscroll-behavior: none;
+}
 .ph-android button,
 .ph-android [role='button'],
 .ph-android a {

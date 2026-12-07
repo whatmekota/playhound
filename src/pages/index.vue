@@ -563,12 +563,15 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 
 <template>
   <div
-    class="ph-shell text-fg bg-surface-950 flex flex-col h-screen select-none overflow-hidden"
+    class="ph-shell text-fg bg-surface-950 flex flex-col h-full select-none overflow-hidden"
     @dragenter="onDragEnter"
     @dragleave="onDragLeave"
     @dragover="onDragOver"
     @drop="onDrop"
   >
+    <!-- h-full, not h-screen (100vh): exactly the window's height, as html,
+         body and #app have it, so the page has nothing to scroll by
+         (lib/android/pinPage.ts). -->
     <SplashScreen />
     <PartySplash />
     <!-- The desktop window is frameless; the page draws its title bar. -->

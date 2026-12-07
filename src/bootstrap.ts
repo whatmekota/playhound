@@ -5,6 +5,7 @@ import { routes } from 'vue-router/auto-routes'
 import App from './App.vue'
 import { vTip } from './directives/tip'
 import { devPhoneLayout } from './lib/android/detect'
+import { pinPage } from './lib/android/pinPage'
 import { isAndroidApp } from './lib/platform'
 
 export function mount() {
@@ -25,6 +26,9 @@ export function mount() {
       .then(m => m.ensureMediaServer())
       .catch(err => console.error('[android] media server', err))
   }
+  // There the page itself never scrolls, only panels in it.
+  if (devPhoneLayout || isAndroidApp)
+    pinPage()
 
   const app = createApp(App)
   const router = createRouter({
