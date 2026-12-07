@@ -576,6 +576,8 @@ export const usePluginStore = defineStore('plugins', () => {
 
   async function remove(id: string, keepData = false) {
     deactivate(id)
+    // Gone: nothing is left to take back or allow.
+    useMotionStore().forgetPlugin(id)
     plugins.value = plugins.value.filter(p => p.manifest.id !== id)
     enabledIds.value = enabledIds.value.filter(x => x !== id)
     if (activePanel.value === id)
@@ -594,6 +596,9 @@ export const usePluginStore = defineStore('plugins', () => {
       return
     p.enabled = on
     enabledIds.value = on ? [...new Set([...enabledIds.value, id])] : enabledIds.value.filter(x => x !== id)
+    // The user switching it on is an Allow for it: a "Take it back" ends here.
+    if (on)
+      useMotionStore().allowPlugin(id)
     if (on)
       await activate(id)
     else

@@ -51,8 +51,6 @@ function startOrStop() {
     motion.toggleMotion()
     return
   }
-  if (!mood.running.value)
-    motion.allowPlugins()
   mood.toggle()
 }
 const PHASE_WORDS: Record<string, string> = { entry: 'warming up', build: 'building', peak: 'at the peak', descent: 'winding down' }

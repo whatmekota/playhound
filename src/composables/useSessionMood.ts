@@ -83,6 +83,8 @@ export function useSessionMood() {
       toast.warn('Panic is on', { detail: 'Resume first, then let playhound move it.', key: 'mood' })
       return
     }
+    // The user starting a mood is a Start: plugins a stop held may move again.
+    motion.allowPlugins()
     wire()
     motion.source = 'session'
     if (!audio.sessionActive.value) {

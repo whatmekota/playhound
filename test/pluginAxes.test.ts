@@ -588,12 +588,22 @@ describe('plugin axes safety', () => {
     expect(w.text()).toBe('')
   })
 
-  it('switching a stopped plugin off and on is not an allow', async () => {
+  it('switching a stopped plugin off is not an allow; switching it on again is, and removing it forgets it', async () => {
     const { motion } = await swinging()
-    usePluginStore().stopPlugin('demo')
-    await usePluginStore().setEnabled('demo', false)
+    const plugins = usePluginStore()
+    plugins.stopPlugin('demo')
+    await plugins.setEnabled('demo', false)
     expect(motion.stoppedPlugins).toEqual(['demo'])
     expect(take(await plugin(), { stroke: false })).toBeNull()
+    await plugins.setEnabled('demo', true)
+    expect(motion.stoppedPlugins).toEqual([])
+    expect(take(await plugin(), { stroke: false })).not.toBeNull()
+    plugins.stopPlugin('demo')
+    motion.stopMotion()
+    motion.noteHeld('demo')
+    await plugins.remove('demo')
+    expect(motion.stoppedPlugins).toEqual([])
+    expect(motion.heldPlugins).toEqual([])
   })
 
   // ─── Who may move ────────────────────────────────────────────────────────

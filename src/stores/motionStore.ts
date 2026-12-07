@@ -106,6 +106,12 @@ export const useMotionStore = defineStore('motion', () => {
     stoppedPlugins.value = stoppedPlugins.value.filter(x => x !== id)
   }
 
+  /** A plugin was removed: it leaves the notice, stopped or held. */
+  function forgetPlugin(id: string) {
+    allowPlugin(id)
+    heldPlugins.value = heldPlugins.value.filter(x => x !== id)
+  }
+
   function noteHeld(id: string) {
     if (!heldPlugins.value.includes(id))
       heldPlugins.value = [...heldPlugins.value, id]
@@ -333,6 +339,7 @@ export const useMotionStore = defineStore('motion', () => {
     allowPlugin,
     noteHeld,
     mayPluginMove,
+    forgetPlugin,
     maxSpm,
     ceilingUnlocked,
     ceilingTop,

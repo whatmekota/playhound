@@ -86,6 +86,8 @@ let measureFrom = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 let raf: number | null = null
 let restoreMotion = false
+/** Whether plugins were held before the test, to put back after it; null while no test runs. */
+let restorePluginsHeld: boolean | null = null
 
 // The bar's motion, mirrored from the commands: from `fromPos` at `moveAt`,
 // reaching `toPos` one gap later.
@@ -141,8 +143,11 @@ function begin() {
   // Nothing else may move the stroke axis while the test does.
   if (player.isPlaying)
     playback.pause()
-  // A Stop for plugins: they stay off until the user starts again. Only the
-  // user's own generator comes back after the test.
+  // Plugins are held while the test runs: what one was doing ends, and none
+  // may start until it is over. Afterwards the hold is as it was before, and
+  // only the user's own generator comes back.
+  if (restorePluginsHeld === null)
+    restorePluginsHeld = motion.pluginsHeld
   motion.holdPlugins()
   restoreMotion = motion.enabled
   motion.enabled = false
@@ -165,6 +170,9 @@ function teardown() {
   if (raf !== null)
     cancelAnimationFrame(raf)
   raf = null
+  if (restorePluginsHeld === false)
+    motion.allowPlugins()
+  restorePluginsHeld = null
   if (restoreMotion)
     motion.enabled = true
   restoreMotion = false

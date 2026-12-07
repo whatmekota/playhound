@@ -219,7 +219,7 @@ describe('a Stop holds plugins until the user starts again', () => {
     expect(plugin().ctx.motion.take()).toBeNull()
   })
 
-  it('the latency test, also after it ends; a plugin\'s motion is not restored', () => {
+  it('the latency test holds plugins while it runs; a plugin\'s motion is not restored after it', () => {
     const s = stroking()
     const w = shallowMount(LatencyCalibrateModal)
     mounted.push(w)
@@ -227,10 +227,14 @@ describe('a Stop holds plugins until the user starts again', () => {
     ;(w.vm as any).begin()
     expectHeld(s)
     ;(w.vm as any).finish()
-    expectHeld(s)
+    expect(s.control.active).toBe(false)
+    expect(s.motion.enabled).toBe(false)
+    expect(s.motion.manualSpm).toBe(20)
+    expect(s.motion.pluginsHeld).toBe(false)
+    expect(s.ctx.motion.take()).not.toBeNull()
   })
 
-  it('the latency test restores the user\'s own generator and still holds plugins', () => {
+  it('the latency test restores the user\'s own generator, and the hold as it was', () => {
     const motion = useMotionStore()
     motion.source = 'manual'
     motion.enabled = true
@@ -239,10 +243,16 @@ describe('a Stop holds plugins until the user starts again', () => {
     vi.useFakeTimers()
     ;(w.vm as any).begin()
     expect(motion.enabled).toBe(false)
-    ;(w.vm as any).finish()
-    expect(motion.enabled).toBe(true)
     expect(plugin().ctx.motion.take()).toBeNull()
-    expect(plugin().ctx.motion.direct()).toBeNull()
+    ;(w.vm as any).abort()
+    expect(motion.enabled).toBe(true)
+    expect(plugin().ctx.motion.direct()).not.toBeNull()
+    // Held before it: still held after.
+    motion.stopMotion()
+    ;(w.vm as any).begin()
+    ;(w.vm as any).finish()
+    expect(motion.pluginsHeld).toBe(true)
+    expect(plugin().ctx.motion.take()).toBeNull()
   })
 
   it('the idle stop; touching the app does not lift it', () => {
@@ -257,7 +267,7 @@ describe('a Stop holds plugins until the user starts again', () => {
     expectHeld(s)
   })
 
-  it('stopping a mood; starting a mood does not lift it', () => {
+  it('stopping a mood holds plugins; starting one is a Start and lifts it', () => {
     const motion = useMotionStore()
     const mood = useSessionMood()
     mood.start()
@@ -265,9 +275,14 @@ describe('a Stop holds plugins until the user starts again', () => {
     const { ctx } = plugin()
     expect(ctx.motion.take()).toBeNull()
     mood.start()
-    expect(ctx.motion.take()).toBeNull()
+    expect(motion.pluginsHeld).toBe(false)
     expect(motion.source).toBe('session')
     mood.stop()
+    // Not through a panic: the mood refuses to start, and the hold stays.
+    useSafetyStore().panicked = true
+    mood.start()
+    expect(motion.pluginsHeld).toBe(true)
+    useSafetyStore().panicked = false
   })
 
   it('stays through a panic and the resume after it', async () => {
@@ -312,7 +327,7 @@ describe('a Stop holds plugins until the user starts again', () => {
     motion.toggleMotion()
     expect(first.ctx.motion.take()).toBeNull()
     expect(other.ctx.motion.take()).not.toBeNull()
-    // Switching it off and on again is not an Allow either.
+    // Switching it off is not an Allow either.
     first.off()
     expect(plugin().ctx.motion.take()).toBeNull()
     motion.allowPlugin('demo')
