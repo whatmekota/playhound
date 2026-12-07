@@ -5,6 +5,7 @@ import { downloadedMarks, recordDownload } from '~/composables/useDownloaded'
 import { pickDirectory } from '~/lib/browserApi'
 import { metaCredits } from '~/lib/chapterIndex'
 import { handleDb, videoMetaDb } from '~/lib/idb'
+import { pause } from '~/lib/pause'
 import { isAndroidApp } from '~/lib/platform'
 import { baseNameFor, creatorToSave, downloadNames, subtitleSaveNames, videoExtFor, withCopyNumber } from '~/lib/postDownload'
 import { editTagList, postTags } from '~/lib/tags'
@@ -15,6 +16,7 @@ import { useLibraryStore } from '~/stores/libraryStore'
  *
  * Into the library folder when there is one, so the pair shows up there with
  * its scripts matched; otherwise into a folder picked once and remembered.
+ * A stream in pieces (HLS) is first packaged into one MP4 by the proxy.
  * The video streams through the local proxy straight to disk, so a 4K file
  * never sits in memory; cancelling or failing removes what was written.
  */
@@ -23,6 +25,8 @@ export interface DownloadJob {
   title: string
   folder: string
   phase: 'scripts' | 'video' | 'done' | 'error'
+  /** In the video phase: the proxy is still putting an HLS stream together. */
+  packaging?: boolean
   received: number
   total: number | null
   error?: string
@@ -215,6 +219,31 @@ export async function saveSubtitlesBeside(topicId: number, videoName: string, fi
   return written
 }
 
+/**
+ * Have the proxy package an HLS source, saying how far it got, and give the
+ * finished file's address. Stopping or failing tells the proxy to clear up.
+ */
+async function packaged(save: string, signal: AbortSignal, onBytes: (bytes: number) => void): Promise<string> {
+  try {
+    for (;;) {
+      const res = await fetch(save, { signal })
+      const status = res.ok ? await res.json() : { state: 'error', error: `The proxy answered ${res.status}` }
+      if (status.state === 'error')
+        throw new Error(status.error ?? 'The stream could not be saved')
+      if (status.state === 'ready')
+        return `${save}/file`
+      onBytes(status.bytes)
+      await pause(1000, signal)
+      if (signal.aborted)
+        throw new DOMException('Cancelled', 'AbortError')
+    }
+  }
+  catch (e) {
+    void fetch(save, { method: 'DELETE' }).catch(() => {})
+    throw e
+  }
+}
+
 /** Start a download. Resolves when it is done, failed or cancelled; never throws. */
 export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
   const abort = new AbortController()
@@ -241,7 +270,15 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
       throw new DOMException('Cancelled', 'AbortError')
 
     job.phase = 'video'
-    const res = await fetch(req.source.url, { signal: abort.signal })
+    const save = req.source.kind === 'hls' ? req.source.save : undefined
+    let from = req.source.url
+    if (save) {
+      job.packaging = true
+      from = await packaged(save, abort.signal, bytes => job.received = bytes)
+      job.packaging = false
+      job.received = 0
+    }
+    const res = await fetch(from, { signal: abort.signal })
     if (!res.ok || !res.body)
       throw new Error(`The video answered HTTP ${res.status}`)
     const length = Number(res.headers.get('content-length'))
@@ -249,7 +286,7 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
       job.total = length
 
     const base = baseNameFor(req.title)
-    const first = downloadNames(base, videoExtFor(req.title, res.headers.get('content-type')), req.scripts)
+    const first = downloadNames(base, videoExtFor(save ? '' : req.title, res.headers.get('content-type')), req.scripts)
     let names = first
     for (let n = 2; await exists(dir, names.video) || (await Promise.all(names.scripts.map(s => exists(dir!, s.saveAs)))).some(Boolean); n++)
       names = withCopyNumber(first, base, n)

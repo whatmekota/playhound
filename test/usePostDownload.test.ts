@@ -87,3 +87,63 @@ describe('downloadPost marks the post', () => {
     expect(files.size).toBe(0)
   })
 })
+
+describe('downloadPost names', () => {
+  const scripts = [{ filename: 'Clip.funscript', base: '', suffix: 'default' }]
+  it('scripts are saved under the same base name as the video', async () => {
+    vi.stubGlobal('fetch', async () => video(true))
+    await dl.downloadPost(request('a', { title: 'Topic title', scripts }))
+    expect([...files.keys()].sort()).toEqual(['Topic title.funscript', 'Topic title.mp4'])
+  })
+
+  it('an existing name gets a copy number', async () => {
+    vi.stubGlobal('fetch', async () => video(true))
+    await dl.downloadPost(request('a', { scripts }))
+    await dl.downloadPost(request('b', { scripts }))
+    expect([...files.keys()].sort()).toEqual(['Clip (2).funscript', 'Clip (2).mp4', 'Clip.funscript', 'Clip.mp4'])
+  })
+})
+
+describe('downloadPost of an HLS source', () => {
+  const source = { url: 'http://localhost:7071/media/k', kind: 'hls', save: 'http://localhost:7071/media/k/save' } as any
+  const scripts = [{ filename: 'Clip.funscript', base: '', suffix: 'default' }]
+  const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+
+  /** A proxy whose packaging answers with `states`, one per poll. */
+  function packaging(states: unknown[]) {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? 'GET'} ${url}`)
+      if (url.endsWith('/save/file'))
+        return video(true)
+      return json(init?.method === 'DELETE' ? {} : states.length > 1 ? states.shift() : states[0])
+    })
+    return asked
+  }
+
+  it('an HLS source can be saved', async () => {
+    const asked = packaging([{ state: 'working', bytes: 5 }, { state: 'ready', bytes: 9 }])
+    const job = await dl.downloadPost(request('a', { source, scripts, title: 'Topic title' }))
+    expect(job.phase).toBe('done')
+    expect([...files.keys()].sort()).toEqual(['Topic title.funscript', 'Topic title.mp4'])
+    expect(asked).toEqual([`GET ${source.save}`, `GET ${source.save}`, `GET ${source.save}/file`])
+  })
+
+  it('cancel stops the packaging and removes the files', async () => {
+    const asked = packaging([{ state: 'working', bytes: 5 }])
+    const done = dl.downloadPost(request('a', { source, scripts }))
+    await vi.waitFor(() => expect(dl.downloads.get('a')?.received).toBe(5))
+    expect(dl.downloads.get('a')?.packaging).toBe(true)
+    dl.downloads.get('a')!.cancel()
+    expect((await done).error).toBe('Cancelled')
+    expect(asked).toContain(`DELETE ${source.save}`)
+    expect(files.size).toBe(0)
+  })
+
+  it('a failed download leaves nothing behind', async () => {
+    packaging([{ state: 'error', error: 'Server returned 403 Forbidden' }])
+    const job = await dl.downloadPost(request('a', { source, scripts }))
+    expect(job.error).toBe('Server returned 403 Forbidden')
+    expect(files.size).toBe(0)
+  })
+})
