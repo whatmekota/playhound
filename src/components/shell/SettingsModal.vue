@@ -129,6 +129,14 @@ function pokeMark() {
   if (partyClick())
     partyOpen.value = true
 }
+/** Where playhound lives outside the app, under About. */
+const COMMUNITY_LINKS = [
+  { label: 'EroScripts thread', icon: 'i-carbon-forum', url: 'https://discuss.eroscripts.com/t/playhound-audiovisual-session-engine-yet-another-funscript-player/345390' },
+  { label: 'Discord', icon: 'i-carbon-logo-discord', url: 'https://discord.gg/sMDEwJtbkn' },
+  { label: 'Site', icon: 'i-carbon-earth', url: 'https://playhound.messy.here' },
+  { label: 'Tip', icon: 'i-carbon-favorite', url: 'https://playhound.messy.here/tip/' },
+]
+const openLink = (url: string) => window.open(url, '_blank', 'noopener')
 
 // Shared with SplashScreen; VueUse keeps same-key refs in sync.
 const splash = useLocalStorage('ph:ui.splash', true)
@@ -912,6 +920,19 @@ function runSetup() {
                   A funscript video player and audiovisual session engine for TCode / OSR devices.
                   Runs entirely in your browser; nothing is uploaded anywhere.
                 </p>
+                <div class="flex flex-wrap gap-2 justify-center">
+                  <UiButton
+                    v-for="l in COMMUNITY_LINKS"
+                    :key="l.url"
+                    size="sm"
+                    variant="secondary"
+                    :icon="l.icon"
+                    :title="l.url"
+                    @click="openLink(l.url)"
+                  >
+                    {{ l.label }}
+                  </UiButton>
+                </div>
               </div>
               <div class="text-[12px] text-fg-faint flex flex-wrap gap-x-4 gap-y-1 justify-center">
                 <span>Vue 3 · Pinia · UnoCSS</span>
