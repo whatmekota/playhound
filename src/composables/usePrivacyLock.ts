@@ -4,6 +4,7 @@ import { PhApp } from '~/lib/android/app'
 import { desktop } from '~/lib/browserApi'
 import { isAndroidApp } from '~/lib/platform'
 import { awayLongEnough, isValidPin, PIN_MAX, PIN_MIN, RELOCK_CHOICES, relockDelayMs } from '~/lib/privacyLock'
+import { useMotionStore } from '~/stores/motionStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { usePopout } from './usePopout'
@@ -58,6 +59,7 @@ export function startPrivacyLock(controls: {
 }) {
   const privacy = usePrivacyStore()
   const safety = useSafetyStore()
+  const motion = useMotionStore()
   const popout = usePopout()
 
   // ── Locked means panicked ──────────────────────────────────────────────────
@@ -80,8 +82,17 @@ export function startPrivacyLock(controls: {
     panickedByLock = false
     const was = safety.suspended
     controls.release()
-    if (was?.videoPlaying || was?.audioPlaying || was?.motionEnabled)
+    if (was?.cutPlugin) {
+      // Locked or panicked again by the time it is pressed: it does nothing.
+      const allow = () => {
+        if (!safety.panicked)
+          motion.allowPlugins()
+      }
+      toast('Paused while locked', { detail: 'Plugins stay stopped until you allow them', wrap: true, icon: 'i-carbon-locked', key: 'privacy-paused', duration: 8000, action: { label: 'Allow', run: allow } })
+    }
+    else if (was?.videoPlaying || was?.audioPlaying || was?.motionEnabled) {
       toast('Paused while locked', { detail: 'Play to carry on', icon: 'i-carbon-locked', key: 'privacy-paused' })
+    }
   }, { immediate: true, flush: 'sync' })
 
   // ── Away ───────────────────────────────────────────────────────────────────

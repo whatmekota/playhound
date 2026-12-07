@@ -14,6 +14,8 @@ const props = withDefaults(defineProps<{
   /** Card width; any CSS length. */
   width?: string
   persistent?: boolean
+  /** Escape closes it and carries on to the app, where it means panic. */
+  passEscape?: boolean
   /** No body padding (for full-bleed content). */
   flush?: boolean
 }>(), { width: '480px' })
@@ -27,8 +29,10 @@ function close() {
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    e.stopPropagation()
-    e.preventDefault()
+    if (!props.passEscape) {
+      e.stopPropagation()
+      e.preventDefault()
+    }
     close()
   }
 }

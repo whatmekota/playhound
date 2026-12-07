@@ -34,6 +34,7 @@ import { intensityBand } from '~/lib/scriptIntensity'
 import { createSteadyClock } from '~/lib/steadyClock'
 import { manualTags, normalizeTags } from '~/lib/tags'
 import { ensureMediaInfo, ensureThumb, loadUserMeta } from '~/lib/thumbs'
+import { inUserEvent } from '~/lib/userEvent'
 import { analysisForPlugin, analysisFromPlugin, blobOf, readLibraryScripts, safeFileName, saveWithDialog } from '~/plugins/api4'
 import { libraryStrokeProfile, musicPlan } from '~/plugins/api5'
 import { clipListsForPlugin, clipsForPlugin } from '~/plugins/api9'
@@ -596,7 +597,7 @@ export const usePluginStore = defineStore('plugins', () => {
       return
     p.enabled = on
     enabledIds.value = on ? [...new Set([...enabledIds.value, id])] : enabledIds.value.filter(x => x !== id)
-    // The user switching it on is an Allow for it: a "Take it back" ends here.
+    // The user switching it on is an Allow for it: a Stop of this plugin alone ends here.
     if (on)
       useMotionStore().allowPlugin(id)
     if (on)
@@ -1248,7 +1249,16 @@ export const usePluginStore = defineStore('plugins', () => {
     }
 
     /** Whether this plugin may start moving the stroke: not through a panic, switched off, or stopped. */
-    const mayStartMotion = () => !safety.panicked && running.get(id) === r && motion.mayPluginMove(id)
+    const mayStartMotion = () => {
+      if (safety.panicked || running.get(id) !== r)
+        return false
+      if (motion.mayPluginMove(id))
+        return true
+      // Refused on the user's own click or key: say so there and then.
+      if (inUserEvent())
+        motion.askToAllow(id)
+      return false
+    }
 
     function takeMotion(opts?: MotionTakeOptions): MotionControl | null {
       if (!mayStartMotion())

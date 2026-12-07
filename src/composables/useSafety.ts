@@ -4,6 +4,7 @@ import { webviewFocused } from '~/plugins/webview'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
+import { usePluginStore } from '~/stores/pluginStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { autoblowPanic, autoblowStop } from './useAutoblow'
@@ -31,22 +32,33 @@ export function useSafety(controls: {
   const motion = useMotionStore()
   const player = usePlayerStore()
   const privacy = usePrivacyStore()
+  const plugins = usePluginStore()
   const binaural = useBinauralBeats()
   const { homeAllAxes } = useTCode()
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null
 
   function panic(cause: PanicCause = 'hand') {
-    if (safety.panicked)
+    if (safety.panicked) {
+      // Pressed while the app is locked: a lock that cut nothing off held
+      // nothing, so this Stop has to.
+      if (privacy.locked && cause !== 'lock')
+        motion.holdPlugins()
       return
+    }
 
     safety.cause = cause
+    // Asked before anything is stopped: whether a plugin has the stroke or an
+    // extra axis (not one on its way back to rest) that the lock takes off it.
+    const cutPlugin = cause === 'lock'
+      && (!!plugins.motionHolder || Object.values(motion.heldAxes).some(h => !h.releasing))
     safety.remember({
       videoPlaying: controls.isVideoPlaying(),
       audioPlaying: audio.isPlaying.value,
       motionEnabled: motion.enabled,
       wasMuted: player.isMuted,
       pluginsHeld: motion.pluginsHeld,
+      cutPlugin,
     })
 
     // Device first — it is the output that keeps moving on its own. E-stim
@@ -56,9 +68,12 @@ export function useSafety(controls: {
     coyotePanic()
     autoblowPanic()
     netPanic()
-    // Plugins are held through the panic (and the app lock): resume puts the
-    // hold back as it was, lifting the cover after the lock keeps it.
-    motion.holdPlugins()
+    // Plugins are held through a panic: resume puts the hold back as it was.
+    // The app lock holds them only when it cuts one off, and lifting the cover
+    // keeps that hold. Otherwise a hold would outlast a lock that stopped
+    // nothing of theirs; while locked, panicked refuses them anyway.
+    if (cause !== 'lock' || cutPlugin)
+      motion.holdPlugins(cause === 'lock')
     motion.enabled = false
     void homeAllAxes(400)
 
@@ -111,7 +126,8 @@ export function useSafety(controls: {
   }
 
   function toggle() {
-    if (safety.panicked)
+    // Locked, nothing resumes, so the press counts as a Stop.
+    if (safety.panicked && !privacy.locked)
       resume()
     else
       panic()
@@ -150,7 +166,8 @@ export function useSafety(controls: {
     // once it has settled.
     clearTimeout(blurTimer)
     blurTimer = setTimeout(() => {
-      if (!document.hasFocus() && !popoutFocused() && !webviewFocused())
+      // Looking away from the lock screen is not a Stop.
+      if (!privacy.locked && !document.hasFocus() && !popoutFocused() && !webviewFocused())
         panic()
     }, 150)
   }

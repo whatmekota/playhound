@@ -151,7 +151,7 @@ export function useAndroidSession() {
 
   async function onPanic(reason: 'notification' | 'closing') {
     try {
-      if (!safety.panicked)
+      if (!safety.panicked || privacy.locked)
         safety.toggle()
       if (reason === 'closing') {
         // Give the stops a moment on their way, then let go of the devices.
