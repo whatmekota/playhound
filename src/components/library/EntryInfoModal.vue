@@ -17,10 +17,12 @@ import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { videoMetaDb } from '~/lib/idb'
 import { scriptProfile, speedUnits } from '~/lib/scriptIntensity'
 import { autoTags, normalizeTags, splitTagInput } from '~/lib/tags'
+import { autoThumb, canPickFrame, pickThumbImage, retakeThumb, thumbIsPicked } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import IntensityMeter from './IntensityMeter.vue'
 import SpeedSparkline from './SpeedSparkline.vue'
 import TagPill from './TagPill.vue'
+import ThumbPicker from './ThumbPicker.vue'
 import { useLibraryTags } from './useLibraryTags'
 import { useScriptSummaries } from './useScriptSummaries'
 
@@ -32,6 +34,13 @@ const tagView = useLibraryTags()
 
 const draft = ref<VideoMeta | null>(null)
 const tagInput = ref('')
+
+/** Choosing a preview frame (ThumbPicker, in place of the picture). */
+const choosing = ref(false)
+const retaking = ref(false)
+/** The preview was picked by hand: it can go back to the automatic one. */
+const picked = ref(false)
+const imageEl = ref<HTMLInputElement | null>(null)
 
 const open = computed({
   get: () => !!entry.value && !!draft.value,
@@ -65,8 +74,11 @@ watch(entry, async (e) => {
   draft.value = null
   profile.value = null
   profiling.value = false
+  choosing.value = false
+  picked.value = false
   if (!e)
     return
+  void thumbIsPicked(e).then(p => entry.value === e && (picked.value = p))
   let stored: VideoMeta = {}
   try {
     stored = await videoMetaDb.get(e.name) ?? {}
@@ -115,6 +127,59 @@ const busiest = computed(() => {
     speed: speedUnits(b.speed),
   }
 })
+
+// ─── Preview picture ──────────────────────────────────────────────────────
+async function retake() {
+  const e = entry.value
+  if (!e || retaking.value)
+    return
+  retaking.value = true
+  try {
+    if (await retakeThumb(e))
+      picked.value = true
+    else
+      toast.error('Could not take a new preview', { detail: e.basename })
+  }
+  finally {
+    retaking.value = false
+  }
+}
+
+function onPicked() {
+  choosing.value = false
+  picked.value = true
+}
+
+async function backToAuto() {
+  const e = entry.value
+  if (!e)
+    return
+  picked.value = false
+  retaking.value = true
+  try {
+    await autoThumb(e)
+  }
+  finally {
+    retaking.value = false
+  }
+}
+
+/** A sound has no frames: its preview can be a picture from a file instead of its cover or script tile. */
+async function onImage(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const e = entry.value
+  if (!file || !e)
+    return
+  if (await pickThumbImage(e, file)) {
+    picked.value = true
+    toast.success('Preview set', { detail: file.name, icon: 'i-carbon-image', key: 'thumb' })
+  }
+  else {
+    toast.error('Could not read that picture', { detail: file.name })
+  }
+}
 
 // ─── Tags ─────────────────────────────────────────────────────────────────
 function addTag() {
@@ -183,46 +248,72 @@ const listId = `ph-tags-${Math.random().toString(36).slice(2, 8)}`
   <UiModal v-model:open="open" title="Info & tags" icon="i-carbon-tag-edit" width="520px" :subtitle="entry?.basename">
     <div v-if="entry && draft" class="flex flex-col gap-4">
       <!-- Read-only facts -->
-      <div class="flex gap-3">
-        <div class="rounded-[var(--radius-md)] bg-surface-800 shrink-0 h-[90px] w-40 overflow-hidden">
-          <img v-if="entry.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full object-cover" alt="">
-        </div>
-        <dl class="text-[12px] gap-x-3 gap-y-1 grid grid-cols-[auto_1fr] min-w-0">
-          <dt class="text-fg-faint">
-            Length
-          </dt>
-          <dd class="num">
-            {{ formatTime(entry.duration, '—') }}
-          </dd>
-          <template v-if="entry.remote">
+      <ThumbPicker v-if="choosing" :entry="entry" @done="onPicked" @cancel="choosing = false" />
+      <div v-else class="flex flex-col gap-2">
+        <div class="flex gap-3">
+          <div class="rounded-[var(--radius-md)] bg-surface-800 shrink-0 h-[90px] w-40 relative overflow-hidden">
+            <img v-if="entry.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full object-cover" alt="">
+            <div v-if="retaking" class="bg-black/45 center inset-0 absolute">
+              <UiSpinner :size="16" />
+            </div>
+          </div>
+          <dl class="text-[12px] gap-x-3 gap-y-1 grid grid-cols-[auto_1fr] min-w-0">
             <dt class="text-fg-faint">
-              From
-            </dt>
-            <dd class="truncate">
-              {{ entry.remote.label }}, added by a plugin
-            </dd>
-          </template>
-          <template v-else>
-            <dt class="text-fg-faint">
-              Size
+              Length
             </dt>
             <dd class="num">
-              {{ formatSize(entry.file.size) }}
+              {{ formatTime(entry.duration, '—') }}
             </dd>
-            <dt class="text-fg-faint">
-              Modified
-            </dt>
-            <dd>{{ formatDate(entry.file.lastModified) }}</dd>
-          </template>
-          <dt class="text-fg-faint">
-            Script
-          </dt>
-          <dd class="truncate">
-            {{ scriptBadge(entry).long }}<template v-if="entry.channels?.length">
-              · <span class="num">{{ entry.channels.join(' ') }}</span>
+            <template v-if="entry.remote">
+              <dt class="text-fg-faint">
+                From
+              </dt>
+              <dd class="truncate">
+                {{ entry.remote.label }}, added by a plugin
+              </dd>
             </template>
-          </dd>
-        </dl>
+            <template v-else>
+              <dt class="text-fg-faint">
+                Size
+              </dt>
+              <dd class="num">
+                {{ formatSize(entry.file.size) }}
+              </dd>
+              <dt class="text-fg-faint">
+                Modified
+              </dt>
+              <dd>{{ formatDate(entry.file.lastModified) }}</dd>
+            </template>
+            <dt class="text-fg-faint">
+              Script
+            </dt>
+            <dd class="truncate">
+              {{ scriptBadge(entry).long }}<template v-if="entry.channels?.length">
+                · <span class="num">{{ entry.channels.join(' ') }}</span>
+              </template>
+            </dd>
+          </dl>
+        </div>
+        <!-- The preview: another moment, one picked by hand, or a picture from a file for a sound -->
+        <div v-if="!entry.remote" class="flex flex-wrap gap-2 items-center">
+          <template v-if="canPickFrame(entry)">
+            <UiButton v-tip="'A new preview from another moment'" size="xs" icon="i-carbon-renew" :disabled="retaking" @click="retake">
+              Retake
+            </UiButton>
+            <UiButton v-tip="'Pick the moment yourself'" size="xs" icon="i-carbon-image-search" :disabled="retaking" @click="choosing = true">
+              Choose…
+            </UiButton>
+          </template>
+          <template v-else>
+            <UiButton size="xs" icon="i-carbon-image" :disabled="retaking" @click="imageEl?.click()">
+              Picture from a file…
+            </UiButton>
+            <input ref="imageEl" type="file" accept="image/*" class="hidden" @change="onImage">
+          </template>
+          <UiButton v-if="picked" variant="ghost" size="xs" icon="i-carbon-reset" :disabled="retaking" @click="backToAuto">
+            Back to automatic
+          </UiButton>
+        </div>
       </div>
       <div v-if="entry.scriptMatches.length" class="px-3 py-2 well flex flex-col gap-1">
         <div v-for="m in entry.scriptMatches" :key="m.file.name" class="text-[12px] flex gap-2 items-center">

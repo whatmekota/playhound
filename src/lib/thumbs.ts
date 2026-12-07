@@ -25,6 +25,7 @@ import { isAndroidApp } from '~/lib/android/detect'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { fileSource, findCover } from '~/lib/audioCover'
 import { tileActions, tileColumns, tileHeat, tileHue } from '~/lib/audioTile'
+import { frameScore, frameStats, isDull, nextRetakeMoment, retryMoments } from '~/lib/frameCheck'
 import { hottestMoment } from '~/lib/hotMoment'
 import { metaDb, thumbDb, videoMetaDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
@@ -39,6 +40,40 @@ const oneEyeKey = (e: VideoEntry) => `eye1:${e.name}`
 /** The same for top-bottom VR, whose one eye is the top half (2.2.8): those cut the old way are made again. */
 const topEyeKey = (e: VideoEntry) => `eye-tb:${e.name}`
 const isTopBottom = (e: VideoEntry) => !!(e.width && e.height) && frameLayout(e.name, e.width!, e.height!, true) === 'tb'
+
+/** A VR video whose cached picture still shows both eyes (cut before it was known as VR, or the old way). */
+async function needsEyeCut(e: VideoEntry): Promise<boolean> {
+  return (isVrVideo(e) && !await metaDb.get(oneEyeKey(e))) || (isTopBottom(e) && !await metaDb.get(topEyeKey(e)))
+}
+
+/**
+ * A preview picked by hand (Retake, Choose…, the player's "Use this frame"):
+ * the second it was taken at, or PICKED_IMAGE for a picture from a file.
+ * Kept in `meta` beside the eye marks, so it outlives restarts and travels
+ * with a backup. Such a preview stays: Generate all, the hottest-moment
+ * setting and the VR re-cuts leave it alone. A VR one is cut again at the
+ * same second, one eye, should it turn out to show both; with the cache
+ * gone (a backup restored elsewhere) it is taken again at that second.
+ */
+const pickKey = (e: VideoEntry) => `thumbAt:${e.name}`
+const PICKED_IMAGE = -1
+
+async function pickedAt(e: VideoEntry): Promise<number | undefined> {
+  try {
+    const v = await metaDb.get<number>(pickKey(e))
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+  }
+  catch {
+    return undefined
+  }
+}
+
+/**
+ * Bumped each time a preview is picked, so an automatic one that was being
+ * taken meanwhile does not land on top of it.
+ */
+const pickGen = new Map<string, number>()
+const genOf = (e: VideoEntry) => pickGen.get(e.name) ?? 0
 
 /**
  * A scripted video's picture comes from the hottest moment of its script
@@ -152,22 +187,27 @@ async function hotSecondsOf(entry: VideoEntry): Promise<number | null> {
 }
 
 async function decodeFrame(entry: VideoEntry): Promise<void> {
+  const picked = await pickedAt(entry)
+  if (picked !== undefined && picked >= 0) {
+    // Picked by hand: the same second again (cut for one eye, or the cache was lost).
+    const g = await grabFrame(entry, d => Math.min(picked, Math.max(0, d - 0.1)), picked)
+    await keep(entry, g, picked)
+    return
+  }
+  if (picked === PICKED_IMAGE)
+    void metaDb.del(pickKey(entry)).catch(() => {}) // the picture went with the cache: back to automatic
   return decodeFrameAt(entry, await hotSecondsOf(entry))
 }
 
 async function decodeFrameAt(entry: VideoEntry, hotSec: number | null): Promise<void> {
+  const gen = genOf(entry)
   // The script's hottest moment; otherwise skip cold opens and title cards,
-  // but stay early enough to be representative.
-  const g = await grabFrame(entry, d => (hotSec !== null && hotSec < d - 1 ? hotSec : Math.min(d * 0.12, 60)))
-  entry.thumbnailUrl = g.dataUrl
-  stale.delete(entry.name)
-  void thumbDb.set(entry.name, g.dataUrl).catch(() => {})
-  if (scriptedVideo(entry))
-    void metaDb.set(fromKey(entry), wantFrom(entry)).catch(() => {})
-  if (g.oneEye)
-    void metaDb.set(oneEyeKey(entry), 1).catch(() => {})
-  if (g.topEye)
-    void metaDb.set(topEyeKey(entry), 1).catch(() => {})
+  // but stay early enough to be representative. A black or blank frame
+  // there tries a few other moments.
+  const g = await grabFrame(entry, d => (hotSec !== null && hotSec < d - 1 ? hotSec : Math.min(d * 0.12, 60)), 1, { retryDull: true })
+  if (genOf(entry) !== gen)
+    return
+  await keep(entry, g)
 }
 
 interface Grab {
@@ -176,14 +216,76 @@ interface Grab {
   oneEye: boolean
   /** …the top one of a top-bottom frame. */
   topEye: boolean
+  /** Seconds into the video it shows; PICKED_IMAGE for a picture from a file. */
+  at: number
+}
+
+/**
+ * Show and cache a new picture. `picked` marks one picked by hand (its
+ * second, or PICKED_IMAGE), written before the picture so nothing can find
+ * the picture without the mark.
+ */
+async function keep(entry: VideoEntry, g: Grab, picked?: number): Promise<void> {
+  entry.thumbnailUrl = g.dataUrl
+  stale.delete(entry.name)
+  thumbFailed.delete(entry.name)
+  if (picked !== undefined) {
+    pickGen.set(entry.name, genOf(entry) + 1)
+    await metaDb.set(pickKey(entry), picked).catch(() => {})
+  }
+  else if (scriptedVideo(entry)) {
+    void metaDb.set(fromKey(entry), wantFrom(entry)).catch(() => {})
+  }
+  void thumbDb.set(entry.name, g.dataUrl).catch(() => {})
+  if (g.oneEye)
+    void metaDb.set(oneEyeKey(entry), 1).catch(() => {})
+  if (g.topEye)
+    void metaDb.set(topEyeKey(entry), 1).catch(() => {})
+}
+
+interface Drawn {
+  canvas: HTMLCanvasElement
+  oneEye: boolean
+  topEye: boolean
+}
+
+/**
+ * The picture a video element shows now, as a preview: 16:9, cropped rather
+ * than stretched, one eye of a VR video. Null while it has no picture (sound
+ * but a codec this browser can't show).
+ */
+function drawFrame(entry: VideoEntry, video: HTMLVideoElement): Drawn | null {
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+  if (!vw || !vh)
+    return null
+  const c = document.createElement('canvas')
+  c.width = THUMB_W
+  c.height = THUMB_H
+  const oneEye = isVrVideo(entry) || looksVrFrame(entry.name, vw, vh)
+  const eye = oneEye ? oneEyeRect(entry.name, vw, vh, true) : null
+  const r = coverRect(vw, vh, eye)
+  c.getContext('2d')!.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, THUMB_W, THUMB_H)
+  return { canvas: c, oneEye, topEye: oneEye && eye!.sh < vh }
+}
+
+const toGrab = (d: Drawn, at: number): Grab => ({ dataUrl: d.canvas.toDataURL('image/jpeg', 0.72), oneEye: d.oneEye, topEye: d.topEye, at })
+
+/** How much is going on in a drawn frame (lib/frameCheck). */
+function statsOf(d: Drawn) {
+  return frameStats(d.canvas.getContext('2d')!.getImageData(0, 0, THUMB_W, THUMB_H).data)
 }
 
 /**
  * One frame of a video as a small 16:9 JPEG (one eye of a VR video), from
  * the moment `at` picks once the video's length is known (`fallback` when it
  * never is). Learns the length on the way.
+ *
+ * With `retryDull`, a frame that comes out black or one flat colour
+ * (lib/frameCheck) tries a few other moments in the same element before
+ * settling for the best of them.
  */
-function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback = 1): Promise<Grab> {
+function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback = 1, opts: { retryDull?: boolean } = {}): Promise<Grab> {
   const url = URL.createObjectURL(entry.file)
   const video = document.createElement('video')
   video.preload = 'auto'
@@ -193,6 +295,10 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
   return new Promise<Grab>((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    /** Moments still to try after a dull frame. */
+    let more: number[] = []
+    /** The least dull frame so far, to settle for. */
+    let best: { grab: Grab, score: number } | null = null
     const done = (err?: unknown, grab?: Grab) => {
       if (settled)
         return
@@ -204,7 +310,12 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
       else
         resolve(grab)
     }
-    timer = setTimeout(() => done(new Error('decode timeout')), DECODE_TIMEOUT_MS)
+    // Each seek gets its own time: a frame already in hand is kept if a later one never comes.
+    const arm = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => (best ? done(undefined, best.grab) : done(new Error('decode timeout'))), DECODE_TIMEOUT_MS)
+    }
+    arm()
     // The Android app streams library files from another origin (its media
     // server, with CORS): drawing the frame needs a CORS request.
     if (isNativeMediaUrl(url))
@@ -213,7 +324,10 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
     video.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(video.duration)) {
         setDuration(entry, video.duration)
-        video.currentTime = at(video.duration)
+        const first = at(video.duration)
+        if (opts.retryDull)
+          more = retryMoments(video.duration, first)
+        video.currentTime = first
       }
       else {
         video.currentTime = fallback
@@ -223,6 +337,8 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
     // element then draws as solid black. Wait for the frame to be presented
     // when the browser can say so, with a short fallback when it cannot.
     video.addEventListener('seeked', () => {
+      if (settled)
+        return
       const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }
       if (typeof v.requestVideoFrameCallback === 'function') {
         let drawn = false
@@ -238,27 +354,40 @@ function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback
       else {
         setTimeout(capture, 120)
       }
-    }, { once: true })
+    })
     function capture() {
+      if (settled)
+        return
       try {
-        const c = document.createElement('canvas')
-        c.width = THUMB_W
-        c.height = THUMB_H
-        const vw = video.videoWidth
-        const vh = video.videoHeight
         // Sound but no picture: a codec this browser can't decode (HEVC
         // without the graphics card's decoder, MPEG-4 Part 2, ProRes). A
         // failure, so the card shows the crossed-out camera and its codec,
         // not a black frame.
-        if (!vw || !vh) {
+        const d = drawFrame(entry, video)
+        if (!d) {
           done(new Error('no picture'))
           return
         }
-        const oneEye = isVrVideo(entry) || looksVrFrame(entry.name, vw, vh)
-        const eye = oneEye ? oneEyeRect(entry.name, vw, vh, true) : null
-        const r = coverRect(vw, vh, eye)
-        c.getContext('2d')!.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, THUMB_W, THUMB_H)
-        done(undefined, { dataUrl: c.toDataURL('image/jpeg', 0.72), oneEye, topEye: oneEye && eye!.sh < vh })
+        const grab = toGrab(d, video.currentTime)
+        if (!opts.retryDull) {
+          done(undefined, grab)
+          return
+        }
+        const stats = statsOf(d)
+        if (!isDull(stats)) {
+          done(undefined, grab)
+          return
+        }
+        const score = frameScore(stats)
+        if (!best || score > best.score)
+          best = { grab, score }
+        const next = more.shift()
+        if (next === undefined) {
+          done(undefined, best.grab)
+          return
+        }
+        arm()
+        video.currentTime = next
       }
       catch (err) {
         done(err)
@@ -340,6 +469,7 @@ function drawScriptTile(g: CanvasRenderingContext2D, name: string, actions: Tile
 }
 
 async function audioThumb(entry: VideoEntry): Promise<void> {
+  const gen = genOf(entry)
   void ensureDuration(entry)
   const c = document.createElement('canvas')
   c.width = THUMB_W
@@ -361,17 +491,27 @@ async function audioThumb(entry: VideoEntry): Promise<void> {
     const actions = main ? tileActions(await main.file.text().catch(() => '')) : []
     drawScriptTile(g, entry.name, actions, entry.duration ? entry.duration * 1000 : undefined)
   }
-  const dataUrl = c.toDataURL('image/jpeg', 0.8)
-  entry.thumbnailUrl = dataUrl
-  void thumbDb.set(entry.name, dataUrl).catch(() => {})
+  if (genOf(entry) !== gen)
+    return
+  await keep(entry, { dataUrl: c.toDataURL('image/jpeg', 0.8), oneEye: false, topEye: false, at: 0 })
 }
 
 async function fromCache(entry: VideoEntry): Promise<boolean> {
   try {
-    const cached = await thumbDb.get(entry.name)
-    if (cached && isVrVideo(entry) && !await metaDb.get(oneEyeKey(entry)))
-      return false
-    if (cached && isTopBottom(entry) && !await metaDb.get(topEyeKey(entry)))
+    const [cached, picked] = await Promise.all([thumbDb.get(entry.name), pickedAt(entry)])
+    if (cached && picked !== undefined) {
+      // Picked by hand: it stays, unless it is a frame showing both eyes of
+      // a VR video (cut again at the same second, shown meanwhile).
+      if (picked >= 0 && await needsEyeCut(entry)) {
+        entry.thumbnailUrl ??= cached
+        stale.add(entry.name)
+        return false
+      }
+      entry.thumbnailUrl = cached
+      stale.delete(entry.name)
+      return true
+    }
+    if (cached && await needsEyeCut(entry))
       return false
     // Taken for the other setting (or before there was one): shown until
     // the new one is ready.
@@ -382,6 +522,7 @@ async function fromCache(entry: VideoEntry): Promise<boolean> {
     }
     if (cached) {
       entry.thumbnailUrl = cached
+      stale.delete(entry.name)
       return true
     }
   }
@@ -627,6 +768,119 @@ export function retakeScriptedThumbs(entries: VideoEntry[]) {
     for (let i = list.length - 1; i >= 0; i--)
       void ensureThumb(list[i], { lazy: true })
   }
+}
+
+// ─── Picked by hand ────────────────────────────────────────────────────────────
+// Retake, Choose… (library/ThumbPicker.vue) and the player's "Use this frame".
+// Each marks the preview as picked (pickKey), so it stays.
+
+/** A frame can be picked from a video with a file here; sound and provided videos have none. */
+export const canPickFrame = (e: VideoEntry) => !e.remote && e.kind !== 'audio'
+
+/** Whether a video's preview was picked by hand (it then stays as it is). */
+export async function thumbIsPicked(entry: VideoEntry): Promise<boolean> {
+  return (await pickedAt(entry)) !== undefined
+}
+
+/** The second its preview shows, as far as known (picked, or the script's hottest moment); null for the usual early one. */
+export async function thumbMoment(entry: VideoEntry): Promise<number | null> {
+  const picked = await pickedAt(entry)
+  return picked !== undefined && picked >= 0 ? picked : hotSecondsOf(entry)
+}
+
+/** Through the pool, ahead of everything waiting (the top of its stack). True if it worked. */
+function runFirst(entry: VideoEntry, run: () => Promise<void>): Promise<boolean> {
+  return new Promise((resolve) => {
+    let ok = false
+    waiting.push({
+      key: `pick:${entry.name}`,
+      entry,
+      lazy: false,
+      run: () => run().then(() => void (ok = true), () => {}),
+      resolve: () => resolve(ok),
+    })
+    pump()
+  })
+}
+
+/** Retake: a new preview from another moment along the video (passing over black or blank frames), kept as picked. */
+export async function retakeThumb(entry: VideoEntry): Promise<boolean> {
+  if (!canPickFrame(entry))
+    return false
+  const from = await thumbMoment(entry)
+  return runFirst(entry, async () => {
+    const g = await grabFrame(entry, d => nextRetakeMoment(d, from), 1, { retryDull: true })
+    await keep(entry, g, g.at)
+  })
+}
+
+/** "Use this frame": the frame at `seconds` as the preview, kept as picked. */
+export async function pickThumbAt(entry: VideoEntry, seconds: number): Promise<boolean> {
+  if (!canPickFrame(entry) || !Number.isFinite(seconds))
+    return false
+  const t = Math.max(0, seconds)
+  return runFirst(entry, async () => {
+    const g = await grabFrame(entry, d => Math.min(t, Math.max(0, d - 0.1)), t)
+    await keep(entry, g, g.at)
+  })
+}
+
+/** The frame a video element playing this entry shows now (the Choose… scrubber), kept as picked. */
+export async function pickThumbFrom(entry: VideoEntry, video: HTMLVideoElement): Promise<boolean> {
+  if (!canPickFrame(entry))
+    return false
+  const at = video.currentTime
+  try {
+    const d = drawFrame(entry, video)
+    if (d) {
+      await keep(entry, toGrab(d, at), at)
+      return true
+    }
+  }
+  catch {
+    // A picture the page may not read back (streamed without CORS): take it from the file instead.
+  }
+  return pickThumbAt(entry, at)
+}
+
+/**
+ * The player's "Use this frame": the frame it shows now, straight off its
+ * video element, or taken from the file at that second when that element's
+ * picture can't be read back. Returns the second, or null if it failed.
+ */
+export async function pickThumbFromPlayer(entry: VideoEntry, fallbackSeconds: number): Promise<number | null> {
+  const v = document.querySelector<HTMLVideoElement>('video[data-ph-main]')
+  const at = v && v.readyState >= 2 ? v.currentTime : fallbackSeconds
+  const ok = v && v.readyState >= 2 ? await pickThumbFrom(entry, v) : await pickThumbAt(entry, at)
+  return ok ? at : null
+}
+
+/** A picture from a file as the preview, for a video or a sound, kept as picked. */
+export async function pickThumbImage(entry: VideoEntry, image: Blob): Promise<boolean> {
+  if (entry.remote)
+    return false
+  try {
+    const img = await loadImage(image)
+    const c = document.createElement('canvas')
+    c.width = THUMB_W
+    c.height = THUMB_H
+    drawCover(c.getContext('2d')!, img)
+    await keep(entry, { dataUrl: c.toDataURL('image/jpeg', 0.8), oneEye: false, topEye: false, at: PICKED_IMAGE }, PICKED_IMAGE)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+/** Back to the automatic preview: forget the picked one and take it again (the old one shows meanwhile). */
+export async function autoThumb(entry: VideoEntry): Promise<void> {
+  await metaDb.del(pickKey(entry)).catch(() => {})
+  await thumbDb.del(entry.name).catch(() => {})
+  if (entry.thumbnailUrl)
+    stale.add(entry.name)
+  thumbFailed.delete(entry.name)
+  return ensureThumb(entry)
 }
 
 // ─── Durations ─────────────────────────────────────────────────────────────────

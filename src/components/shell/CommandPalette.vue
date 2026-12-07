@@ -19,6 +19,7 @@ import { offeredHere } from '~/lib/android/features'
 import { plural } from '~/lib/entryInfo'
 import { isAndroidApp } from '~/lib/platform'
 import { MOODS } from '~/lib/sessionMoods'
+import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { ALL_VIEWS } from '~/lib/views'
 import { kbdKeys } from '~/plugins/shortcuts'
@@ -120,6 +121,15 @@ function starCurrent() {
 /** The mood started, switched or stopped: said, since the palette closes over nothing that shows it. */
 function moodSaid() {
   toast(mood.running.value ? `${mood.mood.value.label}: playhound is moving it` : 'Stopped moving the device', { icon: 'i-carbon-magic-wand', key: 'mood' })
+}
+
+/** The frame on screen becomes the playing video's library preview, and stays (lib/thumbs.ts). */
+async function framePreview(entry: VideoEntry) {
+  const at = await pickThumbFromPlayer(entry, player.currentTime)
+  if (at === null)
+    toast.error('Could not take that frame')
+  else
+    toast.success('Preview set', { detail: `${entry.basename}, at ${formatTime(at)}`, icon: 'i-carbon-image', key: 'thumb' })
 }
 
 function addBookmark() {
@@ -225,6 +235,7 @@ const commands = computed<Item[]>(() => {
       keywords: 'pattern keep reuse editor',
       run: () => scriptEdit.openPatternSave(),
     },
+    loaded && !!current && canPickFrame(current) && { id: 'cmd:frame-preview', kind: 'command', label: 'Use this frame as the video\'s preview', hint: 'Its picture in the library, kept', icon: 'i-carbon-image-search', keywords: 'thumbnail preview picture cover poster frame library card', run: () => void framePreview(current) },
     scripts.hasScripts && { id: 'cmd:share-card', kind: 'command', label: 'Share card…', hint: 'A heatmap picture of the script, for its post', icon: 'i-carbon-image', keywords: 'heatmap image picture png post forum eroscripts export share', run: () => { ui.shareCard = { kind: 'loaded' } } },
     scripts.anyTweaked && { id: 'cmd:reset-tweaks', kind: 'command', label: 'Reset script tweaks', hint: 'Play the script as written', icon: 'i-carbon-reset', keywords: 'invert range speed limit smoothing offset strokes repeat humanise axis', run: () => scripts.resetTweaks() },
     control.settings.enabled && { id: 'cmd:edge', kind: 'command', label: 'Edge', hint: 'Back everything off, then build again', icon: 'i-carbon-hourglass', keywords: 'close hold stop slow cooldown', kbd: ['E'], run: () => session.edge('ui') },

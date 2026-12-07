@@ -128,6 +128,7 @@ export const thumbDb = {
 export const metaDb = {
   get: <T>(key: string) => idbGet<T>('meta', key),
   set: (key: string, value: unknown) => idbSet('meta', key, value),
+  del: (key: string) => idbDel('meta', key),
 }
 
 export const handleDb = {

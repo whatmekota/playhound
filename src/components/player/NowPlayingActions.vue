@@ -8,6 +8,10 @@ import { showInFolderItem, useEntryActions } from '~/components/library/useEntry
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiMenu from '~/components/ui/UiMenu.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
+import { toast } from '~/composables/useToast'
+import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
+import { formatTime } from '~/lib/time'
+import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
 /**
@@ -20,6 +24,7 @@ const props = defineProps<{ entry: VideoEntry }>()
 const busy = defineModel<boolean>('busy', { default: false })
 
 const ui = useUiStore()
+const player = usePlayerStore()
 // The menus here never play anything, so `play` is never called.
 const { infoEntry, newPlaylistFor, playlistItems, copyName } = useEntryActions({ play: () => {} })
 
@@ -32,7 +37,17 @@ const moreMenu = computed<MenuItem[]>(() => [
   { label: 'Copy file name', icon: 'i-carbon-copy', run: () => void copyName(props.entry) },
   ...showInFolderItem(props.entry),
   ...(props.entry.hasScript ? [{ label: 'Share card…', icon: 'i-carbon-image', run: () => (ui.shareCard = { kind: 'entry', entry: props.entry }) }] : []),
+  ...(canPickFrame(props.entry) ? [{ label: 'Use this frame as its preview', icon: 'i-carbon-image-search', run: () => void framePreview(props.entry) }] : []),
 ])
+
+/** The frame on screen becomes the video's library preview, and stays (lib/thumbs.ts). */
+async function framePreview(entry: VideoEntry) {
+  const at = await pickThumbFromPlayer(entry, player.currentTime)
+  if (at === null)
+    toast.error('Could not take that frame')
+  else
+    toast.success('Preview set', { detail: `${entry.basename}, at ${formatTime(at)}`, icon: 'i-carbon-image', key: 'thumb' })
+}
 
 watchEffect(() => {
   busy.value = playlistsOpen.value || moreOpen.value || !!infoEntry.value || !!newPlaylistFor.value

@@ -70,4 +70,6 @@ export async function carryVideoData(oldName: string, newName: string): Promise<
   await copyKey(thumbDb, oldName, newName)
   await copyKey(summaryDb, oldName, newName)
   await copyKey(metaDb, `eye1:${oldName}`, `eye1:${newName}`)
+  // A preview picked by hand stays picked (lib/thumbs.ts).
+  await copyKey(metaDb, `thumbAt:${oldName}`, `thumbAt:${newName}`)
 }
