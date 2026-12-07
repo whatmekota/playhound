@@ -1654,7 +1654,7 @@ const dlActive = (link: VideoLink) => ['scripts', 'video'].includes(dlJob(link)?
 const cannotSave = (source: StreamSource | null) => source?.kind === 'hls' && !source.save
 function dlTip(topic: ESTopic, link: VideoLink) {
   if (cannotSave(chosenSource(link)))
-    return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg on this PC'
+    return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg. Install it, or let playhound fetch it in Library → ⋯ → Convert videos that can\'t play…, then open the post again'
   return scriptsFor(topic, link).length ? 'Save the video and its scripts, all under the video\'s name' : 'Save the video'
 }
 

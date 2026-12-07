@@ -326,6 +326,8 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
   }
   catch (e: any) {
     job.phase = 'error'
+    // Over, if it was still going: the row shows the error, not the packaging.
+    job.packaging = false
     job.error = e?.name === 'AbortError' ? 'Cancelled' : (e?.message ?? 'The download failed')
     // Leave nothing half-written behind.
     for (const name of written)

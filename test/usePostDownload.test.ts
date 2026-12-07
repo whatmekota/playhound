@@ -135,7 +135,10 @@ describe('downloadPost of an HLS source', () => {
     await vi.waitFor(() => expect(dl.downloads.get('a')?.received).toBe(5))
     expect(dl.downloads.get('a')?.packaging).toBe(true)
     dl.downloads.get('a')!.cancel()
-    expect((await done).error).toBe('Cancelled')
+    const job = await done
+    expect(job.error).toBe('Cancelled')
+    // The row says so, rather than still saying it is putting the stream together.
+    expect(job.packaging).toBe(false)
     expect(asked).toContain(`DELETE ${source.save}`)
     expect(files.size).toBe(0)
   })
@@ -144,6 +147,7 @@ describe('downloadPost of an HLS source', () => {
     packaging([{ state: 'error', error: 'Server returned 403 Forbidden' }])
     const job = await dl.downloadPost(request('a', { source, scripts }))
     expect(job.error).toBe('Server returned 403 Forbidden')
+    expect(job.packaging).toBe(false)
     expect(files.size).toBe(0)
   })
 })
