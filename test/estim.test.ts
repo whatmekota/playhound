@@ -5,15 +5,21 @@ import {
   balanceMix,
   clampCarrier,
   FALL_PER_SEC,
+  fromScript,
   isLive,
   LIVE_MS,
   MAX_RISE_PER_SEC,
   mixFor,
+  mixForPoint,
+  MOVING,
   outputProblem,
+  RESTIM_RANGES,
   SILENCE,
   START_SEC,
   startDuration,
   stepLevel,
+  stepStill,
+  STILL_FADE_SEC,
   targetLevel,
   threePhaseMix,
 } from '~/lib/estim'
@@ -230,5 +236,74 @@ describe('outputProblem', () => {
 
   it('refuses an output that is gone', () => {
     expect(outputProblem('usb', devices.filter(d => d.deviceId !== 'usb'))).toMatch(/not there/)
+  })
+})
+
+describe('restim\'s scripts', () => {
+  it('maps each onto digitalparkinglot\'s ranges, and a broken value onto the bottom', () => {
+    expect(fromScript(RESTIM_RANGES.frequency, 0)).toBe(600)
+    expect(fromScript(RESTIM_RANGES.frequency, 1)).toBe(1200)
+    expect(fromScript(RESTIM_RANGES.alpha, 0.5)).toBe(0)
+    expect(fromScript(RESTIM_RANGES.volume, 2)).toBe(1)
+    expect(fromScript(RESTIM_RANGES.volume, Number.NaN)).toBe(0)
+  })
+
+  it('places the sensation at (alpha, beta): restim\'s three-phase, or two channels panned along alpha', () => {
+    expect(mixForPoint('threephase', 0.3, -0.4)).toEqual(threePhaseMix(0.3, -0.4))
+    expect(mixForPoint('balance', -1, 0.7)).toEqual(balanceMix(0))
+    expect(mixForPoint('balance', 1, 0)).toEqual(balanceMix(1))
+  })
+})
+
+describe('stepStill', () => {
+  /** Step at 25 ms for `sec` seconds along `at(t)`, from `from`. */
+  function hold(from: typeof MOVING, at: (t: number) => number[], sec: number, afterSec = 2, startMs = 0) {
+    let s = from
+    for (let t = 0; t < sec - 1e-9; t += 0.025)
+      s = stepStill(s, at(t), startMs + t * 1000, afterSec, 0.025)
+    return s
+  }
+
+  it('fades out once the stroke has held still for the set time, and not before', () => {
+    expect(hold(MOVING, () => [0], 1.9).gain).toBe(1)
+    const faded = hold(MOVING, () => [0], 2 + STILL_FADE_SEC + 0.1)
+    expect(faded.gain).toBe(0)
+  })
+
+  it('counts a wobble smaller than STILL_MOVE as holding still', () => {
+    expect(hold(MOVING, t => [0.5 + 0.005 * Math.sin(t * 20)], 4).gain).toBe(0)
+  })
+
+  it('stays on while the stroke moves, however slowly', () => {
+    // A tenth of the range a second.
+    expect(hold(MOVING, t => [(t * 0.1) % 1], 10).gain).toBe(1)
+  })
+
+  it('fades back in over STILL_FADE_SEC once it moves again', () => {
+    const faded = hold(MOVING, () => [0], 4)
+    const half = hold(faded, t => [t], STILL_FADE_SEC / 2, 2, 4000)
+    expect(half.gain).toBeGreaterThan(0.4)
+    expect(half.gain).toBeLessThan(0.6)
+    expect(hold(half, t => [0.5 + t], STILL_FADE_SEC, 2, 4500).gain).toBe(1)
+  })
+
+  it('never fades when set to never', () => {
+    expect(hold(MOVING, () => [0], 20, 0).gain).toBe(1)
+  })
+})
+
+describe('the fade-in setting', () => {
+  it('spreads a start over the longer fade-in the user picked', () => {
+    const { levels } = run(SILENCE, { ...on, startSec: 20 }, 21)
+    const reachedAt = levels.findIndex(l => l >= 0.2 - 1e-9) * 0.025
+    expect(reachedAt).toBeGreaterThanOrEqual(20 - 0.05)
+    expect(reachedAt).toBeLessThan(20 + 0.1)
+    expect(startDuration(0.2, 20)).toBeCloseTo(20)
+  })
+
+  it('never fades in quicker than START_SEC', () => {
+    const { levels } = run(SILENCE, { ...on, startSec: 1 }, START_SEC + 1)
+    expect(levels.findIndex(l => l >= 0.2 - 1e-9) * 0.025).toBeGreaterThanOrEqual(START_SEC - 0.05)
+    expect(startDuration(0.2, 1)).toBeCloseTo(START_SEC)
   })
 })

@@ -12,7 +12,7 @@
  * Vue-free so it is unit tested directly.
  */
 import type { ScriptMatch } from '~/stores/libraryStore'
-import { AXIS_MAP } from './axisMap'
+import { AXIS_MAP, isEstimAxisName } from './axisMap'
 import { channelOfName, takeKeyOf, takeNameOf } from './scriptTakes'
 
 export type MediaKind = 'video' | 'audio'
@@ -75,7 +75,8 @@ export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, o
     const suffix = key.slice(base.length, -SCRIPT_SUFFIX.length).trim()
     // Strip the parens, dots, spaces and dashes around it: "bounce", "twist", "r0".
     const altName = suffix.replace(/^[\s\-_.(]+|[\s\-_.)]+$/g, '').trim()
-    const isAxis = altName.length > 0 && altName.toLowerCase() in AXIS_MAP
+    // restim's scripts only in the dotted form ("video.alpha"); "video (beta)" is a take.
+    const isAxis = altName.length > 0 && (altName.toLowerCase() in AXIS_MAP || (suffix.startsWith('.') && isEstimAxisName(altName)))
     const isAlt = suffix.length > 0 && !isAxis
     // An alternate's own axis is named like the take: "video (alt 2).roll" is "alt 2".
     matches.push({ file, isAlt, altName: isAlt ? takeNameOf(key, base) : '' })

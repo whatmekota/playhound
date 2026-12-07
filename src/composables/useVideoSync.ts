@@ -7,7 +7,7 @@ import { onUnmounted, ref } from 'vue'
 import { activeLinks, resolveLinked } from '~/lib/axisLink'
 import { advanceTwistPhase, estimateVelocity, synthAxes, synthTargets } from '~/lib/axisSynth'
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
-import { nextActionAt } from '~/lib/funscriptParser'
+import { interpolatePosition, nextActionAt } from '~/lib/funscriptParser'
 import { clampLatency } from '~/lib/latency'
 import { KEYS } from '~/lib/persist'
 import { backOff, intensityParams, sampleScaled, scaleScript } from '~/lib/scriptScale'
@@ -18,6 +18,7 @@ import { useMotionStore } from '~/stores/motionStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useButtplug } from './useButtplug'
+import { estimTrack } from './useEstim'
 import { useHandy } from './useHandy'
 import { useTCode } from './useTCode'
 
@@ -336,6 +337,15 @@ export function useVideoSync() {
           void bp.sendLinear(cappedTarget(channel, actions, adjustedMs, nextAt, pos, speed), Math.max(0, (nextAt - adjustedMs) / speed))
         }
       }
+    }
+
+    // restim's scripts shape the e-stim signal, never a device: read as
+    // written, timed like the stroke. The knob and edges reach them through
+    // the e-stim volume, which already follows both.
+    for (const script of scriptStore.estimScripts) {
+      const { channel, parsed, offsetMs } = script
+      if (parsed.actions.length)
+        estimTrack(channel, interpolatePosition(parsed.actions, timeMs + (offsetMs ?? 0) + lead))
     }
 
     // Linked axes play the script of the axis they follow (or what that one

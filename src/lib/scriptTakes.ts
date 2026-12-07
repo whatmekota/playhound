@@ -8,21 +8,21 @@
  * Vue-free so it is unit tested directly.
  */
 import type { ScriptMatch } from '~/stores/libraryStore'
-import { AXIS_MAP, AXIS_PRIORITY } from './axisMap'
+import { AXIS_PRIORITY, knownAxis } from './axisMap'
 
 const SCRIPT_EXT = /\.funscript$/i
 
-/** The axis a script's name ends in (".roll" → "roll"), or '' when none (a stroke, or a merged script). */
+/** The axis a script's name ends in (".roll" → "roll", restim's ".alpha" → "alpha"), or '' when none (a stroke, or a merged script). */
 export function axisSuffixOf(fileName: string): string {
   const stem = fileName.replace(SCRIPT_EXT, '')
   const last = /\.([^.\s]+)$/.exec(stem)?.[1]?.toLowerCase()
-  return last && last in AXIS_MAP ? last : ''
+  return last && knownAxis(last) ? last : ''
 }
 
-/** The TCode channel a script's name says it drives: its axis, or L0 for none. */
+/** The channel a script's name says it drives: its axis (E… for restim's), or L0 for none. */
 export function channelOfName(fileName: string): string {
   const axis = axisSuffixOf(fileName)
-  return axis ? AXIS_MAP[axis].channel : 'L0'
+  return axis ? knownAxis(axis)!.channel : 'L0'
 }
 
 /** The script's name without ".funscript" and the axis it ends in, as written: "Clip (alt 2).roll.funscript" → "Clip (alt 2)". */

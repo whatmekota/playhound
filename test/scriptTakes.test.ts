@@ -2,8 +2,10 @@ import type { ParsedAxis } from '../src/lib/funscriptParser'
 import type { ScriptFile } from '../src/stores/scriptStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isEstimChannel } from '../src/lib/axisMap'
+import { parseFunscriptContent } from '../src/lib/funscriptParser'
 import { matchScripts, scriptMapOf } from '../src/lib/mediaFiles'
-import { scriptTakes, takeKeyOf } from '../src/lib/scriptTakes'
+import { channelOfName, scriptTakes, takeKeyOf } from '../src/lib/scriptTakes'
 
 vi.mock('~/lib/idb', () => ({ videoMetaDb: { get: async () => undefined, set: async () => {} } }))
 const { useScriptStore } = await import('../src/stores/scriptStore')
@@ -23,6 +25,36 @@ const SET = [
   'Clip (bounce).funscript',
   'Clip.recorded.twist.funscript',
 ]
+
+describe('restim\'s scripts', () => {
+  it('are axes of the take they belong to, not takes of their own', () => {
+    expect(takesOf('Track.mp4', ['Track.funscript', 'Track.alpha.funscript', 'Track.beta.funscript', 'Track.volume.funscript', 'Track.pulse_frequency.funscript'])).toEqual([
+      ['main', ['Track.alpha.funscript', 'Track.beta.funscript', 'Track.funscript', 'Track.pulse_frequency.funscript', 'Track.volume.funscript']],
+    ])
+    expect(channelOfName('Track.volume.funscript')).toBe('EV')
+    expect(channelOfName('Track.alpha.funscript')).toBe('EA')
+  })
+
+  it('make a track with no plain script one main take', () => {
+    const m = matchScripts('Track.mp4', scriptMapOf(files(['Track.alpha.funscript', 'Track.volume.funscript'])))
+    expect(m.every(x => !x.isAlt)).toBe(true)
+  })
+
+  it('count only in the dotted form: "Clip (beta)" stays a take named beta', () => {
+    expect(takesOf('Clip.mp4', ['Clip.funscript', 'Clip (beta).funscript'])).toEqual([
+      ['main', ['Clip.funscript']],
+      ['beta', ['Clip (beta).funscript']],
+    ])
+  })
+
+  it('parse onto their e-stim channel, never a device axis', () => {
+    expect(parseFunscriptContent('{"actions":[{"at":0,"pos":0}]}', 'Track.volume.funscript', 'Track.mp4').axes[0].channel).toBe('EV')
+    expect(parseFunscriptContent('{"actions":[{"at":0,"pos":0}]}', 'Track.frequency.funscript', 'Track.mp4').axes[0].channel).toBe('EF')
+    expect(channelOfName('Track.constructor.funscript')).toBe('L0')
+    expect(isEstimChannel('EV')).toBe(true)
+    expect(isEstimChannel('L0')).toBe(false)
+  })
+})
 
 describe('script takes', () => {
   it('puts each take together with its own axes, and nothing of another take', () => {

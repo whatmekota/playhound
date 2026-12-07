@@ -28,15 +28,18 @@
  *   between the left and right electrodes (bottom) to the common one (top),
  *   with all three even at the middle.
  *
+ *   A track made for restim brings its own alpha and beta scripts
+ *   ("Track.alpha.funscript", "Track.beta.funscript"), and then they place
+ *   the sensation instead of the stroke (mixForPoint). Its volume and
+ *   carrier scripts are read too (see "restim's scripts" below).
+ *
  *   What restim does that this does not: it turns a 1-D funscript into alpha
  *   AND beta, drawing each stroke as a half circle with a 10% chance of
  *   swapping sides (funscript/funscript_conversion.py), where this stays on
  *   the alpha line; its centre calibration (setting −0.604, read as
  *   10^(x/10): 87% amplitude at the middle, "Center reduction 13%") and
- *   up-down/left-right hardware calibration; pulse-based waveforms, four-
- *   phase and FOC devices; volume, carrier and pulse settings driven by
- *   their own scripts (V0, C0, P0–P3); its inactivity volume reduction and
- *   slow volume ramp.
+ *   up-down/left-right hardware calibration; pulse-based waveforms (and so
+ *   the pulse scripts), four-phase and FOC devices.
  *
  * - `balance`: two independent channels (two pairs of electrodes, or a
  *   two-channel box). The carrier pans between them at constant power: all
@@ -44,7 +47,10 @@
  *
  * Safety lives in the master volume, which only ever moves through
  * `stepLevel`: it starts from silence, rises slowly, falls fast, stays under
- * the ceiling, and drops to zero at once on panic.
+ * the ceiling, and drops to zero at once on panic. A track's volume script
+ * and the fade while the stroke holds still (stepStill) multiply it by 0–1:
+ * they only ever take it down from there, and back up to it as the track
+ * says, never past it.
  */
 
 export type EstimMapping = 'threephase' | 'balance'
@@ -108,10 +114,95 @@ export function amplitude(ch: ChannelMix): number {
   return Math.hypot(ch.c, ch.s)
 }
 
+// ─── restim's scripts ─────────────────────────────────────────────────────────
+
+/**
+ * What restim maps each of its scripts onto (axisMap ESTIM_AXIS_MAP): the
+ * funscript's 0–100 is the bottom to the top of the range. These are
+ * digitalparkinglot's restim settings (a stim composer whose settings are the
+ * community's usual starting point; shown in their Euphoria 8 thread on
+ * Milovana, 2026-12-01). They are restim's defaults except the carrier,
+ * 600–1200 Hz instead of 500–1000, and the pulse settings, kept here for a
+ * pulse-based signal this doesn't make yet (restim: 0–100, 4–10, 2–20).
+ */
+export const RESTIM_RANGES = {
+  alpha: [-1, 1],
+  beta: [-1, 1],
+  volume: [0, 1],
+  frequency: [600, 1200],
+  pulse_frequency: [10, 200],
+  pulse_width: [2, 20],
+  pulse_rise_time: [1, 10],
+  pulse_interval_random: [0, 1],
+} as const satisfies Record<string, readonly [number, number]>
+
+/** A script's 0–1 onto its range; anything not a number is the bottom (a volume of 0). */
+export function fromScript(range: readonly [number, number], value: number): number {
+  const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+  return range[0] + v * (range[1] - range[0])
+}
+
+/** The carrier mix for restim's point (alpha, beta): its three-phase signal, or two channels panned along alpha. */
+export function mixForPoint(mapping: EstimMapping, alpha: number, beta: number): StereoMix {
+  return mapping === 'balance' ? balanceMix((alpha + 1) / 2) : threePhaseMix(alpha, beta)
+}
+
+// ─── Holding still ────────────────────────────────────────────────────────────
+
+/**
+ * Where the stroke rests is a place, not silence (mixFor: 0 is all left with
+ * two channels, 50/50 in three-phase), so a script resting through a quiet
+ * stretch kept the carrier going. Now a stroke that holds still fades out,
+ * as restim's inactivity volume reduction does (restim: after 2 s, down by a
+ * set amount over 3 s, off by default; here on by default and down to
+ * silence), and fades back in when it moves. A track with a volume script
+ * doesn't need it: the script says when it is quiet.
+ */
+/** Moving less than this (of the range) since the last move is holding still. */
+export const STILL_MOVE = 0.02
+/** Fading out once still, and back in once moving again: a second each way. */
+export const STILL_FADE_SEC = 1
+export const STILL_AFTER_DEFAULT_SEC = 2
+/** The choices for how long a hold lasts before it fades: 0 is never. */
+export const STILL_AFTER_OPTIONS = [0, 1, 2, 3, 5, 10] as const
+
+export interface StillState {
+  /** Where it was at its last move, each 0–1. */
+  anchor: readonly number[] | null
+  /** When it last moved, ms (performance.now()). */
+  movedAt: number
+  /** What the volume is multiplied by: 1 moving, down to 0 held still. */
+  gain: number
+}
+
+export const MOVING: StillState = { anchor: null, movedAt: 0, gain: 1 }
+
+/**
+ * One step of `dtSec` for a stroke at `point` (the stroke, or restim's alpha
+ * and beta; each 0–1). Still once it has stayed within STILL_MOVE of where it
+ * last moved for `afterSec` (0: never); the gain then fades to 0, and back to
+ * 1 once it moves.
+ */
+export function stepStill(s: StillState, point: readonly number[], nowMs: number, afterSec: number, dtSec: number): StillState {
+  let anchor = s.anchor
+  let movedAt = s.movedAt
+  if (!anchor || anchor.length !== point.length || point.some((v, i) => Math.abs(v - anchor![i]) > STILL_MOVE)) {
+    anchor = [...point]
+    movedAt = nowMs
+  }
+  const still = afterSec > 0 && nowMs - movedAt >= afterSec * 1000
+  const dt = Math.max(0, Math.min(0.25, Number.isFinite(dtSec) ? dtSec : 0))
+  const step = dt / STILL_FADE_SEC
+  const gain = still ? Math.max(0, s.gain - step) : Math.min(1, s.gain + step)
+  return { anchor, movedAt, gain }
+}
+
 // ─── Master volume ────────────────────────────────────────────────────────────
 
 /** A start, from silence, takes at least this long. */
 export const START_SEC = 5
+/** The fade-in choices, s: never under START_SEC. */
+export const FADE_IN_OPTIONS = [5, 10, 20, 30, 60] as const
 /** Never louder faster than this: 10% of full scale a second. */
 export const MAX_RISE_PER_SEC = 0.1
 /** Pausing, stopping or turning down: full scale to silence in under half a second. */
@@ -133,6 +224,12 @@ export interface LevelInput {
   ceiling: number
   /** The intensity knob and any edge, 0–1 (sessionControl.effectiveIntensity). */
   intensity: number
+  /** How long a start from silence takes, s: the user's fade-in. Never under START_SEC. */
+  startSec?: number
+}
+
+function startSecOf(startSec: number | undefined): number {
+  return Math.max(START_SEC, Number.isFinite(startSec) ? startSec! : START_SEC)
 }
 
 /** Where the master volume is heading: 0 unless armed, live and not panicked; never above the ceiling. */
@@ -158,8 +255,9 @@ export const SILENCE: LevelState = { level: 0, starting: false }
  *
  * - Panic: silence now, no ramp.
  * - Down (pause, stop, the knob, an edge, a lower volume): fast, FALL_PER_SEC.
- * - Up from silence: a start, spread evenly over START_SEC (longer when the
- *   target is loud, since MAX_RISE_PER_SEC still holds).
+ * - Up from silence: a start, spread evenly over the fade-in (START_SEC or
+ *   the user's longer one; longer still when the target is loud, since
+ *   MAX_RISE_PER_SEC holds).
  * - Up otherwise: MAX_RISE_PER_SEC.
  *
  * The result never exceeds the ceiling, even if the ceiling was just lowered
@@ -182,7 +280,7 @@ export function stepLevel(state: LevelState, input: LevelInput, dtSec: number): 
   else if (target > level) {
     if (level <= SILENT)
       starting = true
-    const rate = starting ? Math.min(MAX_RISE_PER_SEC, target / START_SEC) : MAX_RISE_PER_SEC
+    const rate = starting ? Math.min(MAX_RISE_PER_SEC, target / startSecOf(input.startSec)) : MAX_RISE_PER_SEC
     level = Math.min(target, level + rate * dt)
     if (level >= target)
       starting = false
@@ -192,11 +290,11 @@ export function stepLevel(state: LevelState, input: LevelInput, dtSec: number): 
   return { level, starting }
 }
 
-/** How long a rise from silence to `target` takes, in seconds. */
-export function startDuration(target: number): number {
+/** How long a rise from silence to `target` takes, in seconds, with a fade-in of `startSec`. */
+export function startDuration(target: number, startSec = START_SEC): number {
   if (target <= 0)
     return 0
-  return target / Math.min(MAX_RISE_PER_SEC, target / START_SEC)
+  return target / Math.min(MAX_RISE_PER_SEC, target / startSecOf(startSec))
 }
 
 // ─── Motion ───────────────────────────────────────────────────────────────────

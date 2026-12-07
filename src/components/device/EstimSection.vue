@@ -3,7 +3,7 @@ import type { EstimMapping } from '~/lib/estim'
 import { computed, onMounted, ref } from 'vue'
 import { useEstim } from '~/composables/useEstim'
 import { toast } from '~/composables/useToast'
-import { CARRIER_DEFAULT_HZ, CARRIER_MAX_HZ, CARRIER_MIN_HZ, startDuration } from '~/lib/estim'
+import { CARRIER_DEFAULT_HZ, CARRIER_MAX_HZ, CARRIER_MIN_HZ, FADE_IN_OPTIONS, RESTIM_RANGES, startDuration, STILL_AFTER_OPTIONS } from '~/lib/estim'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 
@@ -66,6 +66,24 @@ const carrier = computed({
   },
 })
 
+const FADE_IN_CHOICES = FADE_IN_OPTIONS.map(v => ({ value: v as number, label: `${v} s` }))
+const STILL_CHOICES = STILL_AFTER_OPTIONS.map(v => ({ value: v as number, label: v ? `After ${v} s` : 'Never' }))
+const fadeIn = computed({
+  get: () => s.value.fadeInSec,
+  set: (v: number) => {
+    s.value = { ...s.value, fadeInSec: v }
+  },
+})
+const stillAfter = computed({
+  get: () => s.value.stillSec,
+  set: (v: number) => {
+    s.value = { ...s.value, stillSec: v }
+  },
+})
+/** The track's frequency script sets the carrier now. */
+const carrierFromTrack = computed(() => estim.meter.track.includes('carrier'))
+const [TRACK_HZ_MIN, TRACK_HZ_MAX] = RESTIM_RANGES.frequency
+
 const limitsOpen = ref(false)
 
 const summary = computed(() => {
@@ -81,8 +99,12 @@ const summary = computed(() => {
 const stateLine = computed<{ tone: 'ok' | 'info' | 'warn' | 'idle' | 'danger', text: string }>(() => {
   switch (estim.state.value) {
     case 'starting':
-      return { tone: 'info', text: `Fading in from silence (about ${Math.round(startDuration(Math.min(s.value.volume, s.value.ceiling)))} s)` }
+      return { tone: 'info', text: `Fading in from silence (about ${Math.round(startDuration(Math.min(s.value.volume, s.value.ceiling), s.value.fadeInSec))} s)` }
     case 'on':
+      if (estim.meter.still)
+        return { tone: 'idle', text: 'The stroke holds still, so it fades out until it moves' }
+      if (estim.meter.track.length)
+        return { tone: 'ok', text: `Following the track's restim scripts: ${estim.meter.track.join(', ')}` }
       return { tone: 'ok', text: 'Following the stroke' }
     case 'waiting':
       return { tone: 'idle', text: 'Silent until something moves the stroke' }
@@ -192,8 +214,8 @@ function stop() {
         @click="limitsOpen = !limitsOpen"
       >
         <span class="i-carbon-chevron-right text-[11px] transition-transform duration-200" :class="limitsOpen ? 'rotate-90' : ''" />
-        <span>Limit and carrier</span>
-        <span class="num ml-auto">max {{ pct(s.ceiling) }} · {{ s.carrierHz }} Hz</span>
+        <span>Limit, carrier and fades</span>
+        <span class="num ml-auto">max {{ pct(s.ceiling) }} · {{ carrierFromTrack ? `${Math.round(estim.meter.carrierHz)} Hz (track)` : `${s.carrierHz} Hz` }}</span>
       </button>
       <Transition name="t-collapse">
         <div v-if="limitsOpen">
@@ -218,8 +240,19 @@ function stop() {
                 :step="10"
                 unit=" Hz"
                 :reset="CARRIER_DEFAULT_HZ"
-                hint="The tone itself. restim uses 700 Hz; lower feels rougher, higher smoother."
+                :hint="carrierFromTrack
+                  ? `The track's frequency script sets it now (${Math.round(estim.meter.carrierHz)} Hz, between ${TRACK_HZ_MIN} and ${TRACK_HZ_MAX}); this is for tracks without one.`
+                  : 'The tone itself. restim uses 700 Hz; lower feels rougher, higher smoother.'"
               />
+              <div class="gap-2 grid grid-cols-2">
+                <UiSelect v-model="fadeIn" label="Fade in" :options="FADE_IN_CHOICES" />
+                <UiSelect v-model="stillAfter" label="Stroke holds still" :options="STILL_CHOICES" />
+              </div>
+              <p class="hint">
+                Fade in: how long a start from silence takes, after Start and after a pause. Stroke holds still: the signal
+                fades out when the stroke stops moving for that long, and back in when it moves. A track with its own volume
+                script decides that itself.
+              </p>
             </div>
           </div>
         </div>
@@ -264,8 +297,9 @@ function stop() {
 
     <p class="hint">
       Follows the stroke from the script, the motion generator or a plugin, scaled by the intensity knob
-      ({{ pct(control.effectiveIntensity) }} now) and edges. Silent when nothing moves; fades out on pause and stop,
-      cuts out at once on panic. Off every time the app starts.
+      ({{ pct(control.effectiveIntensity) }} now) and edges. A track made for restim follows its own scripts instead
+      (.volume, .alpha, .beta and .frequency next to the video). Fades out when the stroke holds still, on pause and
+      stop, and cuts out at once on panic. Off every time the app starts.
     </p>
   </UiSection>
 </template>

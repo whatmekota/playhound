@@ -21,6 +21,15 @@ describe('classifyPostScripts', () => {
     })
   })
 
+  it('keeps a restim set together, with or without a plain script', () => {
+    expect(axes(['Euphoria.alpha.funscript', 'Euphoria.beta.funscript', 'Euphoria.volume.funscript'])).toEqual({
+      'Euphoria.alpha.funscript': 'alpha',
+      'Euphoria.beta.funscript': 'beta',
+      'Euphoria.volume.funscript': 'volume',
+    })
+    expect(new Set(classifyPostScripts(['Euphoria.alpha.funscript', 'Euphoria.volume.funscript']).map(s => s.base))).toEqual(new Set(['Euphoria']))
+  })
+
   it('does not take a word ending in an axis name for one', () => {
     expect(axes(['Rabbit Hole.funscript'])['Rabbit Hole.funscript']).toBe('default')
     expect(axes(['Bankroll.funscript'])['Bankroll.funscript']).toBe('default')

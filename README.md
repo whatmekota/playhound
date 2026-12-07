@@ -653,10 +653,20 @@ condition. Turn the box down before you start and raise it slowly.
 - **Off at every launch.** You press **Start** each time. The volume, its
   limit and the output are remembered; being on is not.
 - **Starts silent.** Every start fades in from silence over at least five
-  seconds, and the volume never rises faster than 10% of full scale a second.
+  seconds (longer if you set a longer fade-in), and the volume never rises
+  faster than 10% of full scale a second.
 - **A limit you set.** Nothing goes above it, whatever drives the stroke.
 - **Fades out fast** (under half a second) on pause, stop, or when nothing
   moves the stroke. The intensity knob and edges turn it down too.
+- **Fades out when the stroke holds still**, after two seconds by default
+  (or the time you set, or never), and back in when it moves: a script
+  resting at the bottom is a place, not silence.
+- **Tracks made for restim** play with their own scripts, named as restim
+  names them next to the video: `.volume` (silent where the track is),
+  `.alpha` and `.beta` (where the sensation sits) and `.frequency` (the
+  carrier, 600–1200 Hz, digitalparkinglot's restim settings). They only
+  shape the e-stim signal, never a device, and your volume and limit still
+  cap them. restim's pulse scripts aren't played yet.
 - **Panic** cuts it to silence at once, and it stays off until you press
   Start again. Unplugging its output does the same.
 - **Its own output.** It refuses the system's default output, where the

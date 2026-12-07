@@ -2,6 +2,7 @@ import type { FunscriptAction, ParsedAxis } from '~/lib/funscriptParser'
 import type { SavedTweaks, ScriptTweaks } from '~/lib/scriptTweaks'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, toRaw, watch } from 'vue'
+import { isEstimChannel } from '~/lib/axisMap'
 import { videoMetaDb } from '~/lib/idb'
 import { applyTweaks, DEFAULT_TWEAKS, isDefaultTweaks, normaliseTweaks, repeats, shapeIsIdentity } from '~/lib/scriptTweaks'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -55,7 +56,10 @@ export const useScriptStore = defineStore('script', () => {
   const scripts = ref<ScriptFile[]>([])
   const autoDetected = ref(false)
 
-  const activeScripts = computed(() => scripts.value.filter(s => s.enabled))
+  /** What drives the devices: the scripts that are on, without restim's e-stim scripts. */
+  const activeScripts = computed(() => scripts.value.filter(s => s.enabled && !isEstimChannel(s.channel)))
+  /** restim's scripts that are on ("Track.volume.funscript"…): they shape the e-stim signal only (useEstim). */
+  const estimScripts = computed(() => scripts.value.filter(s => s.enabled && isEstimChannel(s.channel)))
   const hasScripts = computed(() => scripts.value.length > 0)
   const primaryScript = computed(() =>
     scripts.value.find(s => s.channel === 'L0' && s.enabled && !s.isAlt)
@@ -354,6 +358,7 @@ export const useScriptStore = defineStore('script', () => {
     awaitingLength,
     autoDetected,
     activeScripts,
+    estimScripts,
     hasScripts,
     primaryScript,
     tweakVideo,

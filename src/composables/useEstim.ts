@@ -12,8 +12,15 @@
  * - Nothing runs until Start, and Start is never remembered: every launch
  *   starts disarmed. The volume settings are remembered.
  * - Every gain change is a ramp. The master volume follows stepLevel: a slow
- *   start from silence, fast falls, the user's ceiling, and silence when the
- *   stroke stops (pause, stop) or nothing drives it.
+ *   start from silence (the user's fade-in), fast falls, the user's ceiling,
+ *   and silence when the stroke stops (pause, stop) or nothing drives it.
+ *   Under it, a track's restim volume script, or else the fade while the
+ *   stroke holds still (stepStill), only ever takes it down.
+ *
+ * restim's scripts ("Track.alpha.funscript"…) reach it from the script
+ * player (estimTrack), never a device: alpha and beta place the sensation
+ * instead of the stroke, volume sets how loud within the master, and
+ * frequency sets the carrier.
  * - Each update also schedules a fade to silence half a second later, so if
  *   the page stops updating (hung, or a hidden browser tab) the output fades
  *   out by itself.
@@ -22,10 +29,10 @@
  * - The chosen output disappearing (unplugged) does the same.
  */
 
-import type { EstimMapping, LevelState, OutputDevice } from '~/lib/estim'
+import type { EstimMapping, LevelState, OutputDevice, StillState } from '~/lib/estim'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, reactive, ref, shallowRef } from 'vue'
-import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, isLive, mixFor, outputProblem, SILENCE, SILENT, stepLevel } from '~/lib/estim'
+import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, STILL_AFTER_DEFAULT_SEC } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { createAxisModel } from '~/lib/recording'
 import { useSafetyStore } from '~/stores/safetyStore'
@@ -42,6 +49,10 @@ export interface EstimSettings {
   /** The sound output's deviceId, and its name when it was picked. */
   sinkId: string
   sinkLabel: string
+  /** A stroke holding still this long fades out, s; 0 never (stepStill). */
+  stillSec: number
+  /** How long a start from silence takes, s; never under START_SEC. */
+  fadeInSec: number
 }
 
 export const ESTIM_DEFAULTS: EstimSettings = {
@@ -51,6 +62,8 @@ export const ESTIM_DEFAULTS: EstimSettings = {
   mapping: 'threephase',
   sinkId: '',
   sinkLabel: '',
+  stillSec: STILL_AFTER_DEFAULT_SEC,
+  fadeInSec: START_SEC,
 }
 
 const TICK_MS = 25
@@ -75,7 +88,20 @@ const error = ref<string | null>(null)
 const outputs = shallowRef<OutputDevice[]>([])
 /** Whether the outputs carry names (browsers hide them until a media permission). */
 const namesShown = ref(false)
-const meter = reactive({ level: 0, left: 0, right: 0, starting: false, live: false, position: 0.5 })
+const meter = reactive({
+  level: 0,
+  left: 0,
+  right: 0,
+  starting: false,
+  live: false,
+  position: 0.5,
+  /** Faded out: the stroke holds still. */
+  still: false,
+  /** The track's restim scripts it follows now ('volume', 'alpha', 'beta', 'carrier'). */
+  track: [] as string[],
+  /** The carrier now, Hz: the setting, or the track's frequency script. */
+  carrierHz: CARRIER_DEFAULT_HZ,
+})
 const running = ref(false)
 
 let ctx: AudioContext | null = null
@@ -96,6 +122,33 @@ let lastTick = 0
 let tickCount = 0
 const stroke = createAxisModel()
 let lastCommandAt = Number.NEGATIVE_INFINITY
+let still: StillState = MOVING
+
+/** restim's scripts as the script player last read them: channel (EV, EA…) → 0–1, and when. */
+const track: Record<string, { value: number, at: number }> = {}
+
+/**
+ * The script player's reading of one of restim's scripts (axisMap
+ * ESTIM_AXIS_MAP), 0–1 as written, every frame while the video plays. It
+ * counts while fresh (LIVE_MS), so pause and stop leave it behind.
+ */
+export function estimTrack(channel: string, value: number) {
+  track[channel] = { value, at: performance.now() }
+}
+
+/** What the track's restim scripts say now, mapped (RESTIM_RANGES); null for each it hasn't got or that went quiet. */
+function trackNow(now: number) {
+  const read = (channel: string, range: readonly [number, number]) => {
+    const t = track[channel]
+    return t && now - t.at <= LIVE_MS ? fromScript(range, t.value) : null
+  }
+  return {
+    volume: read('EV', RESTIM_RANGES.volume),
+    alpha: read('EA', RESTIM_RANGES.alpha),
+    beta: read('EB', RESTIM_RANGES.beta),
+    carrierHz: read('EF', RESTIM_RANGES.frequency),
+  }
+}
 
 export const sinkSupported = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype
 
@@ -179,11 +232,14 @@ function stopLoop() {
   unlisten = null
   running.value = false
   level = SILENCE
+  still = MOVING
   meter.level = 0
   meter.left = 0
   meter.right = 0
   meter.starting = false
   meter.live = false
+  meter.still = false
+  meter.track = []
 }
 
 /**
@@ -253,7 +309,8 @@ export function useEstim() {
     const dt = lastTick ? (now - lastTick) / 1000 : TICK_SEC
     lastTick = now
     const cfg = s.value
-    const live = isLive(lastCommandAt, now)
+    const restim = trackNow(now)
+    const live = isLive(lastCommandAt, now) || Object.values(restim).some(v => v !== null)
     level = stepLevel(level, {
       armed: armed.value,
       panicked: safety.panicked,
@@ -261,6 +318,7 @@ export function useEstim() {
       volume: cfg.volume,
       ceiling: cfg.ceiling,
       intensity: control.effectiveIntensity,
+      startSec: cfg.fadeInSec,
     }, dt)
     if (safety.panicked) {
       estimPanic('panic')
@@ -268,7 +326,12 @@ export function useEstim() {
     }
 
     const pos = stroke.at(now)
-    const mix = mixFor(cfg.mapping, pos)
+    // The track's alpha and beta place it when it has them; the stroke otherwise.
+    const point = restim.alpha !== null || restim.beta !== null ? { alpha: restim.alpha ?? 0, beta: restim.beta ?? 0 } : null
+    const mix = point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
+    // A volume script says when the track is quiet; without one, a stroke holding still fades out.
+    still = stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
+    const out = level.level * (restim.volume ?? still.gain)
     const t = ctx.currentTime
     // Gains move to the next update's values over one update: smooth, and a
     // blend of two mixes never exceeds the louder of them.
@@ -277,11 +340,11 @@ export function useEstim() {
     rampTo(nodes.rc.gain, mix.right.c, t, TICK_SEC)
     rampTo(nodes.rs.gain, mix.right.s, t, TICK_SEC)
     const g = nodes.master.gain
-    rampTo(g, level.level, t, TICK_SEC)
+    rampTo(g, out, t, TICK_SEC)
     // Dead man's switch: unless the next update comes (and cancels this), fade out.
     g.setTargetAtTime(0, t + DEADMAN_HOLD_SEC, DEADMAN_FADE_SEC / 3)
 
-    const hz = clampCarrier(cfg.carrierHz)
+    const hz = clampCarrier(restim.carrierHz ?? cfg.carrierHz)
     if (Math.abs(nodes.sin.frequency.value - hz) > 0.5) {
       // Both together, so they keep their quarter turn.
       for (const o of [nodes.sin, nodes.cos])
@@ -289,12 +352,17 @@ export function useEstim() {
     }
 
     if (++tickCount % METER_EVERY === 0) {
-      meter.level = level.level
-      meter.left = Math.hypot(mix.left.c, mix.left.s) * level.level
-      meter.right = Math.hypot(mix.right.c, mix.right.s) * level.level
+      meter.level = out
+      meter.left = Math.hypot(mix.left.c, mix.left.s) * out
+      meter.right = Math.hypot(mix.right.c, mix.right.s) * out
       meter.starting = level.starting
       meter.live = live
       meter.position = pos
+      meter.still = restim.volume === null && still.gain < 1
+      meter.carrierHz = hz
+      const following = [restim.volume !== null && 'volume', restim.alpha !== null && 'alpha', restim.beta !== null && 'beta', restim.carrierHz !== null && 'carrier'].filter((x): x is string => !!x)
+      if (following.join() !== meter.track.join())
+        meter.track = following
     }
 
     // Stopped and silent: let the audio rest, once the fade to zero just

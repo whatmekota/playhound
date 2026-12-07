@@ -1,4 +1,4 @@
-import { AXIS_MAP } from '~/lib/axisMap'
+import { AXIS_MAP, isEstimAxisName } from '~/lib/axisMap'
 
 /**
  * Which of a post's scripts go with which of its videos, and on which axis.
@@ -39,6 +39,10 @@ export function classifyPostScripts(filenames: string[]): PostScript[] {
     }
     if (base)
       return { filename, base, suffix: s.slice(base.length + 1) }
+    // restim's set ("Song.alpha", "Song.volume"), often with no plain script: the dotted form only.
+    const e = /^(.+)\.([a-z_]+)$/i.exec(s)
+    if (e && e[1].trim() && isEstimAxisName(e[2]))
+      return { filename, base: e[1].trim(), suffix: e[2].toLowerCase() }
     const m = AXIS_TAIL.exec(s)
     if (m && m[1].trim())
       return { filename, base: m[1].trim(), suffix: m[2].toLowerCase() }

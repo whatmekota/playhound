@@ -35,16 +35,51 @@ export const AXIS_MAP: Record<string, AxisDef> = {
   a1: { channel: 'A1', label: 'Pump', defaultPos: 0.0, isLinear: false },
 }
 
+/**
+ * restim's script files ("Track.alpha.funscript", "Track.volume.funscript"):
+ * a track made for e-stim comes as a set of them, named as restim's
+ * Funscript / T-Code settings name them by default (github.com/diglet48/
+ * restim, qt_ui/models/funscript_kit.py). They shape the e-stim signal
+ * (useEstim), not a device's axis, so their channels start with E, which no
+ * TCode axis does, and they never go to a device.
+ *
+ * Only the dotted form counts ("Track.beta"): "Track (beta)" stays an
+ * alternate take named beta.
+ */
+export const ESTIM_AXIS_MAP: Record<string, AxisDef> = {
+  alpha: { channel: 'EA', label: 'E-stim alpha', defaultPos: 0.5, isLinear: true },
+  beta: { channel: 'EB', label: 'E-stim beta', defaultPos: 0.5, isLinear: true },
+  gamma: { channel: 'EG', label: 'E-stim gamma', defaultPos: 0.5, isLinear: true },
+  volume: { channel: 'EV', label: 'E-stim volume', defaultPos: 1, isLinear: false },
+  frequency: { channel: 'EF', label: 'E-stim carrier frequency', defaultPos: 0.5, isLinear: false },
+  pulse_frequency: { channel: 'EP', label: 'E-stim pulse frequency', defaultPos: 0.5, isLinear: false },
+  pulse_width: { channel: 'EW', label: 'E-stim pulse width', defaultPos: 0.5, isLinear: false },
+  pulse_interval_random: { channel: 'EI', label: 'E-stim pulse randomness', defaultPos: 0, isLinear: false },
+  pulse_rise_time: { channel: 'ER', label: 'E-stim pulse rise time', defaultPos: 0.5, isLinear: false },
+}
+
+/** A channel that shapes the e-stim signal (ESTIM_AXIS_MAP), not a device axis. */
+export const isEstimChannel = (channel: string) => channel[0] === 'E'
+
+/** The axis a script file's suffix names: a device axis, or one of restim's (ESTIM_AXIS_MAP). */
+export function knownAxis(suffix: string): AxisDef | undefined {
+  const n = suffix.toLowerCase().trim()
+  // Own keys only: "Clip.constructor.funscript" names no axis.
+  return Object.hasOwn(AXIS_MAP, n) ? AXIS_MAP[n] : Object.hasOwn(ESTIM_AXIS_MAP, n) ? ESTIM_AXIS_MAP[n] : undefined
+}
+
+/** One of restim's script names (ESTIM_AXIS_MAP). */
+export const isEstimAxisName = (name: string) => Object.hasOwn(ESTIM_AXIS_MAP, name.toLowerCase())
+
 // Priority order for display
-export const AXIS_PRIORITY = ['L0', 'L1', 'L2', 'R0', 'R1', 'R2', 'V0', 'A0', 'A1']
+export const AXIS_PRIORITY = ['L0', 'L1', 'L2', 'R0', 'R1', 'R2', 'V0', 'A0', 'A1', 'EV', 'EA', 'EB', 'EG', 'EF', 'EP', 'EW', 'ER', 'EI']
 
 /**
  * Given a filename suffix (the part between the base name and .funscript),
  * return the matching AxisDef, or the default (L0 stroke) if not found.
  */
 export function suffixToAxis(suffix: string): AxisDef {
-  const normalized = suffix.toLowerCase().trim()
-  return AXIS_MAP[normalized] ?? AXIS_MAP.default
+  return knownAxis(suffix) ?? AXIS_MAP.default
 }
 
 /**
@@ -67,11 +102,11 @@ export function extractSuffix(videoBasename: string, scriptFilename: string): st
   // ".twist", ".recorded", ".recorded.twist", " (alt 2).twist"
   const rest = base.slice(videoBase.length)
   const whole = rest.startsWith('.') ? rest.slice(1) : null
-  if (whole !== null && whole.toLowerCase() in AXIS_MAP)
+  if (whole !== null && knownAxis(whole))
     return whole
   // Another take of an axis ("video.recorded.twist") still drives that axis.
   const last = /\.([^.]+)$/.exec(rest)?.[1]
-  if (last && last.toLowerCase() in AXIS_MAP)
+  if (last && knownAxis(last))
     return last
   return whole ?? 'default'
 }
