@@ -27,8 +27,8 @@ with no install, or get [the app for Windows, macOS, Linux or Android](https://g
   and per-video tweaks that never touch the file
 - **Every common device:** OSR2/SR6 over TCode (USB, WebSocket or UDP), the
   Handy over WiFi or Bluetooth, anything Intiface supports, e-stim through
-  restim, a stim box or a DG-LAB Coyote 3 (experimental), and an on-screen 3D
-  OSR when nothing is plugged in
+  restim, a stim box or a DG-LAB Coyote 3 (experimental), Autoblow's VacuGlide 2
+  and VacuPump (experimental), and an on-screen 3D OSR when nothing is plugged in
 - **No script? It follows the music**, or writes a real `.funscript` from the
   soundtrack. Or tap the beat yourself, or let it move on its own in a mood
   (Relaxed, Playful, Intense or Tease) while you watch anything
@@ -277,6 +277,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | TCode over the network: UDP                                 |                                                    |                                ✓                                |             |
 | E-stim audio (experimental)                                 |                         ✓                          |                                ✓                                |      ✓      |
 | DG-LAB Coyote 3 over Bluetooth (experimental)               |                         ✓                          |                                ✓                                |      ✓      |
+| Autoblow VacuGlide 2 and VacuPump (experimental)            |                         ✓                          |                                ✓                                |      ✓      |
 | Intiface / Buttplug toys                                    |                        ✓\*                         |                                ✓                                |      ✓      |
 | The Handy, over WiFi or Bluetooth                           |                         ✓                          |                                ✓                                |     ✓†      |
 | EroScripts browser, phone remote, CYD face                  |                                                    |                                ✓                                |      ✓      |
@@ -375,6 +376,7 @@ Open the **Device** panel (**D**):
 | **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections. |
 | **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                                                                             |
 | **DG-LAB Coyote 3**      | Experimental and new, not tried on a real box yet: reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                    |
+| **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.          |
 | **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 **Connecting the Handy** (firmware 4) in the Device panel's **Handy** tab:
@@ -682,6 +684,53 @@ Connecting sets the box's frequency and intensity balance to fixed values
 (160 and 0). The protocol and the safety rules live in `src/lib/coyote.ts` and
 `src/lib/coyoteStim.ts`, with tests.
 
+### Autoblow VacuGlide 2 and VacuPump
+
+**Experimental and new: not tried on a real device yet.** It follows
+Autoblow's own API reference and SDK, and is tested against a pretend cloud.
+Tell us how it goes. 18+.
+
+**Stop needs the internet and Autoblow's server.** Every command, Stop
+included, goes from playhound to Autoblow's server and from there to the
+device. If your connection or their server drops mid-session, the device keeps
+its last speed or vacuum until you stop it on the device: keep its own controls
+within reach. **VacuPump:** that is vacuum on the body. Start with a low max,
+and know where the pump's hand button is: one press lets all the vacuum out.
+
+- **Off at every connect.** You press **Start** each time; being on is never
+  remembered. A VacuGlide found turning on its own (another app left it going)
+  is stopped when you connect.
+- **Stop, panic, pausing, the video ending, disconnecting and closing
+  playhound** all stop it: the motor stops, or the vacuum goes back to 0. A stop
+  that fails is tried again every second and a half.
+- **VacuGlide:** the speed follows how fast the stroke moves over the last
+  second and a half, up to your **Max speed** (50% to begin with). It never
+  jumps with one fast stroke, never drops under 5% while moving (the motor
+  stalls there), and stops when the stroke holds still. The two valve buttons
+  (stroke length) only ever move when you press them, a short pulse each.
+- **VacuPump:** a vacuum level, not strokes. It deepens at most 3 kPa every
+  2 s, never past your **Max vacuum** (8 kPa to begin with, 23.5 kPa at most:
+  Autoblow's own limit for scripts made by others is 23.7 kPa, or 7 inHg). It
+  goes back to 0 when the stroke holds still for 3 s, on pause and on any stop;
+  stopping lets the vacuum out first, then turns manual mode off 3 s later.
+- **Gone is gone.** When the device leaves online mode or the server stops
+  answering, playhound stops trying and tells you what to check. It never
+  reconnects or restarts a session by itself.
+- **Well under Autoblow's limit** of 160 requests a minute: at most 90 by
+  choice (a fast script makes 30 to 70 speed changes a minute), and after a
+  "too many requests" only stops go until it has waited.
+
+**The device token** is full control of the device, so treat it like a
+password; playhound keeps it like the Handy's key and never logs it. The
+VacuGlide shows it at the end of its one-time WiFi setup
+([Autoblow's guide](https://autoblowme.com/vacuglide-2/online-setup)); the
+VacuPump shows it on its screen under **Online**
+([guide](https://autoblowme.com/vacupump/online-setup)). Before connecting, put
+the device online: on the VacuGlide, hold the mode (play) button about 2.5 s,
+until its lights flash; on the VacuPump, open **Online** on its screen. The
+Autoblow Ultra isn't supported yet. The requests and the motion mapping live in
+`src/lib/autoblow.ts` and `src/lib/autoblowDrive.ts`, with tests.
+
 ## Privacy
 
 Everything stays on your machine: library, scripts, stats, playlists, settings.
@@ -699,6 +748,8 @@ world only when you use a feature that needs it:
 - **phbrowser** (plugin): the sites you visit, in a browsing session of its own.
 - **TCode over the network**: commands go to the address you enter (your
   stroker on your WiFi, or restim on this computer), and nowhere else.
+- **Autoblow VacuGlide and VacuPump**: commands go through Autoblow's server
+  with your device token.
 - **Discord Rich Presence**: desktop app only, off by default. Its Minimal mode
   shows the app and a timer, never what's playing; titles appear only if you
   write a custom template that asks for them.
@@ -867,6 +918,8 @@ real hardware:
   it follows playhound over WebSocket and UDP)
 - e-stim audio on a real stim box, new in 2.2: the signal is checked against
   restim's own maths, but how it feels is up to you
+- the Autoblow VacuGlide 2 and VacuPump: written from Autoblow's API reference
+  and tested against a pretend cloud only
 - the headset player, new in 2.3, on a real headset: so far it has only met
   a headset emulator
 - the phvr plugin on a real headset (HereSphere, DeoVR); it was tested

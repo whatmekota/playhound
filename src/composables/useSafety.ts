@@ -6,6 +6,7 @@ import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
+import { autoblowPanic, autoblowStop } from './useAutoblow'
 import { useBinauralBeats } from './useBinauralBeats'
 import { coyotePanic, coyoteStop } from './useCoyote'
 import { estimPanic, estimStop } from './useEstim'
@@ -49,9 +50,10 @@ export function useSafety(controls: {
 
     // Device first — it is the output that keeps moving on its own. E-stim
     // (audio and the Coyote) goes silent at once and stays off until started
-    // again by hand.
+    // again by hand, and so does an Autoblow (its stop goes through the cloud).
     estimPanic()
     coyotePanic()
+    autoblowPanic()
     netPanic()
     motion.enabled = false
     void homeAllAxes(400)
@@ -126,6 +128,7 @@ export function useSafety(controls: {
       void homeAllAxes(600)
       estimStop()
       coyoteStop('idle')
+      autoblowStop('idle')
     }, minutes * 60_000)
   }
 

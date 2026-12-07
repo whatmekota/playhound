@@ -5,6 +5,7 @@ import type { Transport } from '~/composables/useDeviceConnect'
 import type { VibeCurve, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import type { AxisConfig, DevicePreset } from '~/stores/deviceStore'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
@@ -1276,6 +1277,9 @@ const logOpen = ref(false)
 
     <!-- DG-LAB Coyote 3, e-stim over Bluetooth (experimental) -->
     <CoyoteSection />
+
+    <!-- Autoblow VacuGlide 2 and VacuPump, over Autoblow's cloud (experimental) -->
+    <AutoblowSection />
 
     <!-- ─── Heart rate ────────────────────────────────────────────────────── -->
     <UiSection

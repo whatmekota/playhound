@@ -13,6 +13,7 @@ import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePrivacyStore } from '~/stores/privacyStore'
 import { useSafetyStore } from '~/stores/safetyStore'
+import { useAutoblow } from './useAutoblow'
 import { useButtplug } from './useButtplug'
 import { useCoyote } from './useCoyote'
 import { useEstim } from './useEstim'
@@ -46,6 +47,7 @@ export function useAndroidSession() {
   const bp = useButtplug()
   const estim = useEstim()
   const coyote = useCoyote()
+  const autoblow = useAutoblow()
 
   const summary = computed(() => {
     const connected: string[] = []
@@ -63,13 +65,15 @@ export function useAndroidSession() {
       connected.push('E-stim')
     if (coyote.connected.value)
       connected.push('Coyote')
+    if (autoblow.connected.value)
+      connected.push(autoblow.autoblow.kind === 'vacupump' ? 'VacuPump' : 'VacuGlide')
     return sessionSummary({
       mediaPlaying: player.isPlaying,
       // Locked, the notification doesn't name the video either.
       mediaName: privacy.locked ? null : mediaTitle(player.videoPath),
-      otherPlaying: audio.isPlaying.value || estim.running.value || coyote.armed.value || motion.running,
+      otherPlaying: audio.isPlaying.value || estim.running.value || coyote.armed.value || autoblow.armed.value || motion.running,
       connected,
-      network: device.netUp || bp.connected.value || (handy.connected.value && handy.link.value !== 'ble'),
+      network: device.netUp || bp.connected.value || (handy.connected.value && handy.link.value !== 'ble') || autoblow.connected.value,
     })
   })
 

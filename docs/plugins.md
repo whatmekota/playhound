@@ -206,7 +206,8 @@ goes to the device: `pos` and the result are 0–1, `axis` is the TCode channel
   point of the stroke script when the filter is set, and again when the
   script changes. A filter whose output drifts over time reaches the Handy
   only when you set it again; under Whole script each set uploads the script
-  again, so don't do that every second.
+  again, so don't do that every second. An **Autoblow** VacuGlide or VacuPump
+  follows the filtered stroke's pace, not its single strokes.
 
 ## Web pages
 
