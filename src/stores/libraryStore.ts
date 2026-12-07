@@ -1,3 +1,4 @@
+import type { StimTrackMatch } from './stimTrackStore'
 import type { SubtitleMatch } from './subtitleStore'
 import type { VideoMeta } from '~/lib/idb'
 import type { ScriptInfo } from '~/lib/scriptSniff'
@@ -14,6 +15,7 @@ import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { ownsCompanion } from '~/lib/renamePlan'
 import { sniffScript } from '~/lib/scriptSniff'
+import { pairStimTracks } from '~/lib/stimTracks'
 import { isSubtitleName, pairSubtitles, subtitleLabel } from '~/lib/subtitles'
 import { editTagList, manualTags, normalizeTag, normalizeTags, renameInTagList } from '~/lib/tags'
 import { whenIdle } from '~/lib/thumbs'
@@ -67,6 +69,8 @@ export interface VideoEntry {
   starred: boolean
   /** Subtitle files in the same folder named after it ("clip.srt", "clip.en.vtt"). */
   subtitles?: SubtitleMatch[]
+  /** Audio files in the same folder made for an e-stim box ("clip.estim.mp3"), or named like it (lib/stimTracks). */
+  stimTracks?: StimTrackMatch[]
   /**
    * A video a plugin added from another app (src/plugins/provider.ts): it is
    * streamed, not read from a file, and `file` is an empty stand-in.
@@ -136,6 +140,46 @@ function attachSubtitles(entries: VideoEntry[], files: File[]) {
       ;(v.subtitles ??= []).push({ file: p.file, name: p.name, label: subtitleLabel(p.name, p.file.name) })
     }
   }
+}
+
+/**
+ * Stim tracks for each video, from the audio files in its folder
+ * (lib/stimTracks). Returns the audio files that went to a video: they are
+ * its tracks, not things to list on their own.
+ */
+function attachStimTracks(entries: VideoEntry[], files: File[]): Set<File> {
+  const audioByDir = new Map<string, File[]>()
+  for (const f of files) {
+    if (!isAudioName(f.name))
+      continue
+    const d = dirOf(filePath(f))
+    const list = audioByDir.get(d)
+    if (list)
+      list.push(f)
+    else
+      audioByDir.set(d, [f])
+  }
+  const taken = new Set<File>()
+  if (!audioByDir.size)
+    return taken
+  const videosByDir = new Map<string, VideoEntry[]>()
+  for (const e of entries) {
+    const d = dirOf(e.path)
+    if (e.kind === 'audio' || e.remote || !audioByDir.has(d))
+      continue
+    const list = videosByDir.get(d)
+    if (list)
+      list.push(e)
+    else
+      videosByDir.set(d, [e])
+  }
+  for (const [d, videos] of videosByDir) {
+    for (const p of pairStimTracks(videos.map(v => v.name), audioByDir.get(d)!)) {
+      ;(videos[p.video].stimTracks ??= []).push({ file: p.file, kind: p.kind })
+      taken.add(p.file)
+    }
+  }
+  return taken
 }
 
 /**
@@ -339,6 +383,7 @@ export const useLibraryStore = defineStore('library', () => {
         const was = known.get(f)
         if (was && was.scriptMatches.length === matches.length && was.scriptMatches.every((m, k) => m.file === matches[k].file)) {
           was.subtitles = undefined
+          was.stimTracks = undefined
           entries.push(was)
           continue
         }
@@ -374,14 +419,17 @@ export const useLibraryStore = defineStore('library', () => {
     }
 
     attachSubtitles(entries, files)
-    entries.sort((a, b) => a.name.localeCompare(b.name))
-    videos.value = entries
+    // A video's stim track is part of it, even with a script of its own name.
+    const tracks = attachStimTracks(entries, files)
+    const listed = tracks.size ? entries.filter(e => !tracks.has(e.file)) : entries
+    listed.sort((a, b) => a.name.localeCompare(b.name))
+    videos.value = listed
     scanning.value = false
 
     // ── Post-scan: find merged multi-axis scripts ────────────────────────
     // One file can hold every axis, which filename matching cannot see. Only
     // entries that resolve to a single axis file are worth checking.
-    const candidates = entries.filter(
+    const candidates = listed.filter(
       e => e.scriptType === 'single' && !e.channels && e.scriptMatches.some(m => !m.isAlt),
     )
 
@@ -906,7 +954,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /**
-   * A video's own scripts and subtitles, to rename or delete with it. Scripts
+   * A video's own scripts, subtitles and stim tracks, to rename or delete with it. Scripts
    * pair by name (lib/mediaFiles), which can hand one video another's
    * ("Clip 2 (alt)" to Clip): only those named after this one and no other
    * are its own (lib/renamePlan).
@@ -918,7 +966,8 @@ export const useLibraryStore = defineStore('library', () => {
     const isOther = (b: string) => (b === base ? (counts.get(b) ?? 0) > 1 : counts.has(b))
     const scripts = entry.scriptFiles.filter(f => placeOf(f) && ownsCompanion(f.name, base, isOther))
     const subs = (entry.subtitles ?? []).map(s => s.file).filter(f => placeOf(f))
-    return [...new Set([...scripts, ...subs])]
+    const stim = (entry.stimTracks ?? []).map(s => s.file).filter(f => placeOf(f))
+    return [...new Set([...scripts, ...subs, ...stim])]
   }
 
   /**
@@ -1173,7 +1222,8 @@ export const useLibraryStore = defineStore('library', () => {
       const fileHit = swaps.get(e.file)
       const scriptHit = e.scriptFiles.some(f => swaps.has(f))
       const subHit = !!e.subtitles?.some(s => swaps.has(s.file))
-      if (!fileHit && !scriptHit && !subHit)
+      const stimHit = !!e.stimTracks?.some(s => swaps.has(s.file))
+      if (!fileHit && !scriptHit && !subHit && !stimHit)
         continue
       const v = live[k]
       if (fileHit)
@@ -1184,6 +1234,8 @@ export const useLibraryStore = defineStore('library', () => {
       }
       if (subHit)
         v.subtitles = e.subtitles!.map(s => (swaps.has(s.file) ? { ...s, file: swaps.get(s.file)! } : s))
+      if (stimHit)
+        v.stimTracks = e.stimTracks!.map(s => (swaps.has(s.file) ? { ...s, file: swaps.get(s.file)! } : s))
     }
   }
 

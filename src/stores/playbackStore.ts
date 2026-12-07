@@ -32,6 +32,7 @@ import { usePlayerStore } from './playerStore'
 import { loadSavedQueue, useQueueStore } from './queueStore'
 import { useSafetyStore } from './safetyStore'
 import { useScriptStore } from './scriptStore'
+import { useStimTrackStore } from './stimTrackStore'
 import { useSubtitleStore } from './subtitleStore'
 
 export interface PlayerControls {
@@ -141,6 +142,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   const scripts = useScriptStore()
   const device = useDeviceStore()
   const subtitles = useSubtitleStore()
+  const stimTracks = useStimTrackStore()
   const safety = useSafetyStore()
   const director = useAutoDirector()
   const { autoDetectFromFiles, lastRawMetadata } = useFunscript()
@@ -195,6 +197,7 @@ export const usePlaybackStore = defineStore('playback', () => {
       trackSeq.value++
       // Alongside the scripts, not after: a slow script parse should not hold them up.
       void subtitles.load(libEntry?.subtitles)
+      stimTracks.load(file.name, libEntry?.stimTracks)
 
       // This video's script tweaks first, so its scripts play tweaked from
       // the start (and the Handy uploads once).
@@ -301,6 +304,7 @@ export const usePlaybackStore = defineStore('playback', () => {
       currentFile.value = null
       trackSeq.value++
       subtitles.clear()
+      stimTracks.load(entry.name)
       await scripts.useTweaksFor(entry.name, false)
       if (token !== loadToken)
         return
@@ -360,6 +364,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     currentEntry.value = entry
     currentFile.value = null
     subtitles.clear()
+    stimTracks.load(name)
     trackSeq.value++
 
     const clock = createExternalClock()
@@ -552,6 +557,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     currentEntry.value = null
     currentFile.value = null
     subtitles.clear()
+    stimTracks.clear()
     scripts.clearScripts()
     trackSeq.value++
     return was
@@ -634,8 +640,9 @@ export const usePlaybackStore = defineStore('playback', () => {
     player.clearLoop()
     currentEntry.value = null
     currentFile.value = null
-    // A stream has no folder to find subtitles in.
+    // A stream has no folder to find subtitles (or a stim track) in.
     subtitles.clear()
+    stimTracks.load(name)
     trackSeq.value++
     // The scripts were loaded first, by the caller; give them this stream's tweaks.
     void scripts.useTweaksFor(name)

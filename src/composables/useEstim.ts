@@ -21,6 +21,12 @@
  * player (estimTrack), never a device: alpha and beta place the sensation
  * instead of the stroke, volume sets how loud within the master, and
  * frequency sets the carrier.
+ *
+ * A stim track (an audio file made for the box, next to the video:
+ * lib/stimTracks, stimTrackStore) plays in place of all that, through the
+ * same master, so the volume, the limit, the fades and panic hold for it as
+ * they do for the carrier. It plays in an <audio> whose sound goes only into
+ * this graph, and keeps to the video's time (estimClock, followStep).
  * - Each update also schedules a fade to silence half a second later, so if
  *   the page stops updating (hung, or a hidden browser tab) the output fades
  *   out by itself.
@@ -35,8 +41,10 @@ import { computed, effectScope, reactive, ref, shallowRef } from 'vue'
 import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, STILL_AFTER_DEFAULT_SEC } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { createAxisModel } from '~/lib/recording'
+import { followStep, pastEnd, TRACK_SEEK_WAIT_MS } from '~/lib/stimTracks'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useStimTrackStore } from '~/stores/stimTrackStore'
 import { addAxisListener } from './useTCode'
 
 export interface EstimSettings {
@@ -101,7 +109,11 @@ const meter = reactive({
   track: [] as string[],
   /** The carrier now, Hz: the setting, or the track's frequency script. */
   carrierHz: CARRIER_DEFAULT_HZ,
+  /** A stim track plays in place of the carrier. */
+  file: false,
 })
+/** Why the stim track would not play; the carrier follows the stroke meanwhile. */
+const trackError = ref<string | null>(null)
 const running = ref(false)
 
 let ctx: AudioContext | null = null
@@ -114,6 +126,10 @@ let nodes: {
   rc: GainNode
   rs: GainNode
   master: GainNode
+  /** The stim track's way in, and what its two channels measure. */
+  trk: GainNode
+  trkL: AnalyserNode
+  trkR: AnalyserNode
 } | null = null
 let loop: ReturnType<typeof setInterval> | null = null
 let unlisten: (() => void) | null = null
@@ -123,6 +139,57 @@ let tickCount = 0
 const stroke = createAxisModel()
 let lastCommandAt = Number.NEGATIVE_INFINITY
 let still: StillState = MOVING
+
+/** The video's time as the script player last read it, ms, for a stim track to keep to. */
+let video = { ms: 0, rate: 1, playing: false, at: Number.NEGATIVE_INFINITY }
+
+/** The script player's reading of the video's clock, every frame while it plays (and once when it stops). */
+export function estimClock(ms: number, rate: number, playing: boolean) {
+  video = { ms, rate, playing, at: performance.now() }
+}
+
+/** The stim track's player (made with the graph), the file in it, and its URL. */
+let trackEl: HTMLAudioElement | null = null
+let trackFile: File | null = null
+let trackUrl = ''
+/** After a jump, when the track may be judged again (followStep). */
+let trackSeekWait = 0
+/** What drives the output: a stim track's file, or null for the carrier. */
+let sourceNow: File | null = null
+const peakBuf = new Float32Array(256)
+
+/** Put `file` in the track's player, or empty it; a new file starts paused at 0. */
+function setTrackFile(file: File | null) {
+  if (!trackEl || file === trackFile)
+    return
+  trackEl.pause()
+  if (trackUrl)
+    URL.revokeObjectURL(trackUrl)
+  trackUrl = ''
+  trackFile = file
+  trackError.value = null
+  trackSeekWait = 0
+  if (file) {
+    trackUrl = URL.createObjectURL(file)
+    trackEl.src = trackUrl
+  }
+  else {
+    trackEl.removeAttribute('src')
+  }
+  trackEl.load()
+}
+
+/** The loudest sample an analyser holds now, 0–1. */
+function peakOf(a: AnalyserNode) {
+  a.getFloatTimeDomainData(peakBuf)
+  let m = 0
+  for (const v of peakBuf)
+    m = Math.max(m, Math.abs(v))
+  return Math.min(1, m)
+}
+
+/** No carrier at all: the stim track has the output. */
+const NO_MIX = { left: { c: 0, s: 0 }, right: { c: 0, s: 0 } }
 
 /** restim's scripts as the script player last read them: channel (EV, EA…) → 0–1, and when. */
 const track: Record<string, { value: number, at: number }> = {}
@@ -192,11 +259,40 @@ function buildGraph(c: AudioContext) {
     c.destination.channelInterpretation = 'discrete'
   }
   catch {}
+
+  // The stim track. createMediaElementSource takes the <audio>'s sound over
+  // for good: it never reaches the default output, only this master. Its
+  // pitch moves with its rate: the small nudges that keep it in time change
+  // the carrier by no more than 3%, and time-stretching would chop it up.
+  const el = new Audio()
+  el.preload = 'auto'
+  el.preservesPitch = false
+  el.addEventListener('error', () => {
+    if (trackFile)
+      trackError.value = `Could not play ${trackFile.name}`
+  })
+  const source = c.createMediaElementSource(el)
+  const trk = gain()
+  source.connect(trk).connect(master)
+  // Measured as the master hears it: a mono file on both channels.
+  const split = c.createChannelSplitter(2)
+  try {
+    split.channelInterpretation = 'speakers'
+  }
+  catch {}
+  const trkL = c.createAnalyser()
+  const trkR = c.createAnalyser()
+  trkL.fftSize = peakBuf.length
+  trkR.fftSize = peakBuf.length
+  source.connect(split)
+  split.connect(trkL, 0)
+  split.connect(trkR, 1)
+  trackEl = el
   // Started together, so the two stay exactly a quarter turn apart.
   const t = c.currentTime + 0.05
   sin.start(t)
   cos.start(t)
-  return { sin, cos, lc, ls, rc, rs, master }
+  return { sin, cos, lc, ls, rc, rs, master, trk, trkL, trkR }
 }
 
 /**
@@ -233,6 +329,9 @@ function stopLoop() {
   running.value = false
   level = SILENCE
   still = MOVING
+  // The track rests, and lets go of its file (a file in use may refuse a rename).
+  setTrackFile(null)
+  sourceNow = null
   meter.level = 0
   meter.left = 0
   meter.right = 0
@@ -240,6 +339,7 @@ function stopLoop() {
   meter.live = false
   meter.still = false
   meter.track = []
+  meter.file = false
 }
 
 /**
@@ -293,6 +393,7 @@ function watchDevices() {
 export function useEstim() {
   const safety = useSafetyStore()
   const control = useSessionControlStore()
+  const tracks = useStimTrackStore()
   const s = settings()
   watchDevices()
 
@@ -310,7 +411,23 @@ export function useEstim() {
     lastTick = now
     const cfg = s.value
     const restim = trackNow(now)
-    const live = isLive(lastCommandAt, now) || Object.values(restim).some(v => v !== null)
+
+    // A stim track, when there is one that plays: it sounds while the video plays.
+    setTrackFile(tracks.current)
+    const el = trackFile && !trackError.value ? trackEl : null
+    const videoOn = now - video.at <= LIVE_MS && video.playing
+    const target = (video.ms + (videoOn ? (now - video.at) * video.rate : 0)) / 1000
+    const trackReady = !!el && el.readyState >= 1
+    const live = el
+      ? videoOn && trackReady && !pastEnd(target, el.duration)
+      : isLive(lastCommandAt, now) || Object.values(restim).some(v => v !== null)
+    // Another source (a track chosen while running, another track, or the
+    // carrier again after one failed) starts from silence, as Start does.
+    const source = el ? trackFile : null
+    if (source !== sourceNow) {
+      sourceNow = source
+      level = SILENCE
+    }
     level = stepLevel(level, {
       armed: armed.value,
       panicked: safety.panicked,
@@ -325,13 +442,55 @@ export function useEstim() {
       return
     }
 
+    if (el) {
+      const step = followStep({
+        at: el.currentTime,
+        paused: el.paused,
+        duration: el.duration,
+        target,
+        rate: video.rate,
+        playing: videoOn && trackReady,
+        silent: level.level <= SILENT,
+        now,
+        seekWaitUntil: trackSeekWait,
+      })
+      const setRate = (r: number) => {
+        if (Math.abs(el.playbackRate - r) > 0.0005)
+          el.playbackRate = r
+      }
+      const play = () => void el.play().catch((e: any) => {
+        // A pause right after play() is no failure.
+        if (e?.name !== 'AbortError' && trackFile)
+          trackError.value = `Could not play ${trackFile.name}: ${e?.message ?? e}`
+      })
+      if (step.do === 'pause') {
+        el.pause()
+      }
+      else if (step.do === 'seek') {
+        el.currentTime = step.to
+        setRate(step.rate)
+        trackSeekWait = now + TRACK_SEEK_WAIT_MS
+        if (el.paused)
+          play()
+      }
+      else if (step.do === 'play') {
+        setRate(step.rate)
+        play()
+      }
+      else if (step.do === 'rate') {
+        setRate(step.rate)
+      }
+    }
+
     const pos = stroke.at(now)
     // The track's alpha and beta place it when it has them; the stroke otherwise.
     const point = restim.alpha !== null || restim.beta !== null ? { alpha: restim.alpha ?? 0, beta: restim.beta ?? 0 } : null
-    const mix = point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
+    // A stim track has the output: no carrier under it.
+    const mix = el ? NO_MIX : point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
     // A volume script says when the track is quiet; without one, a stroke holding still fades out.
-    still = stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
-    const out = level.level * (restim.volume ?? still.gain)
+    // A stim track is quiet when it is, so neither applies to it.
+    still = el ? MOVING : stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
+    const out = level.level * (el ? 1 : (restim.volume ?? still.gain))
     const t = ctx.currentTime
     // Gains move to the next update's values over one update: smooth, and a
     // blend of two mixes never exceeds the louder of them.
@@ -339,6 +498,7 @@ export function useEstim() {
     rampTo(nodes.ls.gain, mix.left.s, t, TICK_SEC)
     rampTo(nodes.rc.gain, mix.right.c, t, TICK_SEC)
     rampTo(nodes.rs.gain, mix.right.s, t, TICK_SEC)
+    rampTo(nodes.trk.gain, el ? 1 : 0, t, TICK_SEC)
     const g = nodes.master.gain
     rampTo(g, out, t, TICK_SEC)
     // Dead man's switch: unless the next update comes (and cancels this), fade out.
@@ -353,14 +513,15 @@ export function useEstim() {
 
     if (++tickCount % METER_EVERY === 0) {
       meter.level = out
-      meter.left = Math.hypot(mix.left.c, mix.left.s) * out
-      meter.right = Math.hypot(mix.right.c, mix.right.s) * out
+      meter.left = (el ? peakOf(nodes.trkL) : Math.hypot(mix.left.c, mix.left.s)) * out
+      meter.right = (el ? peakOf(nodes.trkR) : Math.hypot(mix.right.c, mix.right.s)) * out
       meter.starting = level.starting
       meter.live = live
       meter.position = pos
-      meter.still = restim.volume === null && still.gain < 1
+      meter.still = !el && restim.volume === null && still.gain < 1
       meter.carrierHz = hz
-      const following = [restim.volume !== null && 'volume', restim.alpha !== null && 'alpha', restim.beta !== null && 'beta', restim.carrierHz !== null && 'carrier'].filter((x): x is string => !!x)
+      meter.file = !!el
+      const following = el ? [] : [restim.volume !== null && 'volume', restim.alpha !== null && 'alpha', restim.beta !== null && 'beta', restim.carrierHz !== null && 'carrier'].filter((x): x is string => !!x)
       if (following.join() !== meter.track.join())
         meter.track = following
     }
@@ -475,6 +636,7 @@ export function useEstim() {
     state,
     stoppedBy,
     error,
+    trackError,
     outputs,
     namesShown,
     meter,

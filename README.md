@@ -380,7 +380,7 @@ Open the **Device** panel (**D**):
 | **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                             |
 | **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy.                                                                                                                                                                                                                                                                                                                                                |
 | **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections. |
-| **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                                                                             |
+| **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                          |
 | **DG-LAB Coyote 3**      | Experimental and new, not tried on a real box yet: reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                    |
 | **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.          |
 | **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -667,6 +667,16 @@ condition. Turn the box down before you start and raise it slowly.
   carrier, 600–1200 Hz, digitalparkinglot's restim settings). They only
   shape the e-stim signal, never a device, and your volume and limit still
   cap them. restim's pulse scripts aren't played yet.
+- **Stim tracks**: an audio file made for your box, next to the video in
+  the same folder, plays on the e-stim output in step with the video, in
+  place of the signal made from the stroke. A name that says so is used by
+  itself (`Clip.estim.mp3`, `Clip (e-stim).wav`, `Clip_stim.flac`); a file
+  only named like the video (`Clip.mp3`) is offered first, as it could be
+  the soundtrack. Pick another, none, or any file under **Stim track** in
+  the e-stim panel; the choice is remembered per video. It pauses, jumps
+  and changes speed with the video, and the volume, limit, fades, knob,
+  edges and panic hold for it as for the signal. It isn't listed in the
+  library by itself.
 - **Panic** cuts it to silence at once, and it stays off until you press
   Start again. Unplugging its output does the same.
 - **Its own output.** It refuses the system's default output, where the
@@ -674,7 +684,9 @@ condition. Turn the box down before you start and raise it slowly.
 - **A dead man's switch.** If the page stops updating it, it fades out by
   itself.
 
-The signal and the volume rules live in `src/lib/estim.ts`, with tests.
+The signal and the volume rules live in `src/lib/estim.ts`, and which files
+are stim tracks and how they keep to the video in `src/lib/stimTracks.ts`,
+both with tests.
 
 ### DG-LAB Coyote 3
 

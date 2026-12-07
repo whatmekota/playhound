@@ -18,7 +18,7 @@ import { useMotionStore } from '~/stores/motionStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useButtplug } from './useButtplug'
-import { estimTrack } from './useEstim'
+import { estimClock, estimTrack } from './useEstim'
 import { useHandy } from './useHandy'
 import { useTCode } from './useTCode'
 
@@ -182,6 +182,9 @@ export function useVideoSync() {
 
   function stop() {
     syncing.value = false
+    // A stim track stops with the video, without waiting for the clock to go stale.
+    if (videoEl)
+      estimClock(videoEl.currentTime * 1000, videoEl.playbackRate, false)
     prevStrokePos = null
     prevTs = 0
     prevVideoMs = -1
@@ -297,6 +300,8 @@ export function useVideoSync() {
     // Positions come off a steadied clock: currentTime itself moves in uneven
     // steps, which would put a wobble into every stroke (lib/steadyClock).
     const timeMs = clock.read(rawMs, now, speed, !hold && !videoEl.paused && !videoEl.seeking)
+    // A stim track keeps to the video's own time (useEstim).
+    estimClock(rawMs, speed, !hold && !videoEl.paused && !videoEl.seeking)
     const dtSec = prevTs ? Math.min(0.1, (now - prevTs) / 1000) : 0
     prevTs = now
     let strokePos: number | null = null

@@ -4,8 +4,10 @@ import { computed, onMounted, ref } from 'vue'
 import { useEstim } from '~/composables/useEstim'
 import { toast } from '~/composables/useToast'
 import { CARRIER_DEFAULT_HZ, CARRIER_MAX_HZ, CARRIER_MIN_HZ, FADE_IN_OPTIONS, RESTIM_RANGES, startDuration, STILL_AFTER_OPTIONS } from '~/lib/estim'
+import { AUDIO_EXTS } from '~/lib/mediaFiles'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useStimTrackStore } from '~/stores/stimTrackStore'
 
 /**
  * The Device panel's e-stim audio section (experimental): pick an output,
@@ -18,6 +20,7 @@ const props = defineProps<{ expanded?: boolean }>()
 const estim = useEstim()
 const safety = useSafetyStore()
 const control = useSessionControlStore()
+const tracks = useStimTrackStore()
 const s = estim.settings
 
 const open = ref(props.expanded || estim.running.value)
@@ -26,8 +29,10 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 onMounted(() => void estim.refreshOutputs())
 
 const OUTPUT_OPTIONS = computed(() => {
+  // Before the page may use a microphone Chrome lists one output with no id:
+  // the default one, which e-stim never uses, so not a choice.
   const list = estim.outputs.value
-    .filter(o => o.deviceId !== 'default' && o.deviceId !== 'communications')
+    .filter(o => o.deviceId && o.deviceId !== 'default' && o.deviceId !== 'communications')
     .map((o, i) => ({ value: o.deviceId, label: o.label || `Output ${i + 1} (name hidden)` }))
   const opts = [{ value: '', label: 'Choose an output…' }, ...list]
   // Remembered but not plugged in: keep it visible, by its old name.
@@ -84,6 +89,39 @@ const stillAfter = computed({
 const carrierFromTrack = computed(() => estim.meter.track.includes('carrier'))
 const [TRACK_HZ_MIN, TRACK_HZ_MAX] = RESTIM_RANGES.frequency
 
+// ── Stim track ───────────────────────────────────────────────────────────────
+
+/** The select's value for a file picked by hand (no file name looks like it). */
+const PICKED = '\u0000picked'
+const TRACK_OPTIONS = computed(() => [
+  { value: '', label: tracks.found.length ? 'None: follow the stroke' : 'None' },
+  ...tracks.found.map(t => ({ value: t.file.name, label: t.file.name })),
+  ...(tracks.picked ? [{ value: PICKED, label: `${tracks.picked.name} (picked)` }] : []),
+])
+const trackChoice = computed({
+  get: () => (tracks.picked ? PICKED : tracks.current?.name ?? ''),
+  set: (v: string) => {
+    if (v !== PICKED)
+      tracks.choose(v)
+  },
+})
+const trackInput = ref<HTMLInputElement | null>(null)
+const TRACK_ACCEPT = ['audio/*', ...AUDIO_EXTS.map(e => `.${e}`)].join(',')
+function onTrackFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file)
+    tracks.pick(file)
+}
+const trackHint = computed(() => {
+  if (!tracks.videoName)
+    return 'Play a video first.'
+  if (tracks.current)
+    return 'Plays on this output in step with the video, in place of the stroke. Your volume and limit still apply.'
+  return 'An audio file made for your box next to the video ("Clip.estim.mp3") plays here in step with it.'
+})
+
 const limitsOpen = ref(false)
 
 const summary = computed(() => {
@@ -101,13 +139,15 @@ const stateLine = computed<{ tone: 'ok' | 'info' | 'warn' | 'idle' | 'danger', t
     case 'starting':
       return { tone: 'info', text: `Fading in from silence (about ${Math.round(startDuration(Math.min(s.value.volume, s.value.ceiling), s.value.fadeInSec))} s)` }
     case 'on':
+      if (estim.meter.file)
+        return { tone: 'ok', text: `Playing the stim track ${tracks.current?.name ?? ''}` }
       if (estim.meter.still)
         return { tone: 'idle', text: 'The stroke holds still, so it fades out until it moves' }
       if (estim.meter.track.length)
         return { tone: 'ok', text: `Following the track's restim scripts: ${estim.meter.track.join(', ')}` }
       return { tone: 'ok', text: 'Following the stroke' }
     case 'waiting':
-      return { tone: 'idle', text: 'Silent until something moves the stroke' }
+      return { tone: 'idle', text: tracks.current && !estim.trackError.value ? 'Silent until the video plays' : 'Silent until something moves the stroke' }
     case 'stopping':
       return { tone: 'warn', text: 'Fading out' }
   }
@@ -192,6 +232,33 @@ function stop() {
     </div>
 
     <div class="flex flex-col gap-1">
+      <UiSelect v-model="trackChoice" label="Stim track" :options="TRACK_OPTIONS" size="md" :disabled="!tracks.videoName" />
+      <div class="flex gap-1 items-center">
+        <span class="hint flex-1 min-w-0">{{ trackHint }}</span>
+        <UiButton size="xs" variant="ghost" icon="i-carbon-document-audio" :disabled="!tracks.videoName" @click="trackInput?.click()">
+          Pick a file…
+        </UiButton>
+        <input ref="trackInput" type="file" :accept="TRACK_ACCEPT" class="hidden" @change="onTrackFile">
+      </div>
+      <div
+        v-for="t in tracks.offered"
+        :key="t.file.name"
+        class="text-[12px] text-fg-muted px-2.5 py-2 rounded-[var(--radius-md)] bg-info/8 flex flex-wrap gap-2 ring-1 ring-info/20 items-center"
+      >
+        <span class="flex-1 min-w-40">{{ t.file.name }} is named like this video. Is it a stim track?</span>
+        <UiButton size="xs" variant="secondary" @click="tracks.choose(t.file.name)">
+          Use it
+        </UiButton>
+        <UiButton size="xs" variant="ghost" @click="tracks.choose('')">
+          No
+        </UiButton>
+      </div>
+      <p v-if="estim.trackError.value" class="text-[12px] text-danger">
+        {{ estim.trackError.value }}. Following the stroke instead.
+      </p>
+    </div>
+
+    <div v-if="!tracks.current || estim.trackError.value" class="flex flex-col gap-1">
       <span class="label">Signal</span>
       <UiSegmented v-model="mapping" :options="MAPPINGS" size="xs" block />
     </div>
@@ -298,8 +365,9 @@ function stop() {
     <p class="hint">
       Follows the stroke from the script, the motion generator or a plugin, scaled by the intensity knob
       ({{ pct(control.effectiveIntensity) }} now) and edges. A track made for restim follows its own scripts instead
-      (.volume, .alpha, .beta and .frequency next to the video). Fades out when the stroke holds still, on pause and
-      stop, and cuts out at once on panic. Off every time the app starts.
+      (.volume, .alpha, .beta and .frequency next to the video), and a stim track plays itself, knob and edges
+      included. Fades out when the stroke holds still, on pause and stop, and cuts out at once on panic. Off every
+      time the app starts.
     </p>
   </UiSection>
 </template>
