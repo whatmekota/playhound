@@ -8,6 +8,7 @@ import Components from 'unplugin-vue-components/vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 import { VueRouterAutoImports } from 'vue-router/unplugin'
 import VueRouter from 'vue-router/vite'
+import { cssCheck } from './build/cssCheck'
 
 export default defineConfig({
   resolve: {
@@ -80,6 +81,10 @@ export default defineConfig({
     // https://github.com/antfu/unocss
     // see uno.config.ts for config
     UnoCSS(),
+
+    // Fails the build when an emitted stylesheet would make the browser drop
+    // rules (2.4.1 shipped unstyled that way): build/cssCheck.ts.
+    cssCheck(),
   ],
 
   // https://github.com/vitest-dev/vitest

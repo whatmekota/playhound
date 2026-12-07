@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import {
   defineConfig,
-  presetAttributify,
   presetIcons,
   presetWebFonts,
   presetWind4,
@@ -11,14 +10,13 @@ import {
 import { ALL_VIEWS } from './src/lib/views'
 
 /**
- * SVG presentation attributes are not utilities. Left to attributify,
- * `opacity="1"` became `opacity: 0.01` and `stroke="var(--accent)"` a
- * stroke-width, which hid the Stats bars. The preset ignores a few of these
- * by name, but checks before stripping Vue's `:` prefix, so a bound
- * `:opacity` got through: list both spellings.
+ * No attributify preset: nothing here writes utilities as attributes, and its
+ * extractor read compiled render code as attribute values. In 2.4.1 that put a
+ * bare `{` into a declaration (from `'row-start-1 col-start-1'` in a :class),
+ * the browser dropped every rule after it, and the app shipped unstyled.
+ * Earlier it had turned SVG `opacity="1"` into `opacity: 0.01`.
+ * vite.config.ts checks every emitted stylesheet for this kind of break.
  */
-const SVG_ATTRIBUTES = ['placeholder', 'fill', 'opacity', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray']
-  .flatMap(a => [a, `:${a}`, `v-bind:${a}`])
 
 export default defineConfig({
   // Menus, registries and toasts name their icons in plain .ts files. Those go
@@ -141,7 +139,6 @@ export default defineConfig({
 
   presets: [
     presetWind4(),
-    presetAttributify({ ignoreAttributes: SVG_ATTRIBUTES }),
     presetIcons({
       scale: 1.2,
       warn: true,
