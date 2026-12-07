@@ -22,6 +22,7 @@ import { isAllowedWrite } from './server/forumWrite.mjs'
 import { resolve as resolveLink } from './server/hosts.mjs'
 import { register, serveMedia } from './server/media.mjs'
 import { httpsAgentFor, onProxyChange, proxyInfo, setBrowserFetch, setProxy } from './server/net.mjs'
+import { hasFfmpeg, sweepSaved } from './server/save.mjs'
 import { install as installYtdlp, setBinDir, status as ytdlpStatus } from './server/ytdlp.mjs'
 
 export const PORT = 7071
@@ -203,8 +204,14 @@ async function handleStreams(req, res) {
     else {
       // /resolve?url=…: swap each source's target for a /media URL on this proxy.
       const out = await resolveLink(url.searchParams.get('url') ?? '')
-      for (const item of out.items)
-        item.sources = item.sources.map(({ target, ...src }) => ({ ...src, url: `http://localhost:${PORT}/media/${register(target)}` }))
+      // HLS is saved by packaging it (server/save.mjs), where there is an ffmpeg.
+      const canSave = out.items.some(i => i.sources.some(s => s.kind === 'hls')) && await hasFfmpeg()
+      for (const item of out.items) {
+        item.sources = item.sources.map(({ target, ...src }) => {
+          const address = `http://localhost:${PORT}/media/${register(target)}`
+          return { ...src, url: address, ...(canSave && src.kind === 'hls' ? { save: `${address}/save` } : {}) }
+        })
+      }
       sendJson(res, 200, out)
     }
   }
@@ -543,6 +550,7 @@ function listen(server, port, host, name, log) {
  * whichever did bind, dropping any connected phones.
  */
 export function startProxy({ log = console, binDir, browserFetch, onProxy, forumFetch } = {}) {
+  sweepSaved()
   if (forumFetch)
     esFetch = forumFetch
   if (binDir)

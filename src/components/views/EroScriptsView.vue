@@ -1650,9 +1650,11 @@ async function play(topic: ESTopic, link: VideoLink, withScripts: boolean) {
 const dlKey = (link: VideoLink) => `${link.originalUrl}#${link.item}`
 const dlJob = (link: VideoLink) => downloads.get(dlKey(link))
 const dlActive = (link: VideoLink) => ['scripts', 'video'].includes(dlJob(link)?.phase ?? '')
+/** An HLS source needs the proxy to package it, which needs ffmpeg. */
+const cannotSave = (source: StreamSource | null) => source?.kind === 'hls' && !source.save
 function dlTip(topic: ESTopic, link: VideoLink) {
-  if (chosenSource(link)?.kind === 'hls')
-    return 'This source streams in pieces (HLS), which cannot be saved as one file yet'
+  if (cannotSave(chosenSource(link)))
+    return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg on this PC'
   return scriptsFor(topic, link).length ? 'Save the video and its scripts, all under the video\'s name' : 'Save the video'
 }
 
@@ -2481,7 +2483,7 @@ onBeforeUnmount(() => {
                           size="xs"
                           variant="ghost"
                           icon="i-carbon-download"
-                          :disabled="dlActive(vl) || chosenSource(vl)?.kind === 'hls'"
+                          :disabled="dlActive(vl) || cannotSave(chosenSource(vl))"
                           @click="download(openTopic, vl)"
                         >
                           {{ scriptsFor(openTopic, vl).length ? 'Download + scripts' : 'Download' }}
@@ -2496,6 +2498,9 @@ onBeforeUnmount(() => {
                         <div class="text-[11.5px] flex gap-2 items-center">
                           <span class="flex-1 truncate" :class="dlJob(vl)!.phase === 'error' ? 'text-danger' : 'text-fg-muted'">
                             <template v-if="dlJob(vl)!.phase === 'scripts'">Fetching the scripts…</template>
+                            <template v-else-if="dlJob(vl)!.packaging">
+                              Putting the stream together · <span class="num">{{ fmtSize(dlJob(vl)!.received) }}</span>
+                            </template>
                             <template v-else-if="dlJob(vl)!.phase === 'video'">
                               Saving to {{ dlJob(vl)!.folder }} · <span class="num">{{ fmtSize(dlJob(vl)!.received) }}<template v-if="dlJob(vl)!.total"> of {{ fmtSize(dlJob(vl)!.total!) }}</template></span>
                             </template>

@@ -9,6 +9,8 @@
  *   hls   the playlist is rewritten so every segment and sub-playlist also
  *         comes through here, with the same headers
  *
+ * `/media/<key>/save` packages an hls target into one file to download (save.mjs).
+ *
  * Keys live for a few hours: long enough to watch, short enough that signed
  * URLs behind them have not expired.
  */
@@ -17,6 +19,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { netFetch } from './net.mjs'
+import { dropSave, saveStatus, sendSaved } from './save.mjs'
 
 const TTL_MS = 6 * 60 * 60 * 1000
 const targets = new Map()
@@ -117,10 +120,21 @@ function serveMega(req, res, t) {
 
 /** Rewrite every URI in a playlist to come back through /media/<key>/seg. */
 function rewritePlaylist(text, base, key) {
-  const via = u => `/media/${key}/seg?u=${encodeURIComponent(new URL(u, base).href)}`
-  return text.split(/\r?\n/).map((line) => {
-    if (!line || line.startsWith('#'))
-      return line.replace(/URI="([^"]+)"/g, (_, u) => `URI="${via(u)}"`)
+  // ffmpeg (save.mjs) turns down segments whose address does not end like one.
+  const via = (u) => {
+    const address = new URL(u, base)
+    const ext = /\.\w{1,5}$/.exec(address.pathname)?.[0]
+    const query = `u=${encodeURIComponent(address.href)}`
+    return ext ? `/media/${key}/seg/s${ext}?${query}&x=${ext}` : `/media/${key}/seg?${query}`
+  }
+  // A lone CR ends a line too, and an address may be written without quotes: both are rewritten.
+  return text.split(/\r\n|\r|\n/).map((line) => {
+    if (!line || line.startsWith('#')) {
+      return line.replace(/\bURI=(?:"([^"]*)"?|([^",][^,]*))/g, (all, quoted, bare) => {
+        const u = quoted ?? bare.trim()
+        return u ? `URI="${via(u)}"` : all
+      })
+    }
     return via(line.trim())
   }).join('\n')
 }
@@ -140,9 +154,31 @@ async function serveHls(req, res, t, key, sub) {
   res.end(rewritePlaylist(text, url, key))
 }
 
-/** Handle /media/<key>[/seg?u=…]. Returns false when the path is not ours. */
+/**
+ * GET …/save: start packaging and report on it; DELETE: stop it;
+ * GET …/save/file: the finished file.
+ */
+async function serveSave(req, res, t, key, wantsFile) {
+  if (req.method === 'DELETE') {
+    dropSave(key)
+    res.writeHead(204, CORS)
+    return res.end()
+  }
+  if (t.type !== 'hls')
+    return fail(res, 400, 'Only a stream in pieces needs packaging')
+  if (wantsFile) {
+    if (!sendSaved(key, res, CORS))
+      fail(res, 404, 'There is no finished file for this stream')
+    return
+  }
+  const status = await saveStatus(key, `http://127.0.0.1:${req.socket.localPort}/media/${key}`)
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS })
+  res.end(JSON.stringify(status))
+}
+
+/** Handle /media/<key>[/seg?u=…|/save[/file]]. Returns false when the path is not ours. */
 export async function serveMedia(req, res) {
-  const m = /^\/media\/([\w-]+)(\/seg)?/.exec(req.url)
+  const m = /^\/media\/([\w-]+)(\/seg|\/save\/file|\/save)?/.exec(req.url)
   if (!m)
     return false
   const t = targets.get(m[1])
@@ -151,6 +187,10 @@ export async function serveMedia(req, res) {
     return true
   }
   try {
+    if (m[2]?.startsWith('/save')) {
+      await serveSave(req, res, t, m[1], m[2] === '/save/file')
+      return true
+    }
     if (t.type === 'mega')
       serveMega(req, res, t)
     else if (t.type === 'hls')

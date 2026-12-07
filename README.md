@@ -504,7 +504,7 @@ then:
   a folder you pick once), all under the video's name, so the library pairs
   them the moment they land: `Name.mp4`, `Name.funscript`,
   `Name.roll.funscript`. Nothing is overwritten: a name that is taken gets
-  ` (2)`. HLS sources (some Pornhub videos) can play but not be saved yet.
+  ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
 
 Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
 

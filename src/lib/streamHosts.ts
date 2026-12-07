@@ -81,6 +81,8 @@ export interface StreamSource {
   size: number | null
   kind: 'file' | 'hls'
   url: string
+  /** For 'hls', where the proxy can package it into a file to download; absent without ffmpeg. */
+  save?: string
 }
 
 export interface StreamItem {

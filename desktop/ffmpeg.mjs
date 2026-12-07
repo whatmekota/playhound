@@ -99,6 +99,11 @@ async function locate() {
   return found
 }
 
+/** The ffmpeg to run, for the proxy's stream saving: our own copy, else an installed one; null when none. */
+export async function binPath() {
+  return (await locate())?.bin ?? null
+}
+
 export async function status() {
   const f = await locate()
   const build = buildFor()
