@@ -13,6 +13,7 @@
  */
 import type { ScriptMatch } from '~/stores/libraryStore'
 import { AXIS_MAP } from './axisMap'
+import { channelOfName, takeKeyOf, takeNameOf } from './scriptTakes'
 
 export type MediaKind = 'video' | 'audio'
 
@@ -56,10 +57,12 @@ export function pairingBase(name: string): string {
  *
  * With no script named exactly like the video, the first take whose name
  * only adds something after a space, bracket or dash ("Clip [PMV
- * HMV].funscript") is its script: it plays like one. Not a name that runs
- * on into a longer word ("Clipper"), nor one that is exactly another
- * video's name in `others` (pairing bases: "clip 2" when "Clip 2.mp4" is
- * there too).
+ * HMV].funscript") is its script: it plays like one, and so do its own
+ * axes ("Clip [PMV HMV].roll.funscript") where no main one has that axis
+ * (this is also what takes over when the main take is deleted). Not a name
+ * that runs on into a longer word ("Clipper"), nor one that is exactly
+ * another video's name in `others` (pairing bases: "clip 2" when "Clip
+ * 2.mp4" is there too).
  */
 export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, others?: ReadonlySet<string>): ScriptMatch[] {
   const base = pairingBase(name)
@@ -74,12 +77,14 @@ export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, o
     const altName = suffix.replace(/^[\s\-_.(]+|[\s\-_.)]+$/g, '').trim()
     const isAxis = altName.length > 0 && altName.toLowerCase() in AXIS_MAP
     const isAlt = suffix.length > 0 && !isAxis
-    matches.push({ file, isAlt, altName: isAlt ? altName : '' })
+    // An alternate's own axis is named like the take: "video (alt 2).roll" is "alt 2".
+    matches.push({ file, isAlt, altName: isAlt ? takeNameOf(key, base) : '' })
   }
   matches.sort((a, b) => {
     if (a.isAlt !== b.isAlt)
       return a.isAlt ? 1 : -1
-    return a.altName.localeCompare(b.altName)
+    // "alt 2" before "alt 10".
+    return a.altName.localeCompare(b.altName, undefined, { numeric: true })
   })
   const hasStroke = matches.some(m => !m.isAlt && pairingBase(m.file.name) === base)
   if (!hasStroke) {
@@ -90,6 +95,17 @@ export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, o
     if (stands) {
       stands.isAlt = false
       stands.altName = ''
+      // Its own axes ("Clip [PMV].roll") come along, for axes no main script has.
+      const take = takeKeyOf(stands.file.name, base)
+      const taken = new Set(matches.filter(m => !m.isAlt).map(m => channelOfName(m.file.name)))
+      for (const m of matches) {
+        const channel = channelOfName(m.file.name)
+        if (m.isAlt && !taken.has(channel) && takeKeyOf(m.file.name, base) === take) {
+          m.isAlt = false
+          m.altName = ''
+          taken.add(channel)
+        }
+      }
       matches.sort((a, b) => Number(a.isAlt) - Number(b.isAlt))
     }
   }

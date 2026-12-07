@@ -1,17 +1,22 @@
 <script setup lang="ts">
+import type { MenuItem } from '~/components/ui/menu'
 import type { ScriptFile } from '~/stores/scriptStore'
 import { computed, ref, toRaw } from 'vue'
+import { deleteScriptsFor } from '~/components/library/scriptDelete'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
+import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
 import { analyseActions, scriptAnalysisKey } from '~/composables/useScriptAnalysis'
 import { useSoundtrack } from '~/composables/useSoundtrack'
 import { toast } from '~/composables/useToast'
 import { AXIS_PRIORITY } from '~/lib/axisMap'
 import { openScriptFiles, splitPickedScripts } from '~/lib/browserApi'
-import { isAndroidApp } from '~/lib/platform'
+import { isAndroidApp, isTouchOnly } from '~/lib/platform'
 import { meanSpeedToIntensity } from '~/lib/scriptIntensity'
 import { describeTweaks } from '~/lib/scriptTweaks'
 import { formatTime } from '~/lib/time'
+import { scriptTakesOf } from '~/stores/libraryFiles'
+import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useScriptEditStore } from '~/stores/scriptEditStore'
@@ -24,6 +29,8 @@ const player = usePlayerStore()
 const playback = usePlaybackStore()
 const edit = useScriptEditStore()
 const ui = useUiStore()
+const library = useLibraryStore()
+const compact = useCompactLayout()
 const { loadScriptFiles, loading, error } = useFunscript()
 const { canAnalyse: canMakeFromMusic, generatedLoaded } = useSoundtrack()
 
@@ -71,7 +78,7 @@ const groups = computed<AxisGroup[]>(() => {
     .map(([channel, files]) => ({
       channel,
       // The primary take first, then alternates by name.
-      files: [...files].sort((a, b) => Number(a.isAlt) - Number(b.isAlt) || a.filename.localeCompare(b.filename)),
+      files: [...files].sort((a, b) => Number(a.isAlt) - Number(b.isAlt) || a.filename.localeCompare(b.filename, undefined, { numeric: true })),
       label: files.find(f => !f.isAlt)?.label ?? files[0].label,
       active: files.find(f => f.enabled) ?? null,
     }))
@@ -189,6 +196,55 @@ async function unloadAll() {
 function editAxis(channel: string) {
   ui.openView('player')
   edit.openEditor(channel)
+}
+
+// ─── Deleting a take ──────────────────────────────────────────────────────────
+// A take is a script with its own axes ("Clip (alt 2).funscript" and "Clip
+// (alt 2).roll.funscript"); deleting one from any of its axes deletes them
+// all, after DeleteScriptsModal shows the files (stores/libraryFiles).
+const touch = computed(() => compact.value || isTouchOnly)
+const ctx = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
+
+/** The playing library video's takes, with the files deleting each would delete. */
+const takes = computed(() => scriptTakesOf(playback.currentEntry))
+const takeFor = (s: ScriptFile) => (s.file ? takes.value.find(t => t.files.includes(s.file!)) ?? null : null)
+
+const takeName = (s: ScriptFile) => (s.isAlt ? (s.altName || 'Alternate') : 'Main')
+
+/** Why this take can't be deleted from here; null when it can. */
+function deleteBlock(s: ScriptFile): string | null {
+  const entry = playback.currentEntry
+  if (!entry)
+    return 'Only the scripts of a video in your library can be deleted here'
+  if (!library.canChangeFiles(entry))
+    return 'playhound can\'t change the files in this video\'s folder'
+  const take = takeFor(s)
+  if (!take)
+    return 'Loaded by hand: it isn\'t one of this video\'s own scripts'
+  if (!take.own.length)
+    return 'It is named after another video too, so it stays'
+  return null
+}
+const deletable = (s: ScriptFile) => !!s.file && !deleteBlock(s)
+
+function askDelete(s: ScriptFile) {
+  const entry = playback.currentEntry
+  const take = takeFor(s)
+  if (entry && take)
+    deleteScriptsFor.value = { entry, keys: [take.key] }
+}
+
+function openTakeMenu(e: MouseEvent, s: ScriptFile) {
+  const block = s.file ? deleteBlock(s) : 'Not a file: made here or by a plugin'
+  ctx.value = {
+    x: e.clientX,
+    y: e.clientY,
+    items: [
+      { label: 'Play this take', icon: 'i-carbon-play-filled-alt', disabled: s.enabled, run: () => pick(s) },
+      { separator: true },
+      { label: `Delete ${takeName(s)}…`, icon: 'i-carbon-trash-can', danger: true, disabled: !!block, hint: block ?? 'With its own axis files; the files are listed first', run: () => askDelete(s) },
+    ],
+  }
 }
 
 // ─── Offsets ──────────────────────────────────────────────────────────────────
@@ -390,24 +446,40 @@ const tuning = ref<string | null>(null)
 
         <!-- Takes: the primary and its alternates, one playing at a time -->
         <div v-if="g.files.length > 1" class="p-1 border-t border-edge flex flex-col gap-0.5">
-          <button
+          <div
             v-for="f in g.files"
             :key="keyOf(f)"
-            type="button"
-            class="text-[12px] px-2 text-left focusable rounded-[var(--radius-sm)] flex gap-2 h-7 transition-colors items-center"
-            :class="f.enabled ? 'bg-fg/6 text-fg' : 'text-fg-muted hover:bg-fg/4 hover:text-fg'"
-            :aria-pressed="f.enabled"
-            @click="!f.enabled && pick(f)"
+            class="group flex gap-0.5 items-center"
+            @contextmenu.prevent="openTakeMenu($event, f)"
           >
-            <span
-              class="border rounded-full center shrink-0 h-3.5 w-3.5 transition-colors"
-              :class="f.enabled ? 'border-[var(--axis)]' : 'border-edge-strong'"
+            <button
+              type="button"
+              class="text-[12px] px-2 text-left focusable rounded-[var(--radius-sm)] flex flex-1 gap-2 h-7 min-w-0 transition-colors items-center"
+              :class="f.enabled ? 'bg-fg/6 text-fg' : 'text-fg-muted hover:bg-fg/4 hover:text-fg'"
+              :aria-pressed="f.enabled"
+              @click="!f.enabled && pick(f)"
             >
-              <span v-if="f.enabled" class="rounded-full bg-[var(--axis)] h-1.5 w-1.5 animate-scale-in" />
-            </span>
-            <span class="flex-1 truncate">{{ f.isAlt ? (f.altName || 'Alternate') : 'Main' }}</span>
-            <span v-tip="f.filename" class="text-[10.5px] text-fg-faint num">{{ formatTime(f.parsed.duration / 1000) }}</span>
-          </button>
+              <span
+                class="border rounded-full center shrink-0 h-3.5 w-3.5 transition-colors"
+                :class="f.enabled ? 'border-[var(--axis)]' : 'border-edge-strong'"
+              >
+                <span v-if="f.enabled" class="rounded-full bg-[var(--axis)] h-1.5 w-1.5 animate-scale-in" />
+              </span>
+              <span class="flex-1 truncate">{{ takeName(f) }}</span>
+              <span v-tip="f.filename" class="text-[10.5px] text-fg-faint num">{{ formatTime(f.parsed.duration / 1000) }}</span>
+            </button>
+            <!-- A phone has no hover: there the button stays. -->
+            <UiIconButton
+              v-if="deletable(f)"
+              icon="i-carbon-trash-can"
+              :label="`Delete ${takeName(f)}…`"
+              size="xs"
+              :class="touch ? '' : 'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'"
+              @click="askDelete(f)"
+            />
+            <!-- Keeps the lengths in one column beside takes that have the button. -->
+            <span v-else-if="g.files.some(deletable)" class="shrink-0 w-6" />
+          </div>
         </div>
         <div v-else-if="!g.active" class="hint px-3 pb-2.5 truncate">
           {{ g.files[0].filename }}
@@ -443,5 +515,7 @@ const tuning = ref<string | null>(null)
         :hint="offsetsDiffer ? 'Axes have their own offsets — moving this sets them all.' : 'Positive plays the script earlier than the video. Double-click to reset.'"
       />
     </UiSection>
+
+    <UiContextMenu v-model="ctx" />
   </UiPanel>
 </template>

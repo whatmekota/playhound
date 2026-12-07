@@ -9,6 +9,7 @@ import { plural } from '~/lib/entryInfo'
 import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
 import { useConvertStore } from '~/stores/convertStore'
+import { canDeleteScripts } from '~/stores/libraryFiles'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMediaWallStore } from '~/stores/mediaWall'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -16,6 +17,7 @@ import { usePlaylistStore } from '~/stores/playlistStore'
 import { useSlideshowStore } from '~/stores/slideshow'
 import { useUiStore } from '~/stores/uiStore'
 import { bulkInfoFor } from './bulkInfo'
+import { deleteScriptsFor } from './scriptDelete'
 
 export interface CtxMenu { x: number, y: number, items: MenuItem[] }
 
@@ -240,9 +242,9 @@ export function useEntryActions(opts: {
   }
 
   /**
-   * Rename… (one video) and Delete…, for videos whose files the library can
-   * change, and in the desktop app Convert to H.264… for those known not to
-   * play here (their card names the codec).
+   * Rename… and Delete scripts… (one video) and Delete…, for videos whose
+   * files the library can change, and in the desktop app Convert to H.264…
+   * for those known not to play here (their card names the codec).
    */
   function fileItems(targets: VideoEntry[]): MenuItem[] {
     if (!targets.length || !targets.every(t => library.canChangeFiles(t)))
@@ -255,6 +257,10 @@ export function useEntryActions(opts: {
         ? [{ label: unplayable.length === 1 ? 'Convert to H.264…' : `Convert ${unplayable.length} to H.264…`, icon: 'i-carbon-video-chat', run: () => convert.openFor(unplayable) }]
         : []),
       ...(targets.length === 1 ? [{ label: 'Rename…', icon: 'i-carbon-edit', run: () => (renameFor.value = targets[0]) }] : []),
+      // Some of its scripts, a take at a time (DeleteScriptsModal, mounted once for every list).
+      ...(targets.length === 1 && canDeleteScripts(targets[0])
+        ? [{ label: 'Delete scripts…', icon: 'i-carbon-chart-line', danger: true, run: () => (deleteScriptsFor.value = { entry: targets[0], keys: [] }) }]
+        : []),
       { label: 'Delete…', icon: 'i-carbon-trash-can', danger: true, run: () => (deleteFor.value = targets) },
     ]
   }

@@ -316,6 +316,39 @@ export const useScriptStore = defineStore('script', () => {
     autoDetected.value = false
   }
 
+  /**
+   * Script files deleted from the disk go from what is loaded, the rest
+   * playing on. What is left is main or alternate as `matches` (the video's
+   * scripts as the library pairs them now) says, so a take standing in for a
+   * deleted main one is the main one here too; and an axis that was on and
+   * lost its take plays the main take left for it, else the first by name.
+   */
+  function dropFiles(gone: ReadonlySet<File>, matches: readonly { file: File, isAlt: boolean, altName: string }[]) {
+    const isGone = (s: ScriptFile) => !!s.file && gone.has(s.file)
+    const lost = scripts.value.filter(isGone)
+    if (!lost.length)
+      return
+    const kept = scripts.value.filter(s => !isGone(s))
+    for (const s of kept) {
+      const m = matches.find(x => x.file === s.file)
+      if (m) {
+        s.isAlt = m.isAlt
+        s.altName = m.altName
+      }
+    }
+    const channels = new Set(lost.map(s => s.channel))
+    for (const ch of new Set(lost.filter(s => s.enabled).map(s => s.channel))) {
+      const takes = kept.filter(s => s.channel === ch)
+      if (takes.some(s => s.enabled))
+        continue
+      const next = takes.find(s => !s.isAlt) ?? [...takes].sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true }))[0]
+      if (next)
+        next.enabled = true
+    }
+    scripts.value = kept
+    channels.forEach(refollow)
+  }
+
   return {
     scripts,
     awaitingLength,
@@ -337,5 +370,6 @@ export const useScriptStore = defineStore('script', () => {
     setAutoDetected,
     toggleScript,
     clearScripts,
+    dropFiles,
   }
 })

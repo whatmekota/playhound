@@ -948,8 +948,9 @@ export const useLibraryStore = defineStore('library', () => {
    * Library files were renamed (old → new File) or deleted (old → null) from
    * the app: the folders' lists take the change and the library is built
    * from them again, as when watching sees one, without reading any folder
-   * again. `keep` is a video that was renamed: it stays the very same entry
-   * (the queue and anything else holding it keep it), with its new files.
+   * again. `keep` is a video that was renamed, or lost some of its scripts:
+   * it stays the very same entry (the queue and anything else holding it
+   * keep it), with its new files.
    */
   async function filesChanged(changes: ReadonlyMap<File, File | null>, keep?: VideoEntry) {
     if (!changes.size)
@@ -963,7 +964,8 @@ export const useLibraryStore = defineStore('library', () => {
         })
       : list))
     const own = keep ? toRaw(keep) : null
-    const moved = own ? changes.get(own.file) : null
+    // Its new file when the video itself was renamed, the same one when only its scripts changed.
+    const moved = own ? (changes.has(own.file) ? changes.get(own.file) : own.file) : null
     await setFiles(rootFiles.flatMap(f => f ?? []))
     if (keep && own && moved) {
       const k = local.value.findIndex(v => toRaw(v).file === moved)

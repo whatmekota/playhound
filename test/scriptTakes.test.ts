@@ -1,0 +1,94 @@
+import type { ParsedAxis } from '../src/lib/funscriptParser'
+import type { ScriptFile } from '../src/stores/scriptStore'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { matchScripts, scriptMapOf } from '../src/lib/mediaFiles'
+import { scriptTakes, takeKeyOf } from '../src/lib/scriptTakes'
+
+vi.mock('~/lib/idb', () => ({ videoMetaDb: { get: async () => undefined, set: async () => {} } }))
+const { useScriptStore } = await import('../src/stores/scriptStore')
+
+const files = (names: string[]) => names.map(n => new File(['{}'], n))
+function takesOf(video: string, names: string[]) {
+  return scriptTakes(video, matchScripts(video, scriptMapOf(files(names)))).map(t => [t.main ? 'main' : t.name, t.files.map(f => f.name).sort()])
+}
+
+const SET = [
+  'Clip.funscript',
+  'Clip.roll.funscript',
+  'Clip (alt 2).funscript',
+  'Clip (alt 2).roll.funscript',
+  'Clip (alt 2).pitch.funscript',
+  'Clip (alt 10).funscript',
+  'Clip (bounce).funscript',
+  'Clip.recorded.twist.funscript',
+]
+
+describe('script takes', () => {
+  it('puts each take together with its own axes, and nothing of another take', () => {
+    expect(takesOf('Clip.mp4', SET)).toEqual([
+      ['main', ['Clip.funscript', 'Clip.roll.funscript']],
+      ['alt 2', ['Clip (alt 2).funscript', 'Clip (alt 2).pitch.funscript', 'Clip (alt 2).roll.funscript']],
+      ['alt 10', ['Clip (alt 10).funscript']],
+      ['bounce', ['Clip (bounce).funscript']],
+      ['recorded', ['Clip.recorded.twist.funscript']],
+    ])
+    // A video named like an axis keeps that part of its name.
+    expect(takeKeyOf('Clip.roll.funscript', 'clip.roll')).toBe('clip.roll')
+    expect(takeKeyOf('Clip.roll.twist.funscript', 'clip.roll')).toBe('clip.roll')
+  })
+
+  it('names an alternate\'s axis after its take', () => {
+    const m = matchScripts('Clip.mp4', scriptMapOf(files(SET)))
+    expect(m.find(x => x.file.name === 'Clip (alt 2).roll.funscript')?.altName).toBe('alt 2')
+  })
+
+  it('lets the next take stand in with its axes once the main one is gone, but not over a main axis left', () => {
+    const left = SET.filter(n => n !== 'Clip.funscript' && n !== 'Clip.roll.funscript')
+    const m = matchScripts('Clip.mp4', scriptMapOf(files(left)))
+    expect(m.filter(x => !x.isAlt).map(x => x.file.name).sort()).toEqual(['Clip (alt 2).funscript', 'Clip (alt 2).pitch.funscript', 'Clip (alt 2).roll.funscript'])
+    // The main roll stays the roll; alt 2's roll stays an alternate.
+    const keptRoll = matchScripts('Clip.mp4', scriptMapOf(files([...left, 'Clip.roll.funscript'])))
+    expect(keptRoll.find(x => x.file.name === 'Clip (alt 2).roll.funscript')?.isAlt).toBe(true)
+    expect(keptRoll.find(x => x.file.name === 'Clip (alt 2).pitch.funscript')?.isAlt).toBe(false)
+  })
+})
+
+describe('dropping deleted scripts', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  function loaded(name: string, channel: string, opts: Partial<ScriptFile> = {}): ScriptFile {
+    const parsed: ParsedAxis = {
+      channel,
+      axisKey: channel,
+      label: channel,
+      axisDef: { channel, label: channel, defaultPos: 0.5, isLinear: true },
+      actions: [{ at: 0, pos: 0 }, { at: 500, pos: 1 }],
+      filePath: name,
+      duration: 500,
+    }
+    return { path: name, filename: name, channel, axisKey: channel, label: channel, enabled: false, isAlt: false, altName: '', offsetMs: 0, parsed, file: new File(['{}'], name), ...opts }
+  }
+
+  it('plays the main take of an axis that lost the one playing', () => {
+    const store = useScriptStore()
+    const main = loaded('Clip.funscript', 'L0')
+    const alt = loaded('Clip (alt 2).funscript', 'L0', { enabled: true, isAlt: true, altName: 'alt 2' })
+    const roll = loaded('Clip.roll.funscript', 'R1', { enabled: true })
+    store.setScripts([main, alt, roll])
+    store.dropFiles(new Set([alt.file!]), [{ file: main.file!, isAlt: false, altName: '' }, { file: roll.file!, isAlt: false, altName: '' }])
+    expect(store.scripts.map(s => [s.filename, s.enabled])).toEqual([['Clip.funscript', true], ['Clip.roll.funscript', true]])
+  })
+
+  it('takes the main take\'s place for a take that now stands in for it', () => {
+    const store = useScriptStore()
+    const main = loaded('Clip.funscript', 'L0', { enabled: true })
+    const alt = loaded('Clip (alt 2).funscript', 'L0', { isAlt: true, altName: 'alt 2' })
+    const alt3 = loaded('Clip (alt 3).funscript', 'L0', { isAlt: true, altName: 'alt 3' })
+    store.setScripts([main, alt3, alt])
+    store.dropFiles(new Set([main.file!]), [{ file: alt.file!, isAlt: false, altName: '' }, { file: alt3.file!, isAlt: true, altName: 'alt 3' }])
+    const now = store.scripts.find(s => s.filename === 'Clip (alt 2).funscript')!
+    expect([now.enabled, now.isAlt]).toEqual([true, false])
+    expect(store.scripts.find(s => s.filename === 'Clip (alt 3).funscript')?.enabled).toBe(false)
+  })
+})

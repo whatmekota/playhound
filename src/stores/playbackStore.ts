@@ -567,6 +567,22 @@ export const usePlaybackStore = defineStore('playback', () => {
     queue.drop(names)
   }
 
+  /**
+   * Scripts of the video that plays were deleted (stores/libraryFiles): they
+   * are unloaded and the video plays on, an axis that lost its take on the
+   * one left (scriptStore.dropFiles). The entry has its new list of scripts.
+   */
+  function scriptFilesDeleted(gone: ReadonlySet<File>) {
+    const entry = currentEntry.value
+    if (!entry || external.value)
+      return
+    scripts.dropFiles(gone, entry.scriptMatches)
+    for (const s of scripts.scripts) {
+      if (s.enabled && device.axisConfigs[s.channel])
+        device.axisConfigs[s.channel].enabled = true
+    }
+  }
+
   function setTakeover(t: PlaybackTakeover | null) {
     takeover.value = t
   }
@@ -817,6 +833,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     releaseCurrent,
     reopen,
     forget,
+    scriptFilesDeleted,
     setTakeover,
     play,
     playFile,
