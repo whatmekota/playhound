@@ -2106,6 +2106,14 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   background: color-mix(in srgb, var(--accent) 30%, transparent);
   color: white;
 }
+/* The app has no blur (styles/android.css, "No frosted glass"): the same
+   tint over a dark fill, nearly solid. */
+.ph-android .vp-chip {
+  background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.8));
+}
+.ph-android .vp-chip-accent {
+  background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.8));
+}
 
 .mini-fill {
   transform: scaleX(var(--p, 0));

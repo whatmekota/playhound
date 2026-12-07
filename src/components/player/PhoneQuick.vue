@@ -285,6 +285,12 @@ function onSliderKey(e: KeyboardEvent) {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(12px);
 }
+/* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
+.ph-android .pq-btn.is-strip,
+.ph-android .pq-stack.is-strip,
+.ph-android .pq-vslider {
+  background: rgba(0, 0, 0, 0.8);
+}
 .pq-btn.is-strip:active {
   background: rgba(0, 0, 0, 0.62);
 }

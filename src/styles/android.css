@@ -272,4 +272,41 @@ html.ph-android {
   padding: 0;
 }
 
+/* ── No frosted glass ──────────────────────────────────────────────────── */
+
+/*
+ * A backdrop-filter has the GPU blur what is behind its surface again each
+ * time that changes: over a playing video, every frame, for every surface
+ * over it (the player's buttons, menus, sheet and readouts, the phone's
+ * player bar and quick buttons, badges, a dialog's backdrop). A tester's
+ * phone (Qualcomm Adreno) had its GPU driver crash in the WebView while a
+ * video played. So the app has none: each frosted surface gets its own
+ * colour, nearly solid, and what's written on it reads as well as on the
+ * blur. The desktop app and browsers keep the glass. A surface blurred in
+ * its component's own styles gets its fill there (`.ph-android …`).
+ */
+.ph-android *,
+.ph-android ::before,
+.ph-android ::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Black glass over the picture: the player's buttons, menus, sheet, cards
+   and readouts, the edge badge, the wall's tile bars. A dimmer over the
+   whole screen behind a dialog (inset-0) has nothing on it and keeps its tint. */
+.ph-android [class*='backdrop-blur'][class*='bg-black/']:not(.inset-0) {
+  background-color: rgb(0 0 0 / 0.86);
+}
+/* In the theme's colours: the wall's and slideshow's panels, the Organizer's header. */
+.ph-android [class*='backdrop-blur'][class*='bg-surface-900/'] {
+  background-color: var(--bg-900);
+}
+.ph-android [class*='backdrop-blur'][class*='bg-surface-950/'] {
+  background-color: var(--bg-base);
+}
+/* The glass shortcut (uno.config.ts): its colour laid twice, about 92% where it was 75%. */
+.ph-android .glass {
+  background-image: linear-gradient(var(--glass), var(--glass));
+}
+
 /* The player bar is its own component on a phone: player/CompactDock.vue. */

@@ -109,7 +109,7 @@ export default defineConfig({
     ['well', 'rounded-[var(--radius-md)] bg-surface-800/70'],
     // Floating layer: popovers, menus, toasts.
     ['pop', 'rounded-[var(--radius-md)] bg-surface-850 shadow-[var(--shadow-pop)]'],
-    // Frosted overlay chrome over video.
+    // Frosted overlay chrome over video (no blur in the Android app: styles/android.css).
     ['glass', 'bg-[var(--glass)] backdrop-blur-xl backdrop-saturate-150'],
     ['divider-x', 'w-px h-4 bg-edge-strong shrink-0'],
     ['divider-y', 'h-px w-full bg-edge shrink-0'],

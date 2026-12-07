@@ -1104,6 +1104,16 @@ function onBackgroundClick(e: MouseEvent) {
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
 }
+/* The app has no blur (styles/android.css, "No frosted glass"): nearly solid.
+   Before the states below, which still win. */
+.ph-android .play-btn,
+.ph-android .star-btn,
+.ph-android .select-dot {
+  background: rgba(0, 0, 0, 0.8);
+}
+.ph-android .chip-over {
+  background: rgba(0, 0, 0, 0.85);
+}
 .star-btn:hover {
   background: rgba(0, 0, 0, 0.65);
 }

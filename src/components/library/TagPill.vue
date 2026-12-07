@@ -75,6 +75,14 @@ const tip = computed(() => props.auto ? `Automatic · ${autoTagDef(props.tag)?.h
   border-color: rgba(255, 255, 255, 0.45);
   backdrop-filter: blur(6px);
 }
+/* The app has no blur (styles/android.css, "No frosted glass"): nearly solid,
+   an automatic tag still the lighter one. */
+.ph-android .is-over.is-manual {
+  background: rgba(0, 0, 0, 0.85);
+}
+.ph-android .is-over.is-auto {
+  background: rgba(0, 0, 0, 0.7);
+}
 .tag-x:hover {
   background: color-mix(in srgb, currentColor 15%, transparent);
 }

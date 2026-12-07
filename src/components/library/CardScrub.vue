@@ -78,4 +78,8 @@ onBeforeUnmount(() => clearTimeout(timer))
   backdrop-filter: blur(6px);
   pointer-events: none;
 }
+/* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
+.ph-android .stamp {
+  background: rgba(0, 0, 0, 0.85);
+}
 </style>
