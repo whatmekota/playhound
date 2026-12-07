@@ -40,7 +40,8 @@ async function pixeldrain(u) {
     const info = await netFetch(`https://pixeldrain.com/api/file/${id}/info`).then(r => r.json())
     if (!info?.name)
       throw new ResolveError('Pixeldrain: file not found')
-    return [one(info.name, [pdSource(id, info.name)], info.size)]
+    // A zip or a picture: resolve() says there is no video there.
+    return VIDEO.test(info.name) ? [one(info.name, [pdSource(id, info.name)], info.size)] : []
   }
   if (kind === 'l') {
     const list = await netFetch(`https://pixeldrain.com/api/list/${id}`).then(r => r.json())
@@ -71,20 +72,47 @@ function gofileWt(token) {
     .digest('hex')
 }
 
+const GOFILE_BUSY = 'Gofile is limiting visitors right now. Try again in a few minutes.'
+
+/** Gofile's answer as data. A rate limit, or a page in its place (an HTML 429 from its front), says so plainly. */
+async function gofileJson(url, init) {
+  const res = await netFetch(url, init)
+  const text = await res.text()
+  if (res.status === 429)
+    throw new ResolveError(GOFILE_BUSY)
+  try {
+    return JSON.parse(text)
+  }
+  catch {
+    throw new ResolveError(`Gofile answered ${res.status} with a page, not data`)
+  }
+}
+
 // One guest account does for every link: Gofile limits how often one is made.
+// Kept a few hours at most, besides being dropped when Gofile turns it down,
+// so one it stopped taking for a reason we don't recognise never sticks.
+const GOFILE_ACCOUNT_MS = 4 * 60 * 60_000
 let gofileAccount = null
+let gofileAccountAt = 0
 function gofileToken() {
-  gofileAccount ??= netFetch('https://api.gofile.io/accounts', { method: 'POST' })
-    .then(r => r.json())
-    .then((acc) => {
-      if (!acc?.data?.token)
-        throw new ResolveError(acc?.status === 'error-rateLimit' ? 'Gofile is limiting new visitors right now. Try again in a few minutes.' : 'Gofile would not hand out a guest token')
-      return acc.data.token
-    })
-    .catch((err) => {
-      gofileAccount = null
-      throw err
-    })
+  if (gofileAccount && Date.now() - gofileAccountAt > GOFILE_ACCOUNT_MS)
+    gofileAccount = null
+  if (!gofileAccount) {
+    gofileAccountAt = Date.now()
+    const made = gofileJson('https://api.gofile.io/accounts', { method: 'POST' })
+      .then((acc) => {
+        if (!acc?.data?.token)
+          throw new ResolveError(acc?.status === 'error-rateLimit' ? GOFILE_BUSY : 'Gofile would not hand out a guest token')
+        return acc.data.token
+      })
+      .catch((err) => {
+        // Only if no newer one has taken its place meanwhile.
+        if (gofileAccount === made)
+          gofileAccount = null
+        throw err
+      })
+    gofileAccount = made
+  }
   return gofileAccount
 }
 
@@ -92,17 +120,23 @@ async function gofile(u, retried = false) {
   const id = u.pathname.match(/^\/d\/([\w-]+)/)?.[1]
   if (!id)
     throw new ResolveError('Gofile: unknown link shape')
-  const token = await gofileToken()
+  const account = gofileToken()
+  const token = await account
   const headers = { 'Authorization': `Bearer ${token}`, 'X-Website-Token': gofileWt(token), 'X-BL': 'en-US' }
   const items = []
   async function walk(folderId, depth) {
-    const res = await netFetch(`https://api.gofile.io/contents/${folderId}`, { headers }).then(r => r.json())
+    const res = await gofileJson(`https://api.gofile.io/contents/${folderId}`, { headers })
+    // At any depth: half a folder would look like all of it.
+    if (res.status === 'error-rateLimit')
+      throw new ResolveError(GOFILE_BUSY)
     if (res.status !== 'ok') {
       if (depth > 0)
         return
-      // The account has lapsed: one new one, once.
+      // The account has lapsed: one new one, once. Another link may have
+      // replaced it already; that newer one stays.
       if (!retried && /token|auth/i.test(res.status)) {
-        gofileAccount = null
+        if (gofileAccount === account)
+          gofileAccount = null
         items.push(...await gofile(u, true))
         return
       }
@@ -153,7 +187,16 @@ async function iwara(u) {
 // ─── Rule34Video ──────────────────────────────────────────────────────────────
 // The page lists a download link per quality; they only work with the session
 // cookie the page itself set.
-const decodeEntities = s => s.replace(/&#(\d+);/g, (m, n) => Number(n) > 0x10FFFF ? m : String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+// Numbered characters, decimal (&#39;) or hex (&#x27;); one past Unicode stays as written.
+function decodeEntities(s) {
+  return s
+    .replace(/&#(\d+|x[\da-f]+);/gi, (m, n) => {
+      const code = /^x/i.test(n) ? Number.parseInt(n.slice(1), 16) : Number(n)
+      return code > 0x10FFFF ? m : String.fromCodePoint(code)
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+}
 const metaTitle = html => decodeEntities(html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<title>([^<]+)/)?.[1] ?? '').trim()
 
 async function rule34video(u) {

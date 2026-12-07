@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The hosts answer from `pages`; nothing goes on the network and every name is made up.
-const pages = new Map<string, { status?: number, type?: string, body?: unknown, headers?: Record<string, string> }>()
+interface Page { status?: number, type?: string, body?: unknown, headers?: Record<string, string> }
+// A page, or what to answer to a request (by its headers, say).
+const pages = new Map<string, Page | ((init: any) => Page)>()
 const calls: { url: string, init: any }[] = []
 
 vi.mock('../server/net.mjs', () => {
   const netFetch = async (url: string, init: any = {}) => {
     calls.push({ url, init })
-    const page = pages.get(url)
+    const entry = pages.get(url)
+    const page = typeof entry === 'function' ? entry(init) : entry
     if (!page)
       return new Response('', { status: 404 })
     const body = typeof page.body === 'string' ? page.body : JSON.stringify(page.body ?? {})
@@ -43,6 +46,12 @@ describe('page titles', () => {
     const r = await resolve('https://pmvhaven.com/video/x')
     expect(r.items[0].title).toBe('a &#99999999; b')
   })
+
+  it('numbered characters are read in hex too', async () => {
+    pages.set('https://pmvhaven.com/video/x', { body: '<title>Rock &#x27;n&#X27; roll &#39;s</title> "https://s3.invalid/videos/x.mp4"' })
+    const r = await resolve('https://pmvhaven.com/video/x')
+    expect(r.items[0].title).toBe('Rock \'n\' roll \'s')
+  })
 })
 
 describe('pixeldrain', () => {
@@ -50,6 +59,11 @@ describe('pixeldrain', () => {
     pages.set('https://pixeldrain.com/api/file/abc/info', { type: 'application/json', body: { name: 'clip.mp4', size: 9 } })
     const r = await resolve('https://pixeldrain.com/api/file/abc')
     expect(r.items[0].title).toBe('clip.mp4')
+  })
+
+  it('a single file that is not a video says there is no video there', async () => {
+    pages.set('https://pixeldrain.com/api/file/abc/info', { type: 'application/json', body: { name: 'pack.zip', size: 9 } })
+    await expect(resolve('https://pixeldrain.com/u/abc')).rejects.toThrow('Pixeldrain: no video there')
   })
 })
 
@@ -87,6 +101,54 @@ describe('gofile', () => {
     pages.set('https://api.gofile.io/contents/one', json({ status: 'error-token' }))
     await expect(resolve('https://gofile.io/d/one')).rejects.toThrow('error-token')
     expect(calls.filter(c => c.url === accounts)).toHaveLength(2)
+  })
+
+  /** Guest accounts t1, t2, …, one per request for one. */
+  function accountsInTurn() {
+    let made = 0
+    pages.set(accounts, () => json({ data: { token: `t${++made}` } }))
+  }
+  const accountCalls = () => calls.filter(c => c.url === accounts).length
+
+  it('two links that find the account lapsed at once make one new account between them', async () => {
+    accountsInTurn()
+    for (const id of ['one', 'two']) {
+      pages.set(`https://api.gofile.io/contents/${id}`, init => init.headers.Authorization === 'Bearer t1'
+        ? json({ status: 'error-token' })
+        : json({ status: 'ok', data: { children: { a: { type: 'file', name: `${id}.mp4`, link: 'https://store.invalid/f', size: 1 } } } }))
+    }
+    const [one, two] = await Promise.all([resolve('https://gofile.io/d/one'), resolve('https://gofile.io/d/two')])
+    expect([one.items[0].title, two.items[0].title]).toEqual(['one.mp4', 'two.mp4'])
+    expect(accountCalls()).toBe(2)
+  })
+
+  it('the guest account is renewed after a few hours, even if Gofile still takes it', async () => {
+    accountsInTurn()
+    folder('one')
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      await resolve('https://gofile.io/d/one')
+      clock.mockReturnValue(now + 60 * 60_000)
+      await resolve('https://gofile.io/d/one')
+      expect(accountCalls()).toBe(1)
+      clock.mockReturnValue(now + 5 * 60 * 60_000)
+      await resolve('https://gofile.io/d/one')
+      expect(accountCalls()).toBe(2)
+    }
+    finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('a rate limit on a folder, or a 429 page instead of data, is said plainly too', async () => {
+    pages.set(accounts, json({ data: { token: 't1' } }))
+    pages.set('https://api.gofile.io/contents/one', json({ status: 'error-rateLimit' }))
+    await expect(resolve('https://gofile.io/d/one')).rejects.toThrow('Try again in a few minutes')
+    pages.set('https://api.gofile.io/contents/one', { status: 429, body: '<html>Too Many Requests</html>' })
+    await expect(resolve('https://gofile.io/d/one')).rejects.toThrow('Try again in a few minutes')
+    pages.set('https://api.gofile.io/contents/one', { status: 200, body: '<html>Maintenance</html>' })
+    await expect(resolve('https://gofile.io/d/one')).rejects.toThrow('Gofile answered 200 with a page, not data')
   })
 })
 
