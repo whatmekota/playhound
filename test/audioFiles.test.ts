@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bytesSource, findCover, id3Cover, mp4CoverIn } from '../src/lib/audioCover'
 import { tileActions, tileColumns, tileHue } from '../src/lib/audioTile'
 import { filterCounts, filterEntries, toggleFilter } from '../src/lib/libraryQuery'
-import { isListed, matchScripts, mediaKindOf, sameKindAs, scriptMapOf } from '../src/lib/mediaFiles'
+import { isListed, matchScripts, mediaKindOf, sameKindAs, scriptMapOf, whyNothingListed } from '../src/lib/mediaFiles'
 import { baseNameFor, videoExtFor } from '../src/lib/postDownload'
 import { buildActivity, DEFAULT_PRESENCE } from '../src/lib/presence'
 import { autoTags, parseSearch } from '../src/lib/tags'
@@ -63,6 +63,13 @@ describe('media kinds', () => {
     expect(sameKindAs(list, 'x.webm').map(v => v.name)).toEqual(['a.mp4', 'c.mkv'])
     expect(sameKindAs(list, null)).toBe(list)
     expect(sameKindAs([{ name: 'a.mp4' }], 'x.mp3').map(v => v.name)).toEqual(['a.mp4'])
+  })
+
+  it('says why a folder lists nothing', () => {
+    expect(whyNothingListed(['a.jpg', 'b.PNG', 'notes.txt'])).toMatch(/2 pictures and no videos.*Slideshow/)
+    expect(whyNothingListed(['a.webp'])).toMatch(/a picture and no videos/)
+    expect(whyNothingListed(['song.mp3', 'cover.jpg'])).toMatch(/no script next to them/)
+    expect(whyNothingListed([])).toMatch(/lists videos/)
   })
 })
 

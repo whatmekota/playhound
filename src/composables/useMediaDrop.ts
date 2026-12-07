@@ -1,11 +1,11 @@
 import { ref } from 'vue'
 import { toast } from '~/composables/useToast'
+import { IMAGE_EXT } from '~/lib/mediaFiles'
 
 export type MediaKind = 'image' | 'video'
 
 // Some containers (mkv, avi) come through with an empty MIME type, so the
 // extension is the fallback rather than the rule.
-const IMAGE_EXT = /\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$/i
 const VIDEO_EXT = /\.(?:mp4|m4v|webm|mkv|mov|ogv|avi)$/i
 
 export function mediaKind(file: File): MediaKind | null {

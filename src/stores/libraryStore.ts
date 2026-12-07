@@ -10,7 +10,7 @@ import { canPickDirectory, collectHandleFiles, desktop, filePath, handlePathOf, 
 import { canWrite } from '~/lib/funscriptSave'
 import { handleDb, metaDb, videoMetaDb } from '~/lib/idb'
 import { applyChanges, baseName, diffPaths, diskPathOf, isLibraryName, keepUnchanged, listPaths, MAX_CHANGES, normaliseChanges, POLL_MS } from '~/lib/libraryWatch'
-import { isAudioName, isListed, matchScripts, pairingBase, scriptMapOf } from '~/lib/mediaFiles'
+import { isAudioName, isListed, matchScripts, pairingBase, scriptMapOf, whyNothingListed } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { ownsCompanion } from '~/lib/renamePlan'
@@ -663,10 +663,22 @@ export const useLibraryStore = defineStore('library', () => {
     return nativeStep(pickFolderNow)
   }
 
+  /** A folder just picked lists nothing: say why, rather than show an empty library. */
+  function sayIfNothingListed(label: string, files: readonly File[]) {
+    const mine = new Set(files)
+    if (videos.value.some(v => mine.has(v.file)))
+      return
+    toast.warn(`Nothing to list in “${label}”`, { detail: whyNothingListed(files.map(f => f.name)), duration: 8000 })
+  }
+
   async function pickFolderNow(): Promise<boolean> {
     const { files, handle } = await openFolderWithHandle()
-    if (!files.length)
+    if (!files.length) {
+      // Picked, not cancelled: an empty folder, or one the Android app found nothing in.
+      if (handle)
+        sayIfNothingListed(handle.name, files)
       return false
+    }
     void release(roots, handle)
     roots = [handle]
     rootFiles = [files]
@@ -674,6 +686,7 @@ export const useLibraryStore = defineStore('library', () => {
     savedFolderName.value = folders.value[0]
     await saveRoots()
     await rebuild()
+    sayIfNothingListed(folders.value[0], files)
     return true
   }
 
@@ -711,6 +724,7 @@ export const useLibraryStore = defineStore('library', () => {
     savedFolderName.value = labels.join(', ')
     await saveRoots()
     await rebuild()
+    sayIfNothingListed(labels.at(-1)!, files)
     return true
   }
 

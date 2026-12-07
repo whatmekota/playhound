@@ -28,6 +28,23 @@ export const isVideoName = (name: string) => VIDEO_EXT.test(name)
 export const isAudioName = (name: string) => AUDIO_EXT.test(name)
 export const isMediaName = (name: string) => MEDIA_EXT.test(name)
 
+/** Pictures: not for the library, they go in the Slideshow. */
+export const IMAGE_EXT = /\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$/i
+export const isImageName = (name: string) => IMAGE_EXT.test(name)
+
+/**
+ * Why a folder just added to the library lists nothing, from the names of
+ * the files in it: said in a message rather than showing an empty list.
+ */
+export function whyNothingListed(names: readonly string[]): string {
+  const pictures = names.filter(isImageName).length
+  if (names.some(isAudioName))
+    return 'Its audio files have no script next to them, and an audio file is only listed with one.'
+  if (pictures)
+    return `It has ${pictures === 1 ? 'a picture' : `${pictures} pictures`} and no videos. Pictures go in the Slideshow.`
+  return 'The library lists videos, and audio files with a script next to them. Pictures go in the Slideshow.'
+}
+
 /** 'video', 'audio', or null for anything else (a script, a subtitle, a picture). */
 export function mediaKindOf(name: string | null | undefined): MediaKind | null {
   if (!name)
