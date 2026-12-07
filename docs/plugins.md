@@ -161,7 +161,7 @@ The full contract, with comments, is in
 | `library.fingerprint(id)`                                                          | a stable id for a video's file, the same on any machine whatever it's called: `v1:<size>:<sha-256>` over its size and three 64 KB pieces (start, middle, end). Worked out once and kept.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `playback.play / pause / resume / onEnded`                                         | put on a library video on its own, and know when it ends; _(3)_ `next() / previous()` do what the Next and Previous keys do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `playback.playFingerprint(fp)`                                                     | play the library video with that fingerprint; false if there is none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `motion.take() → { set, hold, release }`                                           | the stroke generator (the Manual source), within the user's speed ceiling. Panic takes it back. Letting go restores the user's settings and leaves the generator stopped. _(13)_ `motion.take().axes` drives the extra axes too, and `motion.take({ stroke: false })` drives only them; see [API 13](#api-13).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `motion.take() → { set, hold, release }`                                           | the stroke generator (the Manual source), within the user's speed ceiling. Panic takes it back. `null` during a panic, after a Stop until the user starts again (see [Stop holds](#stop-holds)), and once the plugin is switched off. Letting go restores the user's settings and leaves the generator stopped. _(13)_ `motion.take().axes` drives the extra axes too, and `motion.take({ stroke: false })` drives only them; see [API 13](#api-13).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `motion.readout`                                                                   | what the device is doing: the generator's rate and depth, and the stroke position (a script's, while one plays). _(3)_ `phase`, the generator's stroke phase 0–1 with 0 at the bottom, and `nextStrokeInMs`, until it is next at the bottom (where a beat lands); both null while it isn't stroking. `scriptDriving`: a script plays and drives the stroke, so `motion.take` waits until it stops (the two never fight over one axis). _(7)_ `shape`, the generator's stroke shape, and `latencyMs`, the user's device latency _(13)_ `axes`, the channels a plugin may drive now; see [API 13](#api-13).                                                                                                                                                                                                                                                                                                                                   |
 | `safety.panicked / onPanic / onResume`                                             | panic (Esc). Stop everything you're doing; `onResume` when the user lifts it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `net.fetch(url, init)`                                                             | `fetch()`; in the desktop app it's made from the app itself, so local servers without CORS headers answer, and it streams                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -188,16 +188,24 @@ The full contract, with comments, is in
 
 When the user stops the motion, plugins stay stopped. That is the Stop button
 (in the Motion panel, on a gamepad, on the phone remote or stopping a mood), a
-rule's cool-down, sending the device to rest, the latency test and the idle
-stop. From then on `motion.take()` and `motion.direct()` return `null`, and a
-control you held is released (`active` is false, a pending move resolves
-`'released'`). Asking again doesn't change it. It lasts until the user presses
-Start (in the panel, on the gamepad or the phone) or Allow in the Motion panel.
+rule's cool-down, sending the device to rest and the idle stop. From then on
+`motion.take()` and `motion.direct()` return `null`, and a control you held is
+released (`active` is false, a pending move resolves `'released'`). Asking
+again doesn't change it. It lasts until the user presses Start (in the panel,
+on the gamepad or the phone), starts a mood, or presses Allow in the Motion
+panel.
+
+Panic and the app lock hold plugins the same way while they last. Resuming
+from a panic puts the hold back as it was before it; unlocking the app leaves
+plugins held until the user starts again. The latency test holds plugins only
+while it runs: a control you held is released, and afterwards the hold is as
+it was before the test.
 
 **Take it back** in the Motion panel stops one plugin: that plugin gets `null`
-until the user presses Allow for it. A plugin that has been switched off gets
-`null` too. Nothing tells you when a stop lifts, so call `take()` or `direct()`
-when you have something to do and check what comes back.
+until the user presses Allow for it, or switches it on again in Plugins
+(removing it forgets it too). A plugin that has been switched off gets `null`
+too. Nothing tells you when a stop lifts, so call `take()` or `direct()` when
+you have something to do and check what comes back.
 
 The [extra axes](#api-13) are held the same way. This is about what a plugin
 moves itself: a script on a playing video still moves the device, and panic is
@@ -877,9 +885,8 @@ sway `L2`. Other kinds of device have no extra axes here. The plugin
 sends no positions. It sets parameters (how fast, how far, what shape) and
 playhound runs a generator for each axis. Permission `device`, no new one: a
 plugin that may move the stroke may now move these too. The axes come with the
-control `motion.take()` returns. Write `"api": 13` and `"minPlayhound"` as
-the release that first speaks 13, or keep an older `api` and look for the
-axes first (below).
+control `motion.take()` returns. Write `"api": 13` and `"minPlayhound": "2.4.3"`,
+or keep an older `api` and look for the axes first (below).
 
 ```js
 // Absent on a playhound without API 13, so look before taking
@@ -932,20 +939,26 @@ has its own clock and needs no stroke. A target that gives `spm` and no
 ### What a plugin can do
 
 `ctx.motion.take()` returns the usual control and, on a playhound that speaks
-API 13, `axes`:
+API 13, `axes`. A plugin has one `axes` control at a time: every `take()`
+hands out the same one until it ends (below), and the next `take()` after that
+gives a new one. Taking again also re-opens the channels it gave back.
 
 - `axes.channels`: the channels the plugin may drive here.
 - `axes.set(channel, target)`: start or change an axis. Starting from still
-  grows the depth and the speed from 0.
+  grows the depth and the speed from 0, from where the axis is: where a link,
+  the secondary axes or a script left it, so taking a channel over doesn't
+  jump it.
 - `axes.still(channel)`: the swing stops and the axis eases to the channel's
   home position in about 600 ms, then stays there until the next `set`. The
   plugin still holds the channel.
 - `axes.stopAll()`: `still` for every channel the plugin holds. Safe to call
   again and again, and while panic is on.
 - `axes.release(channel?)`: ease home, then give the channel back (to the
-  user's links and secondary axes, or to nothing). Afterwards this control
-  does nothing on that channel and doesn't throw. With no argument it gives
-  back every channel the plugin holds and ends this control's `axes`.
+  user's links and secondary axes, or to nothing; they ease in from home
+  rather than jump). Afterwards the control does nothing on that channel, and
+  doesn't throw, until the next `take()`. With no argument it gives back every
+  channel the plugin holds and ends the `axes` control, for every `take()`
+  that handed it out.
 
 `ctx.motion.take({ stroke: false })` drives **only the axes**. It needs no
 session and no playing video. The user's stroke generator, its source and its
@@ -978,18 +991,19 @@ written to get round them: only install plugins you trust.
 - **Ramps.** Speed and depth ramp at the user's rates (a `ratio` axis slows
   down at once), the centre moves at most half the range a second, a change of
   `shape` cross-fades and a change of `phase` slews.
-- **Panic** stills every channel a plugin holds by itself, without waiting for
-  the plugin's `onPanic`, and **ends the control's `axes`**, as it ends the
-  stroke control. Resuming restarts nothing by itself: the plugin has to
-  `take()` again and set its axes again.
+- **Panic** stops every channel a plugin holds by itself, without waiting for
+  the plugin's `onPanic`: nothing more is sent on it, so panic's own move home
+  is the last word, and the channel is given back. It also **ends the
+  control's `axes`**, as it ends the stroke control. Resuming restarts nothing
+  by itself: the plugin has to `take()` again and set its axes again.
 - **A Stop** (see [Stop holds](#stop-holds)) stills every held axis, also
   while the stroke generator is off, **ends the control's `axes`**, and keeps
   `take()` returning `null` until the user starts again. The Motion panel's
   Start/Stop button, shown for a generated source, says Stop while a plugin
   moves axes.
 - **Take it back**, in the Motion panel's notice that names who is moving which
-  axes, does the same for that one plugin, until the user presses Allow for it
-  or restarts playhound.
+  axes and who holds one at rest, does the same for that one plugin, until the
+  user presses Allow for it, switches it on again or restarts playhound.
 - **A playing script.** While a script plays, `set` is ignored. Channels the
   script writes (its own, linked ones and ones filled in from its stroke) get
   nothing from the plugin; the other held axes ease home and wait. When the
