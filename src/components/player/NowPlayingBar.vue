@@ -3,7 +3,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
 import type { DockItem } from '~/lib/playerControls'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, defineComponent, h, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onUpdated, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -331,7 +331,7 @@ const scrubCardHalf = computed(() => (scrubStrip.value ? 82 : 48))
  */
 const rightEl = ref<HTMLElement | null>(null)
 const rightW = useElementSize(rightEl).width
-const level = computed(() => {
+const guessedLevel = computed(() => {
   // A running edge's countdown pill is wider than the idle button; what the
   // viewer hid leaves its room to the rest.
   const plugged = pluginButtons.value.length ? pluginButtons.value.length * 30 + 13 : 0
@@ -346,6 +346,37 @@ const level = computed(() => {
     return 2
   return 3
 })
+/**
+ * The widths above are a guess, and what's on the right varies (readouts, an
+ * edge, plugin buttons, an open drawer narrowing the bar). When the row still
+ * doesn't fit, it would spill left over the transport and the time, so fold
+ * one step more until it does. Anything that changes the room or the contents
+ * starts over from the guess.
+ */
+const squeeze = ref(0)
+const level = computed(() => Math.min(3, guessedLevel.value + squeeze.value))
+watch([rightW, () => control.phase, () => pluginButtons.value.length, () => controls.dock.value], () => {
+  squeeze.value = 0
+})
+/** The row is right-aligned, so it spills out on the left, which scrollWidth doesn't count: look at where the children start. */
+function overflows(el: HTMLElement) {
+  if (el.scrollWidth > el.clientWidth + 1)
+    return true
+  const left = el.getBoundingClientRect().left
+  for (const kid of el.children) {
+    const r = kid.getBoundingClientRect()
+    if (r.width && r.left < left - 1)
+      return true
+  }
+  return false
+}
+function checkFit() {
+  const el = rightEl.value
+  if (el && level.value < 3 && overflows(el))
+    squeeze.value++
+}
+onUpdated(checkFit)
+watch(level, () => nextTick(checkFit))
 const showTools = computed(() => level.value === 0)
 const showStatus = computed(() => level.value <= 1)
 const showVolumeSlider = computed(() => level.value <= 2)
