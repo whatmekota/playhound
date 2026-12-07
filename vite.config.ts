@@ -31,14 +31,6 @@ export default defineConfig({
     watch: {
       ignored: ['**/release/**', '**/.desktop/**', '**/dist/**', '**/brand/**', '**/.claude/**', '**/firmware/**', `${path.resolve(__dirname, 'android').replace(/\\/g, '/')}/**`],
     },
-    proxy: {
-      // EroScripts + Pixeldrain fetches are served by es-proxy.mjs (pnpm dev:proxy)
-      '/es-proxy': {
-        target: 'http://localhost:7071',
-        changeOrigin: true,
-        rewrite: p => p.replace(/^\/es-proxy/, ''),
-      },
-    },
   },
 
   plugins: [

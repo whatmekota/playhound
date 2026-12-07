@@ -87,12 +87,14 @@ describe('the proxy forwards forum writes', () => {
   })
 
   it('keeps the session cookie from any page that is not the app', async () => {
-    for (const origin of [undefined, 'https://evil.example']) {
-      const res = await fetch(`${proxyUrl}/session/csrf.json`, { headers: { ...(origin ? { Origin: origin } : {}), 'X-ES-Cookie': '_t=pasted' } })
-      expect(res.status).toBe(200)
-      expect(res.headers.get('x-es-set-cookie'), String(origin)).toBeNull()
-      expect(res.headers.get('access-control-expose-headers')).not.toContain('X-ES-Set-Cookie')
-    }
+    const res = await fetch(`${proxyUrl}/session/csrf.json`, { headers: { 'X-ES-Cookie': '_t=pasted' } })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-es-set-cookie')).toBeNull()
+    expect(res.headers.get('access-control-expose-headers')).not.toContain('X-ES-Set-Cookie')
+    // A foreign page gets nothing at all.
+    const foreign = await fetch(`${proxyUrl}/session/csrf.json`, { headers: { 'Origin': 'https://evil.example', 'X-ES-Cookie': '_t=pasted' } })
+    expect(foreign.status).toBe(403)
+    expect(foreign.headers.get('x-es-set-cookie')).toBeNull()
   })
 
   it('lets the page read Retry-After', async () => {

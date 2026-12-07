@@ -36,6 +36,12 @@ export function setForumTarget(t) {
   forum = t ?? LIVE_FORUM
 }
 
+/** A forwarded answer varies on Origin too (see handleProxy), whatever else the forum varies on. */
+function keepVaryOrigin(headers) {
+  if (headers.vary)
+    headers.vary = `Origin, ${headers.vary}`
+}
+
 /** What a response set, as name=value pairs: a page cannot read Set-Cookie, but a write needs the forum's session cookie. */
 function setCookiePairs(headers) {
   return (headers['set-cookie'] ?? []).map(c => c.split(';')[0]).join('; ')
@@ -87,12 +93,13 @@ function makeRequest(hostname, path, reqHeaders, res, depth = 0, method = 'GET',
 
     const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy'])
     const exposed = 'Content-Length, Content-Range, Accept-Ranges, Retry-After'
-    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': exposeCookies ? `${exposed}, X-ES-Set-Cookie` : exposed }
+    const fwd = { 'Access-Control-Expose-Headers': exposeCookies ? `${exposed}, X-ES-Set-Cookie` : exposed }
     for (const [k, v] of Object.entries(proxyRes.headers)) {
       if (!skip.has(k.toLowerCase()))
         fwd[k] = v
     }
-    // The session cookies go to the app itself, not to any page that can reach the proxy.
+    keepVaryOrigin(fwd)
+    // The session cookies go to the app itself, not to a program or element that sends no Origin.
     if (exposeCookies && hostname === TARGET && proxyRes.headers['set-cookie'])
       fwd['X-ES-Set-Cookie'] = setCookiePairs(proxyRes.headers)
     res.writeHead(status, fwd)
@@ -106,11 +113,28 @@ function makeRequest(hostname, path, reqHeaders, res, depth = 0, method = 'GET',
   proxyReq.end(body)
 }
 
-// The stream endpoints fetch whatever link they are given and can install
-// yt-dlp, so only the app itself (served from localhost) may call them; a page
-// elsewhere on the web could otherwise use the proxy through the browser.
+// The proxy is for the app alone (served from localhost): from a browser, no
+// other page may use any route. The stream endpoints and writes also want the
+// Origin to be there.
 // A <video> element sends no Origin at all, which is fine for /media.
 const APP_ORIGIN = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/
+// The names the proxy answers to.
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i
+
+/** Whether a request comes from a page elsewhere: nothing is done or forwarded for one. */
+function fromElsewhere(req) {
+  const { host, origin, referer } = req.headers
+  if (host && !LOOPBACK_HOST.test(host))
+    return true
+  if (origin !== undefined)
+    return !APP_ORIGIN.test(origin)
+  // No Origin: a program, a typed address, an element or a navigation. For the
+  // last two a browser says whether another site asked. The app opened as
+  // 127.0.0.1 is "cross-site" to localhost too; its Referer tells it apart.
+  if (req.headers['sec-fetch-site'] !== 'cross-site' || req.url.startsWith('/media/'))
+    return false
+  return !(URL.canParse(referer) && APP_ORIGIN.test(new URL(referer).origin))
+}
 
 function sendJson(res, status, body) {
   if (!res.headersSent)
@@ -145,8 +169,8 @@ async function handleStreams(req, res) {
   const isMedia = url.pathname.startsWith('/media/')
   if (!isMedia && !['/resolve', '/ytdlp/status', '/ytdlp/install', '/config', '/register'].includes(url.pathname))
     return false
-  const origin = req.headers.origin
-  if (origin ? !APP_ORIGIN.test(origin) : !isMedia) {
+  // A foreign Origin was refused in handleProxy; these want one, /media aside.
+  if (!req.headers.origin && !isMedia) {
     sendJson(res, 403, { error: 'Only playhound itself may use this' })
     return true
   }
@@ -222,7 +246,16 @@ async function handleStreams(req, res) {
 }
 
 export function handleProxy(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Vary', 'Origin')
+  // Nothing served here is a page of the app: opened as one, it gets no scripts and no origin.
+  res.setHeader('Content-Security-Policy', 'sandbox')
+  if (fromElsewhere(req)) {
+    sendJson(res, 403, { error: 'Only playhound itself may use this' })
+    return
+  }
+  // Never a wildcard: only the app's own origin may read an answer.
+  if (req.headers.origin)
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin)
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Accept, Content-Type, X-ES-Cookie, X-CSRF-Token, X-Requested-With, Range')
 
@@ -272,11 +305,12 @@ async function viaSession(path, reqHeaders, res, { method = 'GET', body, extra =
     const upstream = await esFetch(`https://${TARGET}${path}`, { method, body, headers: { ...headers, ...extra }, redirect: method === 'GET' ? 'follow' : 'manual', signal: abort.signal })
     clearTimeout(timer)
     const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy', 'set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'])
-    const fwd = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Retry-After' }
+    const fwd = { 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Retry-After' }
     for (const [k, v] of upstream.headers) {
       if (!skip.has(k.toLowerCase()))
         fwd[k] = v
     }
+    keepVaryOrigin(fwd)
     res.writeHead(upstream.status, fwd)
     if (!upstream.body)
       return res.end()
@@ -306,8 +340,8 @@ function forumHeaders(userCookie) {
 const WRITE_HEADERS = { 'content-type': 'Content-Type', 'x-csrf-token': 'X-CSRF-Token', 'x-requested-with': 'X-Requested-With' }
 
 /**
- * A like or a bookmark. Any other write is refused, and so is any page that is
- * not the app itself: the proxy answers every origin and holds the user's session.
+ * A like or a bookmark. Any other write is refused, and so is any caller that
+ * does not say it is the app: the proxy holds the user's session.
  */
 async function handleWrite(req, res, userCookie) {
   if (!APP_ORIGIN.test(req.headers.origin ?? '')) {
@@ -377,7 +411,7 @@ function handleEroScripts(req, res) {
         }
         else {
           const finalUrl = `https://${hostname}${path}`
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+          res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ url: finalUrl, contentType: pr.headers['content-type'] }))
         }
       })
