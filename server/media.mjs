@@ -23,12 +23,18 @@ import { dropSave, saveStatus, sendSaved } from './save.mjs'
 
 const TTL_MS = 6 * 60 * 60 * 1000
 const targets = new Map()
+let sweptAt = 0
 
 export function register(target) {
   const now = Date.now()
-  for (const [k, t] of targets) {
-    if (now - t.at > TTL_MS)
-      targets.delete(k)
+  // Expired keys go at most once a minute: a folder of 2000 videos registers
+  // 2000 sources in one go, and needs one sweep, not 2000.
+  if (now - sweptAt > 60_000) {
+    sweptAt = now
+    for (const [k, t] of targets) {
+      if (now - t.at > TTL_MS)
+        targets.delete(k)
+    }
   }
   const key = crypto.randomBytes(9).toString('base64url')
   targets.set(key, { ...target, at: now })
