@@ -1,0 +1,64 @@
+# Posts each published release to #announcements on the playhound Discord
+# through that channel's webhook, so no bot is needed: the release's title,
+# the text before its first ### heading (the 18+ line and the summary) and a
+# link to the downloads and full notes.
+#
+# The webhook URL lets anyone who has it post there, so it lives only in the
+# DISCORD_WEBHOOK repository secret. Without that secret this posts nothing.
+# To ping a role with each post, put the role's ID in the DISCORD_PING_ROLE
+# repository variable.
+#
+# Run by hand (Actions → Discord announcement → Run workflow) it posts the
+# release with the given tag, to announce one again.
+name: Discord announcement
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to announce, e.g. v2.4.3
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          PING_ROLE: ${{ vars.DISCORD_PING_ROLE }}
+          TAG: ${{ inputs.tag }}
+        with:
+          script: |
+            const hook = process.env.WEBHOOK
+            if (!hook)
+              return core.notice('No DISCORD_WEBHOOK secret, so nothing was posted')
+            const rel = context.payload.release
+              ?? (await github.rest.repos.getReleaseByTag({ ...context.repo, tag: process.env.TAG })).data
+            let intro = (rel.body ?? '').split(/^### /m)[0].trim()
+            if (intro.length > 1800)
+              intro = `${intro.slice(0, 1800).replace(/\s+\S*$/, '')}…`
+            const role = process.env.PING_ROLE
+            const res = await fetch(`${hook}?wait=true`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                content: role ? `<@&${role}>` : undefined,
+                // Nothing in the notes pings anyone; only the role above can.
+                allowed_mentions: { parse: [], roles: role ? [role] : [] },
+                embeds: [{
+                  title: `${rel.name || rel.tag_name}${rel.prerelease ? ' (pre-release)' : ''}`,
+                  url: rel.html_url,
+                  description: `${intro}\n\n[Downloads and full notes](${rel.html_url})`,
+                  color: 0xC93BE6,
+                }],
+              }),
+            })
+            if (!res.ok)
+              core.setFailed(`Discord answered ${res.status}: ${await res.text()}`)
