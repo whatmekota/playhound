@@ -51,6 +51,11 @@ describe('friendlyResolveError', () => {
     expect(friendlyResolveError('EWHATEVER (-99)')).toBe('MEGA refused the link (error -99).')
   })
 
+  it('explains an expired MEGA link and one without its key', () => {
+    expect(friendlyResolveError('EEXPIRED (-8): The upload target URL you are trying to access has expired.')).toMatch(/expired/)
+    expect(friendlyResolveError('Invalid URL: no hash')).toMatch(/no key/)
+  })
+
   it('leaves other errors alone', () => {
     expect(friendlyResolveError('Pixeldrain: no video there')).toBe('Pixeldrain: no video there')
   })

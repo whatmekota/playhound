@@ -26,7 +26,7 @@ interface Rule extends StreamHost {
 }
 
 const RULES: Rule[] = [
-  { id: 'pixeldrain', label: 'Pixeldrain', icon: 'i-carbon-cloud', ytdlp: false, host: /(?:^|\.)pixeldrain\.(?:com|net)$/, path: /^\/[uld]\/\w/ },
+  { id: 'pixeldrain', label: 'Pixeldrain', icon: 'i-carbon-cloud', ytdlp: false, host: /(?:^|\.)pixeldrain\.(?:com|net)$/, path: /^\/(?:[uld]|api\/file)\/\w/ },
   { id: 'gofile', label: 'Gofile', icon: 'i-carbon-box', ytdlp: false, host: /(?:^|\.)gofile\.io$/, path: /^\/d\/\w/ },
   { id: 'iwara', label: 'Iwara', icon: 'i-carbon-video', ytdlp: false, host: /(?:^|\.)iwara\.tv$/, path: /^\/videos?\/\w/ },
   { id: 'rule34video', label: 'Rule34Video', icon: 'i-carbon-video', ytdlp: false, host: /(?:^|\.)rule34video\.com$/, path: /^\/videos?\/\d/ },
@@ -100,6 +100,7 @@ export interface ResolvedStream {
 // looking at a post. The ones a shared link can actually run into, in words.
 const MEGA_ERRORS: [codes: number[], text: string][] = [
   [[-9], 'This file is gone from MEGA: it was deleted, or the link is incomplete. Look for a newer link in the replies.'],
+  [[-8], 'This MEGA link has expired. Look for a newer link in the replies.'],
   [[-16], 'MEGA took this file down.'],
   [[-17, -24, -29, -401], 'MEGA\'s free transfer limit for your connection is used up. Try again in a few hours, or use another link.'],
   [[-3, -4, -6, -18, -19], 'MEGA is busy right now. Try again in a minute.'],
@@ -132,6 +133,8 @@ export function crawledLinkTitle(raw: string | null | undefined, host?: Pick<Str
 
 /** A resolver's error, in words a person can act on. Anything not recognised is kept as it is. */
 export function friendlyResolveError(message: string): string {
+  if (message.trim() === 'Invalid URL: no hash')
+    return 'This MEGA link has no key (the part after #). Look for it in the post.'
   const mega = /^E[A-Z]+ \((-\d+)\)/.exec(message.trim())
   if (mega) {
     const code = Number(mega[1])

@@ -17,7 +17,8 @@ import { extract as ytdlp } from './ytdlp.mjs'
 
 // Audio files too: a scripted track plays like a video, with no picture.
 const VIDEO = /\.(?:mp4|m4v|webm|mkv|mov|mp3|m4a|aac|ogg|opus|flac|wav)$/i
-const MAX_ITEMS = 200
+// A pack folder can hold well over a thousand videos; all of them are on offer.
+const MAX_ITEMS = 2000
 
 class ResolveError extends Error {
   constructor(message, code) {
@@ -34,8 +35,8 @@ const PD_HEADERS = { Referer: 'https://pixeldrain.com/', Origin: 'https://pixeld
 const pdSource = (id, name) => ({ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: `https://pixeldrain.com/api/file/${id}`, headers: PD_HEADERS, name } })
 
 async function pixeldrain(u) {
-  const [, kind, id] = u.pathname.match(/^\/([uld])\/([\w-]+)/) ?? []
-  if (kind === 'u') {
+  const [, kind, id] = u.pathname.match(/^\/([uld]|api\/file)\/([\w-]+)/) ?? []
+  if (kind === 'u' || kind === 'api/file') {
     const info = await netFetch(`https://pixeldrain.com/api/file/${id}/info`).then(r => r.json())
     if (!info?.name)
       throw new ResolveError('Pixeldrain: file not found')
@@ -70,24 +71,45 @@ function gofileWt(token) {
     .digest('hex')
 }
 
-async function gofile(u) {
+// One guest account does for every link: Gofile limits how often one is made.
+let gofileAccount = null
+function gofileToken() {
+  gofileAccount ??= netFetch('https://api.gofile.io/accounts', { method: 'POST' })
+    .then(r => r.json())
+    .then((acc) => {
+      if (!acc?.data?.token)
+        throw new ResolveError(acc?.status === 'error-rateLimit' ? 'Gofile is limiting new visitors right now. Try again in a few minutes.' : 'Gofile would not hand out a guest token')
+      return acc.data.token
+    })
+    .catch((err) => {
+      gofileAccount = null
+      throw err
+    })
+  return gofileAccount
+}
+
+async function gofile(u, retried = false) {
   const id = u.pathname.match(/^\/d\/([\w-]+)/)?.[1]
   if (!id)
     throw new ResolveError('Gofile: unknown link shape')
-  const acc = await netFetch('https://api.gofile.io/accounts', { method: 'POST' }).then(r => r.json())
-  const token = acc?.data?.token
-  if (!token)
-    throw new ResolveError('Gofile would not hand out a guest token')
+  const token = await gofileToken()
   const headers = { 'Authorization': `Bearer ${token}`, 'X-Website-Token': gofileWt(token), 'X-BL': 'en-US' }
   const items = []
   async function walk(folderId, depth) {
     const res = await netFetch(`https://api.gofile.io/contents/${folderId}`, { headers }).then(r => r.json())
     if (res.status !== 'ok') {
-      if (depth === 0)
-        throw new ResolveError(res.status === 'error-notFound' ? 'Gofile: deleted or expired' : `Gofile: ${res.status}`)
-      return
+      if (depth > 0)
+        return
+      // The account has lapsed: one new one, once.
+      if (!retried && /token|auth/i.test(res.status)) {
+        gofileAccount = null
+        items.push(...await gofile(u, true))
+        return
+      }
+      throw new ResolveError(res.status === 'error-notFound' ? 'Gofile: deleted or expired' : `Gofile: ${res.status}`)
     }
-    for (const c of Object.values(res.data.children ?? {})) {
+    // A link can be to one file rather than a folder.
+    for (const c of res.data.type === 'file' ? [res.data] : Object.values(res.data.children ?? {})) {
       if (c.type === 'file' && VIDEO.test(c.name) && c.link) {
         items.push(one(c.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: c.link, headers: { Cookie: `accountToken=${token}` }, name: c.name } }], c.size))
       }
@@ -131,7 +153,8 @@ async function iwara(u) {
 // ─── Rule34Video ──────────────────────────────────────────────────────────────
 // The page lists a download link per quality; they only work with the session
 // cookie the page itself set.
-const metaTitle = html => (html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<title>([^<]+)/)?.[1] ?? '').replace(/&amp;/g, '&').trim()
+const decodeEntities = s => s.replace(/&#(\d+);/g, (m, n) => Number(n) > 0x10FFFF ? m : String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+const metaTitle = html => decodeEntities(html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<title>([^<]+)/)?.[1] ?? '').trim()
 
 async function rule34video(u) {
   const page = await netFetch(u.href)
@@ -178,8 +201,13 @@ async function soundgasm(u) {
 const megaApi = new API(false, { fetch: (url, init) => netFetch(url, init) })
 
 async function mega(u) {
-  const root = MegaFile.fromURL(u.href, { api: megaApi })
-  await root.loadAttributes()
+  // A link can point at one file or subfolder inside a folder. megajs reads
+  // "/file/<id>" after the key itself, but not "/folder/<id>".
+  const sub = /\/folder\/([\w-]+)$/.exec(u.hash)?.[1]
+  const root = sub
+    ? MegaFile.fromURL(u.href.slice(0, -`/folder/${sub}`.length), { api: megaApi, loadedFile: sub })
+    : MegaFile.fromURL(u.href, { api: megaApi })
+  const node = await root.loadAttributes()
   const files = []
   const walk = (f) => {
     if (f.directory)
@@ -187,8 +215,8 @@ async function mega(u) {
     else if (VIDEO.test(f.name ?? ''))
       files.push(f)
   }
-  walk(root)
-  return files.slice(0, MAX_ITEMS).map(f => one(f.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'mega', file: f } }], f.size)).sort(byName)
+  walk(node)
+  return files.map(f => one(f.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'mega', file: f } }], f.size)).sort(byName)
 }
 
 // ─── Dispatch ─────────────────────────────────────────────────────────────────

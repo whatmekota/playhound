@@ -81,8 +81,8 @@ export function pixeldrainFsFiles(stat: any): PendingItem[] {
 }
 
 async function pixeldrain(u: URL): Promise<PendingItem[]> {
-  const [, kind, id] = u.pathname.match(/^\/([uld])\/([\w-]+)/) ?? []
-  if (kind === 'u') {
+  const [, kind, id] = u.pathname.match(/^\/([uld]|api\/file)\/([\w-]+)/) ?? []
+  if (kind === 'u' || kind === 'api/file') {
     const info = await json(`https://pixeldrain.com/api/file/${id}/info`)
     if (!info?.name)
       throw new ResolveError('Pixeldrain: file not found')
@@ -103,24 +103,44 @@ export function gofileWt(token: string, now = Date.now(), ua = UA): Promise<stri
   return hex('SHA-256', `${ua}::en-US::${token}::${Math.floor(now / 1000 / 14400)}::12af056dacea0b`)
 }
 
-async function gofile(u: URL): Promise<PendingItem[]> {
+// One guest account does for every link: Gofile limits how often one is made.
+let gofileAccount: Promise<string> | null = null
+function gofileToken(): Promise<string> {
+  gofileAccount ??= json('https://api.gofile.io/accounts', {}, { method: 'POST' })
+    .then((acc) => {
+      if (!acc?.data?.token)
+        throw new ResolveError(acc?.status === 'error-rateLimit' ? 'Gofile is limiting new visitors right now. Try again in a few minutes.' : 'Gofile would not hand out a guest token')
+      return acc.data.token as string
+    })
+    .catch((err) => {
+      gofileAccount = null
+      throw err
+    })
+  return gofileAccount
+}
+
+async function gofile(u: URL, retried = false): Promise<PendingItem[]> {
   const id = u.pathname.match(/^\/d\/([\w-]+)/)?.[1]
   if (!id)
     throw new ResolveError('Gofile: unknown link shape')
-  const acc = await json('https://api.gofile.io/accounts', {}, { method: 'POST' })
-  const token = acc?.data?.token
-  if (!token)
-    throw new ResolveError('Gofile would not hand out a guest token')
+  const token = await gofileToken()
   const headers = { 'Authorization': `Bearer ${token}`, 'X-Website-Token': await gofileWt(token), 'X-BL': 'en-US' }
   const items: PendingItem[] = []
   async function walk(folderId: string, depth: number) {
     const res = await json(`https://api.gofile.io/contents/${folderId}`, headers)
     if (res.status !== 'ok') {
-      if (depth === 0)
-        throw new ResolveError(res.status === 'error-notFound' ? 'Gofile: deleted or expired' : `Gofile: ${res.status}`)
-      return
+      if (depth > 0)
+        return
+      // The account has lapsed: one new one, once.
+      if (!retried && /token|auth/i.test(res.status)) {
+        gofileAccount = null
+        items.push(...await gofile(u, true))
+        return
+      }
+      throw new ResolveError(res.status === 'error-notFound' ? 'Gofile: deleted or expired' : `Gofile: ${res.status}`)
     }
-    for (const c of Object.values<any>(res.data.children ?? {})) {
+    // A link can be to one file rather than a folder.
+    for (const c of res.data.type === 'file' ? [res.data] : Object.values<any>(res.data.children ?? {})) {
       if (c.type === 'file' && VIDEO.test(c.name) && c.link)
         items.push(one(c.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: c.link, headers: { Cookie: `accountToken=${token}` }, name: c.name } }], c.size))
       else if (c.type === 'folder' && depth < 2)
@@ -233,8 +253,12 @@ async function soundgasm(u: URL): Promise<PendingItem[]> {
 async function mega(u: URL): Promise<PendingItem[]> {
   const { API, File: MegaFile } = await import('megajs')
   const api = new API(false, { fetch: ((url: string, init: RequestInit) => nativeFetch(url, init)) as any })
-  const root = MegaFile.fromURL(u.href, { api })
-  await root.loadAttributes()
+  // As server/hosts.mjs: a link can point at one file or subfolder inside a folder.
+  const sub = /\/folder\/([\w-]+)$/.exec(u.hash)?.[1]
+  const root = sub
+    ? MegaFile.fromURL(u.href.slice(0, -`/folder/${sub}`.length), { api, loadedFile: sub } as any)
+    : MegaFile.fromURL(u.href, { api })
+  const node = await root.loadAttributes()
   const files: any[] = []
   const walk = (f: any) => {
     if (f.directory)
@@ -242,11 +266,11 @@ async function mega(u: URL): Promise<PendingItem[]> {
     else if (VIDEO.test(f.name ?? ''))
       files.push(f)
   }
-  walk(root)
-  return files.slice(0, MAX_ITEMS).map((f) => {
+  walk(node)
+  return files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, MAX_ITEMS).map((f) => {
     const { request, folder } = megaDownloadRequest(f)
     return one(f.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'mega', request, folder, key: f.key, size: f.size, name: f.name } }], f.size)
-  }).sort(byName)
+  })
 }
 
 /**
