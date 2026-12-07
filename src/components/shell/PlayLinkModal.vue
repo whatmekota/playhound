@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { ResolvedStream } from '~/lib/streamHosts'
+import { useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import UiModal from '~/components/ui/UiModal.vue'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
 import { toast } from '~/composables/useToast'
+import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { detectStreamHost } from '~/lib/streamHosts'
 import { useUiStore } from '~/stores/uiStore'
@@ -26,6 +28,34 @@ const item = ref(0)
 const source = ref(0)
 
 const host = computed(() => detectStreamHost(url.value.trim()))
+
+/** The last few links played from here, newest first, to open again in one click. */
+interface RecentLink { url: string, title: string }
+const RECENT_MAX = 5
+const recent = useLocalStorage<RecentLink[]>(KEYS.playLinkRecent.key, [])
+/** The link the current result came from (the box may have been edited since). */
+let resolvedLink = ''
+function remember(link: string, title: string) {
+  recent.value = [{ url: link, title }, ...recent.value.filter(r => r.url !== link)].slice(0, RECENT_MAX)
+}
+function forget(link: string) {
+  recent.value = recent.value.filter(r => r.url !== link)
+}
+function openRecent(r: RecentLink) {
+  url.value = r.url
+  void resolve()
+}
+function hostOf(link: string) {
+  const known = detectStreamHost(link)
+  if (known)
+    return known.label
+  try {
+    return new URL(link).hostname.replace(/^www\./, '')
+  }
+  catch {
+    return ''
+  }
+}
 const current = computed(() => result.value?.items[item.value] ?? null)
 
 watch(() => ui.playLinkOpen, (open) => {
@@ -52,6 +82,7 @@ async function resolve() {
   needsYtdlp.value = false
   try {
     result.value = await resolveStream(link)
+    resolvedLink = link
     item.value = 0
     source.value = 0
     // One video, one quality: nothing to choose, so just play it.
@@ -83,7 +114,10 @@ async function play() {
   const src = it?.sources[source.value]
   if (!it || !src)
     return
-  await playSource(it.title.replace(/\.[a-z0-9]{2,4}$/i, ''), src)
+  const title = it.title.replace(/\.[a-z0-9]{2,4}$/i, '')
+  await playSource(title, src)
+  if (resolvedLink)
+    remember(resolvedLink, result.value && result.value.items.length > 1 ? `${result.value.label}: ${result.value.items.length} videos` : title)
   ui.playLinkOpen = false
   ui.openView('player')
 }
@@ -104,6 +138,31 @@ const fmtSize = (b: number) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB
       <p v-if="host && !result && !error" class="hint">
         {{ host.label }}{{ host.ytdlp ? (isAndroidApp ? ' · yt-dlp, desktop app only' : ' · through yt-dlp') : '' }}
       </p>
+      <div v-if="!url.trim() && !result && recent.length" class="flex flex-col gap-0.5">
+        <p class="eyebrow px-1 pb-0.5">
+          Recent
+        </p>
+        <div v-for="r in recent" :key="r.url" class="group rounded-[var(--radius-sm)] flex transition-colors items-center hover:bg-fg/5">
+          <button
+            type="button"
+            class="text-[12px] text-fg-muted px-2 text-left focusable rounded-[var(--radius-sm)] flex flex-1 gap-2 h-8 min-w-0 items-center hover:text-fg"
+            @click="openRecent(r)"
+          >
+            <span class="i-carbon-time text-[13px] opacity-70 shrink-0" />
+            <span v-tip="r.url" class="flex-1 truncate">{{ r.title || r.url }}</span>
+            <span class="text-[11px] text-fg-faint shrink-0">{{ hostOf(r.url) }}</span>
+          </button>
+          <button
+            v-tip="'Forget this link'"
+            type="button"
+            aria-label="Forget this link"
+            class="text-[13px] text-fg-faint mr-1 focusable rounded-[var(--radius-xs)] opacity-60 center shrink-0 h-6 w-6 transition-opacity hover:text-fg group-hover:opacity-100"
+            @click="forget(r.url)"
+          >
+            <span class="i-carbon-close" />
+          </button>
+        </div>
+      </div>
       <p v-if="error" class="text-[12px]" :class="needsYtdlp ? 'text-fg-muted' : 'text-danger'">
         {{ needsYtdlp ? 'This site streams through yt-dlp, a free open-source downloader. playhound can fetch the official release (about 20 MB) and keep it up to date.' : error }}
       </p>

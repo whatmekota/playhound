@@ -55,6 +55,7 @@ export const KEYS = {
   esCrawl: def('ph:eroscripts.indexPage', 'ui', 'EroScripts: the list page "Load older topics" continues from'),
   esReadGate: def('ph:eroscripts.readGate', 'ui', 'EroScripts: rate-limit pause'),
   esAvatars: def('ph:eroscripts.avatars', 'ui', 'EroScripts author profile pictures, as the forum lists gave them'),
+  playLinkRecent: def('ph:streams.recentLinks', 'data', 'Play a link: the last links you played'),
   starred: def('ph:library.starred', 'data', 'Starred videos'),
   stats: def('ph:stats', 'data', 'Watch stats'),
   statsDaily: def('ph:stats.daily', 'data', 'Watch time per day'),
