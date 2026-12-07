@@ -46,6 +46,7 @@ export function useSafety(controls: {
       audioPlaying: audio.isPlaying.value,
       motionEnabled: motion.enabled,
       wasMuted: player.isMuted,
+      pluginsHeld: motion.pluginsHeld,
     })
 
     // Device first — it is the output that keeps moving on its own. E-stim
@@ -55,6 +56,9 @@ export function useSafety(controls: {
     coyotePanic()
     autoblowPanic()
     netPanic()
+    // Plugins are held through the panic (and the app lock): resume puts the
+    // hold back as it was, lifting the cover after the lock keeps it.
+    motion.holdPlugins()
     motion.enabled = false
     void homeAllAxes(400)
 
@@ -75,6 +79,8 @@ export function useSafety(controls: {
     const s = safety.suspended
 
     safety.panicked = false
+    if (s && !s.pluginsHeld)
+      motion.allowPlugins()
 
     if (s?.audioPlaying) {
       binaural.start(

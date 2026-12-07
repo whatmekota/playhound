@@ -306,6 +306,36 @@ describe('a Stop holds plugins until the user starts again', () => {
     expect(s.motion.source).toBe('funscript')
   })
 
+  it('panic holds plugins while it lasts, and resuming puts the hold back as it was', () => {
+    const motion = useMotionStore()
+    const s = stroking()
+    const safety = host(() => useSafety({ pauseVideo: nothing, playVideo: nothing, isVideoPlaying: () => false }))
+    safety.panic()
+    expect(motion.pluginsHeld).toBe(true)
+    expect(motion.heldPlugins).toEqual(['demo'])
+    safety.resume()
+    expect(motion.pluginsHeld).toBe(false)
+    expect(s.ctx.motion.take()).not.toBeNull()
+    // Held by a Stop before the panic: still held after it.
+    motion.stopMotion()
+    safety.panic()
+    safety.resume()
+    expect(motion.pluginsHeld).toBe(true)
+    expect(s.ctx.motion.take()).toBeNull()
+  })
+
+  it('lifting the app lock keeps plugins held until the user starts again', () => {
+    const motion = useMotionStore()
+    const { ctx } = plugin()
+    const safety = host(() => useSafety({ pauseVideo: nothing, playVideo: nothing, isVideoPlaying: () => false }))
+    safety.panic('lock')
+    safety.release()
+    expect(motion.pluginsHeld).toBe(true)
+    expect(ctx.motion.take()).toBeNull()
+    motion.toggleMotion()
+    expect(ctx.motion.take()).not.toBeNull()
+  })
+
   it('panic alone holds nothing: after resume a plugin takes the stroke as before', () => {
     const safety = useSafetyStore()
     const { ctx } = plugin()

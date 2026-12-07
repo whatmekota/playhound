@@ -33,6 +33,8 @@ export const useSafetyStore = defineStore('safety', () => {
     audioPlaying: boolean
     motionEnabled: boolean
     wasMuted: boolean
+    /** Plugins were held by a stop before the panic: resuming leaves them held. */
+    pluginsHeld?: boolean
   } | null>(null)
 
   function remember(state: NonNullable<typeof suspended.value>) {
