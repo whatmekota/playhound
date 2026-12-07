@@ -1,5 +1,5 @@
 import type { Pic } from './drawCard'
-import { freeDecoder } from '~/lib/releaseMedia'
+import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
 /**
@@ -79,7 +79,8 @@ async function seek(v: HTMLVideoElement, t: number) {
  * cannot be (a stream from a server that does not allow it).
  */
 export async function openGrabber(media: FrameMedia): Promise<FrameGrabber | null> {
-  const v = document.createElement('video')
+  // In the Android app this waits for a free decoder slot (lib/releaseMedia).
+  const v = await hiddenVideo()
   v.muted = true
   v.preload = 'auto'
   v.playsInline = true

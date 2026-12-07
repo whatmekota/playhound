@@ -29,7 +29,7 @@ import { frameScore, frameStats, isDull, nextRetakeMoment, retryMoments } from '
 import { hottestMoment } from '~/lib/hotMoment'
 import { metaDb, thumbDb, videoMetaDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
-import { freeDecoder } from '~/lib/releaseMedia'
+import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
 import { frameLayout, looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
@@ -285,9 +285,10 @@ function statsOf(d: Drawn) {
  * (lib/frameCheck) tries a few other moments in the same element before
  * settling for the best of them.
  */
-function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback = 1, opts: { retryDull?: boolean } = {}): Promise<Grab> {
+async function grabFrame(entry: VideoEntry, at: (duration: number) => number, fallback = 1, opts: { retryDull?: boolean } = {}): Promise<Grab> {
+  // In the Android app this waits for a free decoder slot (lib/releaseMedia).
+  const video = await hiddenVideo()
   const url = URL.createObjectURL(entry.file)
-  const video = document.createElement('video')
   video.preload = 'auto'
   video.muted = true
   video.playsInline = true
@@ -904,9 +905,9 @@ function setDuration(entry: VideoEntry, secs: number) {
   void metaDb.set(durationKey(entry), secs).catch(() => {})
 }
 
-function probeDuration(entry: VideoEntry): Promise<void> {
+async function probeDuration(entry: VideoEntry): Promise<void> {
+  const video = await hiddenVideo()
   const url = URL.createObjectURL(entry.file)
-  const video = document.createElement('video')
   video.preload = 'metadata'
   video.muted = true
   return new Promise<void>((resolve) => {

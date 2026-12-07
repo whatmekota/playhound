@@ -19,7 +19,7 @@ import { isAndroidApp } from '~/lib/android/detect'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { previewDb } from '~/lib/idb'
 import { isAudioName } from '~/lib/mediaFiles'
-import { freeDecoder } from '~/lib/releaseMedia'
+import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { whenIdle } from '~/lib/thumbs'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 
@@ -371,8 +371,9 @@ async function seekFrame(video: HTMLVideoElement, t: number, signal: AbortSignal
 }
 
 async function buildStrip(src: PreviewSource, signal: AbortSignal): Promise<PreviewRecord> {
+  // In the Android app this waits for a free decoder slot (lib/releaseMedia).
+  const video = await hiddenVideo()
   const url = URL.createObjectURL(src.file)
-  const video = document.createElement('video')
   video.preload = 'auto'
   video.muted = true
   video.playsInline = true
