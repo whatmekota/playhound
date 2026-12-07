@@ -1232,8 +1232,11 @@ reviewed.
 
 Plugins from repositories owned by **whatmekota** are playhound's own: the
 store and the installed list show a check mark next to them. Authors known to
-the project can be added to a trusted list (`TRUSTED_OWNERS` in
-`src/plugins/sources.ts`); their plugins get a heart. Either mark is a
+the project can be added to a trusted list; their plugins get a heart. Both
+lists live in the same `store/community.json`, kept by playhound's maintainer
+(since playhound 2.4.3): `official` offers a new official plugin to everyone
+without a new playhound (only whatmekota's repositories count there), and
+`trusted` names the trusted authors (`{ "owner": "name" }`). Either mark is a
 statement about the author, not a review of every release, and neither changes
 what a plugin is allowed to do: that's still its permissions. Community
 plugins carry a people mark and say they're made by someone else. Every other

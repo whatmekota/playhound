@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { builtInIcon } from '~/plugins/builtInIcons'
-import { addNewDefaults, COMMUNITY_SOURCES, DEFAULT_SOURCES, OFFICIAL_OWNER, originOf, readCommunityIndex, setCommunitySources, trustOf } from '~/plugins/sources'
+import { addNewDefaults, COMMUNITY_SOURCES, DEFAULT_SOURCES, OFFICIAL_OWNER, originOf, readCommunityIndex, readStoreIndex, setCommunitySources, setTrustedOwners, trustOf } from '~/plugins/sources'
 import { buildEntries } from '~/plugins/storeEntry'
 
 describe('built-in icons for the official plugins', () => {
@@ -67,6 +67,24 @@ describe('community plugins', () => {
     expect(readCommunityIndex({ plugins: [{ repo: 'a/b' }, { repo: 'https://github.com/c/d' }, { repo: 'A/B' }, { repo: 'nope' }, { repo: 'whatmekota/playmate' }, null, 7] })).toEqual(['a/b', 'c/d'])
     expect(readCommunityIndex(null)).toEqual([])
     expect(readCommunityIndex({ plugins: 'x' })).toEqual([])
+  })
+  it('reads official plugins and trusted authors from the index, and only whatmekota\'s repositories as official', () => {
+    const index = readStoreIndex({
+      plugins: [{ repo: 'a/b' }],
+      official: [{ repo: 'whatmekota/phnew' }, { repo: 'someone/fake-official' }, { repo: 'WhatMeKota/phnew' }, 'whatmekota/x'],
+      trusted: [{ owner: 'stnfnk' }, 'Alice-1', 'alice-1', 'whatmekota', 'bad name', { owner: '-x' }, 3],
+    })
+    expect(index).toEqual({ community: ['a/b'], official: ['whatmekota/phnew'], trusted: ['stnfnk', 'Alice-1'] })
+    expect(readStoreIndex(null)).toEqual({ community: [], official: [], trusted: [] })
+  })
+  it('marks a trusted author\'s repositories once the index names them, and drops the mark when it no longer does', () => {
+    expect(trustOf('stnfnk/neurojack-playhound')).toBe('community')
+    setTrustedOwners(['STNFNK'])
+    expect(trustOf('stnfnk/neurojack-playhound')).toBe('trusted')
+    expect(trustOf('stnfnk/anything')).toBe('trusted')
+    expect(trustOf('whatmekota/playmate')).toBe('official')
+    setTrustedOwners([])
+    expect(trustOf('stnfnk/anything')).toBeNull()
   })
   it('the repository\'s own list reads back', () => {
     const json = JSON.parse(readFileSync('store/community.json', 'utf8'))

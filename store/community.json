@@ -1,5 +1,5 @@
 {
-  "about": "Community plugins listed in playhound's plugin store (Settings → Plugins → Discover → Community). Made by other people; playhound doesn't review their releases. To get yours listed, open a pull request adding it here. The repository's releases must carry a playhound plugin zip and its manifest.json (see docs/plugins.md).",
+  "about": "Community plugins listed in playhound's plugin store (Settings → Plugins → Discover → Community). Made by other people; playhound doesn't review their releases. To get yours listed, open a pull request adding it to \"plugins\". The repository's releases must carry a playhound plugin zip and its manifest.json (see docs/plugins.md). \"official\" (new playhound plugins, whatmekota's repositories only) and \"trusted\" (authors playhound vouches for, as { \"owner\": \"name\" }) are kept by playhound's maintainer and read by playhound 2.4.3 and later.",
   "plugins": [
     {
       "repo": "stnfnk/neurojack-playhound",
@@ -7,5 +7,7 @@
       "author": "stnfnk",
       "added": "2026-12-07"
     }
-  ]
+  ],
+  "official": [],
+  "trusted": []
 }

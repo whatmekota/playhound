@@ -5,7 +5,6 @@ import PluginIcon from '~/components/plugins/PluginIcon.vue'
 import PluginPermissions from '~/components/plugins/PluginPermissions.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
-import { DEFAULT_SOURCES } from '~/plugins/sources'
 import { buildEntries, iconRef } from '~/plugins/storeEntry'
 import { usePluginStore } from '~/stores/pluginStore'
 import { setupRun } from './run'
@@ -66,7 +65,7 @@ function rowOf(repo: string): Row {
 }
 
 // Only sources still followed: one removed in the store was removed on purpose.
-const rows = computed(() => DEFAULT_SOURCES.filter(r => store.sourceList.some(s => sameRepo(s, r))).map(rowOf))
+const rows = computed(() => store.officialSources.filter(r => store.sourceList.some(s => sameRepo(s, r))).map(rowOf))
 const first = computed(() => FIRST.map(repo => rows.value.find(r => r.repo === repo)).filter((r): r is Row => !!r))
 const more = computed(() => rows.value.filter(r => !FIRST.includes(r.repo)))
 const showMore = ref(false)

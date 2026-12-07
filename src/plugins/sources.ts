@@ -23,6 +23,9 @@ export { newer } from './storeMeta'
  */
 export const DEFAULT_SOURCES = ['whatmekota/playmate', 'whatmekota/ph2gether', 'whatmekota/phbrowser', 'whatmekota/phthreads', 'whatmekota/phbeatbar', 'whatmekota/phstash', 'whatmekota/phvr', 'whatmekota/phpmv', 'whatmekota/phgacha', 'whatmekota/phsounds', 'whatmekota/phboard']
 
+/** Plugins from this owner's repositories are playhound's own. */
+export const OFFICIAL_OWNER = 'whatmekota'
+
 /** What 1.5 shipped as the only default, before defaults were tracked. */
 const FIRST_DEFAULTS = ['whatmekota/playmate']
 
@@ -39,19 +42,61 @@ export const COMMUNITY_SOURCES = ['stnfnk/neurojack-playhound']
 /** Where the store reads the current community list. */
 export const COMMUNITY_INDEX_URL = 'https://raw.githubusercontent.com/whatmekota/playhound/master/store/community.json'
 
-/** The repositories a community index lists: `{ plugins: [{ repo: "owner/repo" }] }`. Anything else in it is ignored. */
-export function readCommunityIndex(json: unknown): string[] {
-  const plugins = (json as { plugins?: unknown } | null)?.plugins
-  if (!Array.isArray(plugins))
+/** What the store index (COMMUNITY_INDEX_URL) says, as readStoreIndex reads it. */
+export interface StoreIndex {
+  /** Community plugins: other people's repositories. */
+  community: string[]
+  /** Official plugins newer than this copy of playhound: whatmekota's repositories only. */
+  official: string[]
+  /** Trusted authors: GitHub account names. */
+  trusted: string[]
+}
+
+/** The repositories an index's entries name (`[{ repo: "owner/repo" }]`), once each, those `keep` allows. */
+function reposIn(list: unknown, keep: (repo: string) => boolean): string[] {
+  if (!Array.isArray(list))
     return []
   const out: string[] = []
-  for (const p of plugins) {
+  for (const p of list) {
     const repo = typeof p?.repo === 'string' ? parseRepo(p.repo) : null
-    // Official repositories are official, whatever a list says.
-    if (repo && trustOf(repo) !== 'official' && !out.some(r => r.toLowerCase() === repo.toLowerCase()))
+    if (repo && keep(repo) && !out.some(r => r.toLowerCase() === repo.toLowerCase()))
       out.push(repo)
   }
   return out.slice(0, 200)
+}
+
+/** A GitHub account name. */
+const OWNER = /^[a-z\d][a-z\d-]{0,38}$/i
+
+/**
+ * The store index: `{ plugins, official, trusted }`. `plugins` lists
+ * community plugins (`{ repo: "owner/repo" }`; official repositories there
+ * are ignored, they're official whatever a list says). `official` names
+ * official plugins this copy doesn't know yet, in the same form, and only
+ * whatmekota's repositories count: the index can't make anyone else's
+ * official. `trusted` names trusted authors (`{ owner: "name" }` or just the
+ * name). Anything else in it is ignored, and copies from before 2.4.3 read
+ * only `plugins`.
+ */
+export function readStoreIndex(json: unknown): StoreIndex {
+  const index = json as { plugins?: unknown, official?: unknown, trusted?: unknown } | null
+  const isOfficial = (repo: string) => repo.split('/')[0]!.toLowerCase() === OFFICIAL_OWNER.toLowerCase()
+  const owners: string[] = []
+  for (const t of Array.isArray(index?.trusted) ? index.trusted : []) {
+    const owner = typeof t === 'string' ? t.trim() : typeof t?.owner === 'string' ? t.owner.trim() : ''
+    if (OWNER.test(owner) && owner.toLowerCase() !== OFFICIAL_OWNER.toLowerCase() && !owners.some(o => o.toLowerCase() === owner.toLowerCase()))
+      owners.push(owner)
+  }
+  return {
+    community: reposIn(index?.plugins, repo => !isOfficial(repo)),
+    official: reposIn(index?.official, isOfficial),
+    trusted: owners.slice(0, 100),
+  }
+}
+
+/** The community repositories an index lists; see readStoreIndex. */
+export function readCommunityIndex(json: unknown): string[] {
+  return readStoreIndex(json).community
 }
 
 /** The community list as last read; trustOf goes by it. Reactive, so the store follows a change. */
@@ -82,16 +127,22 @@ export function addNewDefaults(list: string[], seen: string[] | null, listed: re
   return { list: next, seen: [...offered] }
 }
 
-/** Plugins from this owner's repositories are playhound's own. */
-export const OFFICIAL_OWNER = 'whatmekota'
-
 /**
  * Authors whose plugins playhound vouches for: people who've made good
  * plugins and are known to the project. Their repositories get a "trusted"
  * mark in the store. It's a statement about the author, not a review of
- * every release, and plugins still aren't sandboxed.
+ * every release, and plugins still aren't sandboxed. The store index's
+ * `trusted` list adds to these without a new playhound.
  */
 export const TRUSTED_OWNERS: string[] = []
+
+/** The trusted authors now known, lowercased: the built-in ones and the index's. */
+const trusted = shallowRef<ReadonlySet<string>>(new Set(TRUSTED_OWNERS.map(o => o.toLowerCase())))
+
+/** The trusted authors as last read from the store index. */
+export function setTrustedOwners(owners: readonly string[]) {
+  trusted.value = new Set([...TRUSTED_OWNERS, ...owners].map(o => o.toLowerCase()))
+}
 
 export type SourceTrust = 'official' | 'trusted' | 'community' | null
 
@@ -100,7 +151,7 @@ export function trustOf(repo: string): SourceTrust {
   const owner = repo.split('/')[0]?.toLowerCase() ?? ''
   if (owner === OFFICIAL_OWNER.toLowerCase())
     return 'official'
-  if (TRUSTED_OWNERS.some(o => o.toLowerCase() === owner))
+  if (trusted.value.has(owner))
     return 'trusted'
   return community.value.has(repo.toLowerCase()) ? 'community' : null
 }

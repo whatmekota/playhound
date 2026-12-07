@@ -137,6 +137,8 @@ export const KEYS = {
   pluginsChecked: def('ph:plugins.checked', 'ui', 'When plugin sources were last checked for updates'),
   pluginDefaultsSeen: def('ph:plugins.defaultsSeen', 'setting', 'Official and community plugin sources already offered'),
   pluginCommunity: def('ph:plugins.community', 'ui', 'The community plugin list as last read'),
+  pluginOfficialListed: def('ph:plugins.officialListed', 'ui', 'Official plugins the store list names, as last read'),
+  pluginTrusted: def('ph:plugins.trusted', 'ui', 'Trusted plugin authors, as last read'),
   pluginIntensityMax: def('ph:plugins.intensityMax', 'setting', 'Highest intensity a plugin may set'),
   slideshow: def('ph:slideshow.settings', 'setting', 'Slideshow'),
   wallSnap: def('ph:wall.snap', 'setting', 'Media wall snapping'),
