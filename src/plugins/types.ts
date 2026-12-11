@@ -1175,6 +1175,14 @@ export interface PluginContext {
      * Returns an unsubscribe; it also ends when the plugin stops.
      */
     onAxis: (fn: (axis: string, pos: number, inMs: number) => void) => () => void
+    /**
+     * The user's rest position on every axis switched on in the device
+     * settings (API 14, permission `player` or `device`): where Home and
+     * Stop leave it, 0–1 by TCode channel, before range and invert as
+     * motion.axes has it. Park there on a stop or a pause rather than at a
+     * place of your own. Read it when you need it: the user can change it.
+     */
+    rest: () => Record<string, number>
   }
   /**
    * Heart rate (API 6, permission `heart`): playhound's own Bluetooth

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { heartReading } from '~/composables/useHeartRate'
 import { axisOutput, axisPosition, useTCode } from '~/composables/useTCode'
 import { readManifest } from '~/plugins/manifest'
+import { useDeviceStore } from '~/stores/deviceStore'
 
 vi.mock('~/lib/idb', async (orig) => {
   const real = await orig<typeof import('~/lib/idb')>()
@@ -57,6 +58,20 @@ describe('plugin api 6', () => {
     useTCode().sendPosition('L0', 0.6, 50)
     expect(seen).toEqual([['L0', 0.3, 50]])
     expect(ctx.motion.axes().L0).toBe(0.6)
+  })
+
+  it('reads the user\'s rest position on every axis switched on (API 14)', async () => {
+    const none = (await contextWith([])).ctx
+    expect(() => none.motion.rest()).toThrow(/"player" or the "device"/)
+    const device = useDeviceStore()
+    device.axisConfigs.L0.defaultPos = 0.1
+    device.axisConfigs.R0.enabled = true
+    device.axisConfigs.R0.defaultPos = 0.7
+    const { ctx } = await contextWith(['device'])
+    expect(ctx.motion.rest()).toEqual({ L0: 0.1, R0: 0.7 })
+    // A copy: changing it changes nothing.
+    ctx.motion.rest().L0 = 0.9
+    expect(device.axisConfigs.L0.defaultPos).toBe(0.1)
   })
 
   it('supplies heart rate, and stops when switched off', async () => {

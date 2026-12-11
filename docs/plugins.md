@@ -96,7 +96,7 @@ Everything else needs none: settings, storage, the panel, commands, styles,
 toasts, `ui.stage / onStageChange / theme / onThemeChange`, `motion.readout`,
 `safety.*`, `webview.available`, `net.socketAvailable`, `http.available /
 url`, _(4)_ `music.analyse` of a file the plugin has, `music.script`, _(5)_ `music.plan`,
-`files.save`, `asset`, `log`, _(6)_ `ui.status`, and `motion.axes` with `player` or `device`, _(7)_ `achievements.*`, and `motion.output / onAxis` with `player` or `device`. A call outside the list throws an `Error` naming the
+`files.save`, `asset`, `log`, _(6)_ `ui.status`, and `motion.axes` with `player` or `device`, _(7)_ `achievements.*`, and `motion.output / onAxis` with `player` or `device`, _(14)_ `motion.rest` with `player` or `device`. A call outside the list throws an `Error` naming the
 permission to add.
 
 A first install always shows the list and waits for the user to agree. An
@@ -621,7 +621,8 @@ before the user's range and invert: 0 is the bottom of the stroke whatever
 the device is set to. Read it each frame to draw your own. _(7)_ For where the
 device itself is told to be, after range and invert (what the Motion panel's
 traces draw), use `motion.output()`; to hear of every move, `motion.onAxis`
-(below).
+(below). _(14)_ Where the user wants each axis left when it stops, use
+`motion.rest()` (see [API 14](#api-14)).
 
 ```js
 ctx.ui.settings([
@@ -1064,6 +1065,29 @@ ctx.commands.register({
 With the stroke taken as well (`ctx.motion.take()`), an axis can follow it:
 `control?.axes?.set('R1', { ratio: 0.5, depth: 0.4, phase: 0.25 })` rolls once
 for every two strokes.
+
+## API 14
+
+API 14 lets a plugin read the user's **rest position** on every axis: the
+Device panel's _Rest position_ slider, where Home and Stop leave the device.
+Park there when your plugin stops or pauses, instead of at a place of your
+own (the middle, the top). Permission `player` or `device`, no new one.
+
+```js
+// Absent on a playhound without API 14: fall back to your own place
+const rest = ctx.motion.rest?.() ?? {}
+const home = rest.L0 ?? 0.5
+control.set({ spm: 0, center: home })
+```
+
+`motion.rest()` returns `{ L0: 0.5, R0: 0.5, … }`: one entry for each axis
+switched on in the device settings (the stroke `L0` always), 0–1 by TCode
+channel, before the user's range and invert as `motion.axes()` has it and as
+`center` takes it. It is the setting, not a position: it doesn't change while
+the device moves, and it is there with no device connected. The user can
+change it at any time, so read it when you need it rather than once at the
+start. Write `"api": 14` and `"minPlayhound": "2.4.5"`, or keep an older
+`api` and check that `ctx.motion.rest` is there.
 
 ## An example
 

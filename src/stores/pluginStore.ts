@@ -315,6 +315,19 @@ export async function setVideoCreator(library: LibraryStore, videoId: string, na
   return true
 }
 
+/**
+ * The user's rest position on each axis switched on (motion.rest): 0–1
+ * before range and invert, as the device settings' Rest position slider has it.
+ */
+export function restPositions(configs: Record<string, { enabled: boolean, defaultPos: number }>): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [ch, a] of Object.entries(configs)) {
+    if (a?.enabled && Number.isFinite(a.defaultPos))
+      out[ch] = Math.max(0, Math.min(1, a.defaultPos))
+  }
+  return out
+}
+
 export const usePluginStore = defineStore('plugins', () => {
   const plugins = ref<PluginInfo[]>([])
   const enabledIds = useLocalStorage<string[]>(KEYS.pluginsEnabled.key, [])
@@ -2379,6 +2392,10 @@ export const usePluginStore = defineStore('plugins', () => {
         output: () => {
           seesAxes('motion.output')
           return { ...axisOutput }
+        },
+        rest: () => {
+          seesAxes('motion.rest')
+          return restPositions(useDeviceStore().axisConfigs)
         },
         onAxis: (fn: (axis: string, pos: number, inMs: number) => void) => {
           seesAxes('motion.onAxis')

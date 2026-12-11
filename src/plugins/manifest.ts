@@ -29,10 +29,11 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * position; 7 achievements of its own; 8 setting a video's creator; 9 the
  * user's clips and clip lists; 10 whether edges are on; 11 the intensity knob
  * past 100%, and commands as buttons on the player; 12 moving the stroke
- * point by point (motion.direct); 13 the extra axes, driven live. Plugins
- * written for older ones run as before.
+ * point by point (motion.direct); 13 the extra axes, driven live; 14 the
+ * user's rest position on every axis. Plugins written for older ones run as
+ * before.
  */
-export const PLUGIN_API = 13
+export const PLUGIN_API = 14
 
 export interface PermissionInfo {
   id: PluginPermission
