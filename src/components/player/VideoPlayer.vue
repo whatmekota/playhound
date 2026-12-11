@@ -20,8 +20,8 @@ import { routesAudio } from '~/composables/useVideoBeat'
 import { useVideoSync } from '~/composables/useVideoSync'
 import { PhApp } from '~/lib/android/app'
 import { isAndroidApp } from '~/lib/android/detect'
-import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
+import { corsMedia } from '~/lib/corsMedia'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { isAudioName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
@@ -1375,7 +1375,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           class="h-full w-full inset-0 absolute object-contain"
           :class="vrView ? 'invisible' : ''"
           :src="player.videoKind === 'hls' ? undefined : player.videoUrl ?? undefined"
-          :crossorigin="isNativeMediaUrl(player.videoUrl) ? 'anonymous' : undefined"
+          :crossorigin="corsMedia(player.videoUrl) ? 'anonymous' : undefined"
           data-ph-main
           :muted="player.isMuted"
           preload="metadata"

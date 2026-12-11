@@ -16,7 +16,7 @@
 import type { PreviewRecord } from '~/lib/idb'
 import { reactive, shallowReactive } from 'vue'
 import { isAndroidApp } from '~/lib/android/detect'
-import { isNativeMediaUrl } from '~/lib/android/nativeFile'
+import { corsMedia } from '~/lib/corsMedia'
 import { previewDb } from '~/lib/idb'
 import { isAudioName } from '~/lib/mediaFiles'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
@@ -379,8 +379,8 @@ async function buildStrip(src: PreviewSource, signal: AbortSignal): Promise<Prev
   video.playsInline = true
   try {
     const meta = once(video, 'loadedmetadata', signal, SEEK_TIMEOUT_MS * 2)
-    // Another origin in the Android app (see thumbs.ts): frames need CORS.
-    if (isNativeMediaUrl(url))
+    // Another origin (the Android app's file server, the stream proxy): frames need CORS.
+    if (corsMedia(url))
       video.crossOrigin = 'anonymous'
     video.src = url
     await meta

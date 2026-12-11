@@ -23,6 +23,12 @@ const props = defineProps<{ videoEl: HTMLVideoElement | null, format: VrFormat, 
 const emit = defineEmits<{ click: [], dblclick: [] }>()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+/**
+ * Why the view can't show the picture, said over it rather than left black:
+ * the picture is bigger than the graphics card takes, or it dropped the view.
+ */
+const problem = ref<string | null>(null)
+let tooBigFor = ''
 
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
@@ -148,6 +154,10 @@ function initThree() {
   const h = canvas.clientHeight || canvas.offsetHeight || 450
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+  // The graphics card can drop the view (a driver reset, too many contexts).
+  // Said, and built again when it comes back.
+  canvas.addEventListener('webglcontextlost', onContextLost)
+  canvas.addEventListener('webglcontextrestored', onContextRestored)
   renderer.setPixelRatio(window.devicePixelRatio)
   renderer.setSize(w, h, false)
 
@@ -158,6 +168,30 @@ function initThree() {
 
   buildSphere()
   startLoop()
+}
+
+function onContextLost(e: Event) {
+  e.preventDefault()
+  problem.value = 'The graphics card dropped the VR view. It comes back by itself, or turn VR off and on again.'
+}
+
+function onContextRestored() {
+  problem.value = null
+  tooBigFor = ''
+  buildSphere()
+  drawn = ''
+}
+
+/** A picture over the card's largest texture can't be drawn here: say so (checked once per size). */
+function checkSize(v: HTMLVideoElement) {
+  const size = `${v.videoWidth}x${v.videoHeight}`
+  if (!renderer || !v.videoWidth || size === tooBigFor)
+    return
+  tooBigFor = size
+  const max = renderer.capabilities.maxTextureSize
+  problem.value = Math.max(v.videoWidth, v.videoHeight) > max
+    ? `This video is ${v.videoWidth}×${v.videoHeight}, more than this graphics card can show in the VR view (${max} px across). Play it flat, or in the headset.`
+    : null
 }
 
 function buildSphere() {
@@ -222,6 +256,8 @@ function startLoop() {
     // or the main window isn't painting while popped out), and once after a
     // fresh start or a seek while paused, or a paused video shows black.
     const v = props.videoEl
+    if (v && v.readyState >= 1)
+      checkSize(v)
     if (texture && v && v.readyState >= 2 && v.currentTime !== uploadedAt) {
       const callbacks = frameCbVideo === v && performance.now() - frameSeenAt < FRAME_CB_STALE_MS
       if (v.paused || !callbacks) {
@@ -279,6 +315,8 @@ onUnmounted(() => {
     cancelFrame(rafId)
   watchFrames(null)
   ro?.disconnect()
+  canvasRef.value?.removeEventListener('webglcontextlost', onContextLost)
+  canvasRef.value?.removeEventListener('webglcontextrestored', onContextRestored)
   texture?.dispose()
   sphere?.geometry.dispose()
   ;(sphere?.material as THREE.Material | undefined)?.dispose()
@@ -294,16 +332,23 @@ watch(() => [props.format, props.eye, props.layout], applyFormat)
 </script>
 
 <template>
-  <canvas
-    ref="canvasRef"
-    class="h-full w-full block"
-    style="touch-action: none;"
-    :style="{ cursor: dragging ? 'grabbing' : 'grab' }"
-    @pointerdown="onPointerDown"
-    @pointermove="onPointerMove"
-    @pointerup="onPointerUp"
-    @pointercancel="onPointerUp"
-    @wheel.prevent="onWheel"
-    @dblclick.prevent="emit('dblclick')"
-  />
+  <div>
+    <canvas
+      ref="canvasRef"
+      class="h-full w-full block"
+      style="touch-action: none;"
+      :style="{ cursor: dragging ? 'grabbing' : 'grab' }"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+      @wheel.prevent="onWheel"
+      @dblclick.prevent="emit('dblclick')"
+    />
+    <div v-if="problem" class="p-6 flex pointer-events-none items-center inset-0 justify-center absolute" role="status">
+      <p class="text-[13px] text-white leading-snug px-4 py-3 text-center rounded-[var(--radius-md)] bg-black/70 max-w-[420px]">
+        {{ problem }}
+      </p>
+    </div>
+  </div>
 </template>
