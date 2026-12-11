@@ -58,6 +58,7 @@
     "electron-updater": "catalog:desktop",
     "eslint": "catalog:dev",
     "eslint-plugin-format": "catalog:dev",
+    "funlink": "catalog:desktop",
     "jsdom": "catalog:build",
     "lint-staged": "catalog:dev",
     "megajs": "catalog:",

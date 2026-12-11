@@ -395,6 +395,28 @@ const tcodeApi = winState
     })
   : null
 
+// ── The OFS WebSocket server (main window only) ─────────────────────────────
+// The main process serves it (desktop/ofs.mjs) for device players such as
+// RustyFunPlayer; their state and commands come back here.
+const ofsStateListeners = new Set()
+const ofsCommandListeners = new Set()
+if (winState) {
+  ipcRenderer.on('ph:ofs:state', (_event, s) => fanOut(ofsStateListeners, 'ofs state', s))
+  ipcRenderer.on('ph:ofs:command', (_event, c) => fanOut(ofsCommandListeners, 'ofs command', c))
+}
+const ofsApi = winState
+  ? Object.freeze({
+      /** Serve or stop, with ofs-ws-extended or plain OFS; resolves the state. */
+      start: (on, extended) => ipcRenderer.invoke('ph:ofs:start', !!on, !!extended),
+      /** What plays: { op, ... } (desktop/ofs.mjs). */
+      send: msg => ipcRenderer.send('ph:ofs:send', msg),
+      /** Calls `cb(state)` on every change; returns an unsubscribe. */
+      onState: cb => listen(ofsStateListeners)(cb),
+      /** Calls `cb({ player, name, data })` for a player's command; returns an unsubscribe. */
+      onCommand: cb => listen(ofsCommandListeners)(cb),
+    })
+  : null
+
 // ── The headset player (main window only) ──────────────────────────────────
 // The main process serves the app over HTTPS on the LAN (desktop/xr.mjs) and
 // passes the headset page's messages here; the page here answers them.
@@ -559,6 +581,7 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
   web: webApi ?? undefined,
   tcode: tcodeApi ?? undefined,
   xr: xrApi ?? undefined,
+  ofs: ofsApi ?? undefined,
   files: winState
     ? Object.freeze({
         /** Where a File is on disk, or '' when it has no path there. */

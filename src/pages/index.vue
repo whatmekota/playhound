@@ -48,6 +48,7 @@ import { useHeartRate } from '~/composables/useHeartRate'
 import { useHeartSteer } from '~/composables/useHeartSteer'
 import { useMotionEngine } from '~/composables/useMotionEngine'
 import { startNetProxySync } from '~/composables/useNetProxy'
+import { startOfsServer } from '~/composables/useOfsServer'
 import { usePhonePanel } from '~/composables/usePhonePanel'
 import { usePopout } from '~/composables/usePopout'
 import { startPrivacyLock } from '~/composables/usePrivacyLock'
@@ -174,6 +175,8 @@ useRules()
 useHeartSteer()
 useVibeSync()
 useDiscordPresence()
+// The OFS WebSocket server for device players (desktop app), when switched on in the Device panel.
+startOfsServer()
 // Achievements look at all of the above, so they start last.
 startAchievements()
 
