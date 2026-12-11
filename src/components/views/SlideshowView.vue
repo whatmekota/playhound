@@ -21,7 +21,9 @@ import { mediaKind, pickMediaFiles, useMediaDrop } from '~/composables/useMediaD
 import { useSetupActions } from '~/composables/useMediaSetups'
 import { useSlideshowEngine } from '~/composables/useSlideshowEngine'
 import { toast } from '~/composables/useToast'
+import { isAndroidApp } from '~/lib/android/detect'
 import { useAudioStore } from '~/stores/audio'
+import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useSlideshowStore } from '~/stores/slideshow'
 import { useUiStore } from '~/stores/uiStore'
@@ -45,6 +47,7 @@ const {
 } = useSlideshowStore()
 const audioStore = useAudioStore()
 const ui = useUiStore()
+const playback = usePlaybackStore()
 const player = usePlayerStore()
 
 const engine = useSlideshowEngine()
@@ -309,11 +312,18 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// The player bar's Full screen is ours while the slideshow is on the stage.
+let releaseFullscreen: (() => void) | null = null
 onMounted(() => {
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('fullscreenchange', onFullscreenChange)
+  // Not in the Android app: its WebView has no page full screen (the app's
+  // own is the player's), so the bar keeps doing what it did there.
+  if (!isAndroidApp)
+    releaseFullscreen = playback.claimFullscreen(() => void toggleFullscreen())
 })
 onBeforeUnmount(() => {
+  releaseFullscreen?.()
   document.removeEventListener('keydown', onKey, true)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   if (document.fullscreenElement === root.value)

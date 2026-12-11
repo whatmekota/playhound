@@ -808,7 +808,26 @@ export const usePlaybackStore = defineStore('playback', () => {
   const setSpeed = (s: number) => ctl()?.setSpeed(s)
   const setVolume = (v: number) => ctl()?.setVolume(v)
   const toggleMute = () => ctl()?.toggleMute()
-  const toggleFullscreen = () => ctl()?.toggleFullscreen()
+  /**
+   * A view on the stage with a full screen of its own (the slideshow), while
+   * it shows: the player bar's Full screen is then for what's on the stage,
+   * not the mini player in the corner (which went full screen with its mini
+   * controls and the slideshow still holding the keys).
+   */
+  let stageFullscreen: (() => void) | null = null
+  function claimFullscreen(fn: () => void): () => void {
+    stageFullscreen = fn
+    return () => {
+      if (stageFullscreen === fn)
+        stageFullscreen = null
+    }
+  }
+  const toggleFullscreen = () => {
+    if (stageFullscreen)
+      stageFullscreen()
+    else
+      ctl()?.toggleFullscreen()
+  }
   const togglePopout = () => ctl()?.togglePopout()
 
   function toggleShuffle() {
@@ -864,6 +883,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     setVolume,
     toggleMute,
     toggleFullscreen,
+    claimFullscreen,
     togglePopout,
     toggleShuffle,
     cycleRepeat,
