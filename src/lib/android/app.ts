@@ -46,6 +46,8 @@ interface PhAppPlugin {
   setBarColors: (o: { color: string, light: boolean }) => Promise<void>
   /** The status and navigation bars hidden (a swipe in from the edge shows them for a moment), or back. */
   setBarsHidden: (o: { hidden: boolean }) => Promise<void>
+  /** The window's last inset changes and the page's room in it, one line each, oldest first (for the report). */
+  insetsLog: () => Promise<{ log: string }>
   /** While on, the system Back button sends 'back' here instead of leaving the app (lib/android/back.ts). */
   setBackHandler: (o: { on: boolean }) => Promise<void>
   /** FLAG_SECURE: blank in recent apps, and no screenshots or screen recordings of the app. */

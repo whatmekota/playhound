@@ -36,6 +36,9 @@ import io.github.whatmekota.playhound.net.LocalServer
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -57,6 +60,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   good (Settings → Appearance; a swipe from the edge shows them for a
  *   moment). The player's fullscreen hides them too, and leaving it goes
  *   back to that setting.
+ * - insetsLog: the last changes to the window's insets and the page's room
+ *   in it, for Settings → Android app → Copy report (keepPageRoom).
  * - downloadUpdate / cancelUpdate / installUpdate / canInstall: the in-app
  *   updater. The APK goes to the app's cache ("updates/"), is checked
  *   against the SHA-256 GitHub lists for it, and is handed to Android's
@@ -81,6 +86,9 @@ class AppPlugin : Plugin() {
         fun markOwnLaunch(on: Boolean) {
             ownLaunch = on
         }
+
+        /** Inset changes kept for the report (noteInsets). */
+        private const val INSET_LINES = 60
     }
 
     private val work = Executors.newCachedThreadPool { r -> Thread(r, "ph-app").apply { isDaemon = true } }
@@ -279,14 +287,70 @@ class AppPlugin : Plugin() {
         val barsAndCutout = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         val ime = WindowInsetsCompat.Type.ime()
         ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
-            val room = insets.getInsets(if (fullscreen || barsHidden) WindowInsetsCompat.Type.displayCutout() else barsAndCutout)
-            v.setPadding(room.left, room.top, room.right, if (insets.isVisible(ime)) insets.getInsets(ime).bottom else room.bottom)
+            val hidden = fullscreen || barsHidden
+            // Hidden bars shown for a moment by a swipe: the room stays as it
+            // was. Some phones report more than the bars then (a tester on
+            // Android 17 still had the page moving down by the camera notch
+            // until a touch hid the bars again).
+            val held = lastRoom
+            val passing = hidden && held != null &&
+                (insets.isVisible(WindowInsetsCompat.Type.statusBars()) || insets.isVisible(WindowInsetsCompat.Type.navigationBars()))
+            val room = if (passing && held != null) held else insets.getInsets(if (hidden) WindowInsetsCompat.Type.displayCutout() else barsAndCutout)
+            lastRoom = room
+            val bottom = if (insets.isVisible(ime)) insets.getInsets(ime).bottom else room.bottom
+            v.setPadding(room.left, room.top, room.right, bottom)
+            noteInsets(insets, passing, Insets.of(room.left, room.top, room.right, bottom))
             // What the padding took is gone for the views inside. Zero rather
             // than CONSUMED, as in SystemBars: CONSUMED keeps the WebView from
             // working out its safe area again (crbug.com/461332423).
             WindowInsetsCompat.Builder(insets).setInsets(barsAndCutout, Insets.NONE).build()
         }
         decor.requestApplyInsets()
+    }
+
+    /** The room the page last got (keepPageRoom). */
+    private var lastRoom: Insets? = null
+
+    private val insetLines = ArrayDeque<String>()
+    private var lastInsetLine = ""
+
+    private fun Insets.short() = "$left,$top,$right,$bottom"
+
+    /**
+     * One line per change of what the window reports and the room the page
+     * got, the last INSET_LINES of them: what moved, when a tester's page
+     * shifts on a phone we don't have. Main thread.
+     */
+    private fun noteInsets(insets: WindowInsetsCompat, held: Boolean, pad: Insets) {
+        val status = WindowInsetsCompat.Type.statusBars()
+        val nav = WindowInsetsCompat.Type.navigationBars()
+        val ime = WindowInsetsCompat.Type.ime()
+        val cut = insets.displayCutout
+        val line = buildString {
+            append(if (fullscreen) "fullscreen" else if (barsHidden) "bars hidden" else "bars shown")
+            if (held) append(" (held)")
+            append(" | pad ").append(pad.short())
+            append(" | status ").append(insets.getInsets(status).short()).append(if (insets.isVisible(status)) " on" else " off")
+            append(" | nav ").append(insets.getInsets(nav).short()).append(if (insets.isVisible(nav)) " on" else " off")
+            append(" | cutout ").append(insets.getInsets(WindowInsetsCompat.Type.displayCutout()).short())
+            if (cut != null) append(" (safe ${cut.safeInsetLeft},${cut.safeInsetTop},${cut.safeInsetRight},${cut.safeInsetBottom})")
+            append(" | tappable ").append(insets.getInsets(WindowInsetsCompat.Type.tappableElement()).short())
+            if (insets.isVisible(ime)) append(" | keyboard ").append(insets.getInsets(ime).bottom)
+        }
+        if (line == lastInsetLine) return
+        lastInsetLine = line
+        val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+        synchronized(insetLines) {
+            insetLines.addLast("$time $line")
+            while (insetLines.size > INSET_LINES) insetLines.removeFirst()
+        }
+    }
+
+    /** { log }: the window's last inset changes, oldest first (noteInsets). */
+    @PluginMethod
+    fun insetsLog(call: PluginCall) {
+        val log = synchronized(insetLines) { insetLines.joinToString("\n") }
+        call.resolve(JSObject().put("log", log))
     }
 
     override fun load() {

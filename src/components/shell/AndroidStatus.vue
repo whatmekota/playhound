@@ -266,7 +266,8 @@ async function copy() {
       <p class="hint">
         If playhound closes unexpectedly, it says so on the next start. "Copy report" above includes what it
         recorded: crashes, the page's renderer being closed for memory, and the page's last
-        {{ errorCount }} error{{ errorCount === 1 ? '' : 's' }}. Nothing leaves the phone unless you paste it somewhere.
+        {{ errorCount }} error{{ errorCount === 1 ? '' : 's' }}, and where the page last sat on the screen (for a page that
+        shifts or jumps). Nothing leaves the phone unless you paste it somewhere.
       </p>
       <div>
         <UiButton size="xs" icon="i-carbon-trash-can" @click="clearReports">

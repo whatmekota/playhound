@@ -13,6 +13,8 @@
  */
 import { registerPlugin } from '@capacitor/core'
 import { KEYS } from '../persist'
+import { PhApp } from './app'
+import { layoutLog } from './layoutLog'
 
 interface PhCrashPlugin {
   status: () => Promise<{ unseen: boolean }>
@@ -147,6 +149,13 @@ export async function buildCrashReport(): Promise<string> {
   catch (err) {
     native.journal = `(the crash journal could not be read: ${(err as Error).message})`
   }
+  let insets = ''
+  try {
+    insets = (await PhApp.insetsLog()).log
+  }
+  catch (err) {
+    insets = `(could not be read: ${(err as Error).message})`
+  }
   const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?'
   return [
     'playhound Android crash report',
@@ -159,6 +168,12 @@ export async function buildCrashReport(): Promise<string> {
     '',
     '== Page errors (newest last) ==',
     formatEntries(entries),
+    '',
+    '== Window insets and the page\'s room (newest last) ==',
+    insets.trim() || '(none)',
+    '',
+    '== Where the page sits (newest last) ==',
+    layoutLog().trim() || '(none)',
   ].join('\n')
 }
 

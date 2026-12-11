@@ -14,6 +14,8 @@ export function mount() {
   if (devPhoneLayout) {
     document.documentElement.classList.add('ph-android')
     void import('./lib/android/crashReport').then(m => m.installErrorLog())
+    // Where the page sits, for the same report: a page that shifts on a tester's phone.
+    void import('./lib/android/layoutLog').then(m => m.startLayoutLog())
   }
   if (isAndroidApp) {
     // Phone styles (styles/android.css) key off this, from the first paint.
