@@ -23,7 +23,21 @@ export function useWindowedRows<T>(opts: {
   rowH: number | ((width: number, cols: number) => number)
   overscan?: number
 }) {
-  const { width, height } = useElementSize(opts.scroller)
+  // Its last size in the page. Taken out of it (the shell's KeepAlive, while
+  // another view shows) the scroller measures 0 × 0, and the hidden view laid
+  // itself out again as one narrow column, then came back like that for a
+  // moment before measuring again: cards popped in (a tester, on a phone).
+  const measured = useElementSize(opts.scroller)
+  const width = ref(measured.width.value)
+  const height = ref(measured.height.value)
+  // Anything measured out of the page is that 0 (width and height arrive one
+  // at a time, so not only a 0 × 0).
+  watch([measured.width, measured.height], ([w, h]) => {
+    if (opts.scroller.value && !opts.scroller.value.isConnected)
+      return
+    width.value = w
+    height.value = h
+  }, { flush: 'sync' })
   const scrollTop = ref(0)
   const overscan = opts.overscan ?? 2
   let raf = 0
