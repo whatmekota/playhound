@@ -2793,7 +2793,7 @@ packages:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
 
   funlink@https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz:
-    resolution: {tarball: https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz}
+    resolution: {integrity: sha512-62wNP3YQNLqpMQB6o/G7r8fehi8HDtrjvwavs+rhvTFXq0bcXOIRT8ynecjZZ5Ky06NoRG0yU/GXDvSKFchFYA==, tarball: https://github.com/FapLandPartyDev/funlink/releases/download/v0.1.0/funlink-0.1.0.tgz}
     version: 0.1.0
     engines: {node: '>=20'}
 
