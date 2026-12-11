@@ -24,6 +24,8 @@ import { useUiStore } from '~/stores/uiStore'
 const props = defineProps<{
   /** Where they go: "the wall", "the slideshow". */
   target: string
+  /** Picking more than this says it may slow things down (the wall plays every one at once). */
+  warnAbove?: number
 }>()
 
 const emit = defineEmits<{ pick: [entries: VideoEntry[]] }>()
@@ -40,10 +42,17 @@ const source = ref('all')
 const picked = shallowRef<Set<VideoEntry>>(new Set())
 const search = ref<InstanceType<typeof UiInput> | null>(null)
 
+// A big library is searched rather than scrolled: the grid draws a page at a
+// time, which keeps it light on a phone. Picking all takes every match, drawn
+// or not.
+const PAGE = 120
+const limit = ref(PAGE)
+
 watch(open, (v) => {
   if (!v)
     return
   query.value = ''
+  limit.value = PAGE
   picked.value = new Set()
   // Not on a phone: the keyboard would cover the list before anyone asked for it.
   if (!compact.value)
@@ -74,10 +83,17 @@ const list = computed(() => {
   return q ? l.filter(v => matchesQuery(v, q)) : l
 })
 
-// A big library is searched rather than scrolled; this keeps the grid light on a phone.
-const LIMIT = 120
-const shown = computed(() => list.value.slice(0, LIMIT))
-const allShownPicked = computed(() => shown.value.length > 0 && shown.value.every(e => picked.value.has(e)))
+watch([query, source], () => {
+  limit.value = PAGE
+})
+const shown = computed(() => list.value.slice(0, limit.value))
+const allPicked = computed(() => list.value.length > 0 && list.value.every(e => picked.value.has(e)))
+const pickAllLabel = computed(() => {
+  if (allPicked.value)
+    return 'Clear these'
+  return list.value.length > shown.value.length ? `Pick all ${list.value.length}` : 'Pick all shown'
+})
+const tooMany = computed(() => props.warnAbove !== undefined && picked.value.size > props.warnAbove)
 
 function toggle(e: VideoEntry) {
   const next = new Set(picked.value)
@@ -88,14 +104,15 @@ function toggle(e: VideoEntry) {
   picked.value = next
 }
 
-function pickShown() {
+/** Every video that matches the search and the source, shown yet or not (or none of them again). */
+function pickAll() {
   const next = new Set(picked.value)
-  if (allShownPicked.value) {
-    for (const e of shown.value)
+  if (allPicked.value) {
+    for (const e of list.value)
       next.delete(e)
   }
   else {
-    for (const e of shown.value)
+    for (const e of list.value)
       next.add(e)
   }
   picked.value = next
@@ -199,15 +216,23 @@ function toLibrary() {
         </button>
       </div>
 
-      <p v-if="list.length > shown.length" class="hint text-center">
-        Showing {{ shown.length }} of {{ list.length }}. Search to find the rest.
-      </p>
+      <div v-if="list.length > shown.length" class="flex flex-col gap-2 items-center">
+        <p class="hint text-center">
+          Showing {{ shown.length }} of {{ list.length }}. Search to narrow it, or
+        </p>
+        <UiButton size="sm" variant="secondary" @click="limit += PAGE">
+          Show {{ Math.min(PAGE, list.length - shown.length) }} more
+        </UiButton>
+      </div>
     </div>
 
     <template #footer>
-      <UiButton v-if="shown.length" variant="ghost" size="sm" class="mr-auto" @click="pickShown">
-        {{ allShownPicked ? 'Clear these' : 'Pick all shown' }}
+      <UiButton v-if="list.length" variant="ghost" size="sm" @click="pickAll">
+        {{ pickAllLabel }}
       </UiButton>
+      <span class="text-[12px] mr-auto self-center" :class="tooMany ? 'text-warn' : 'hidden'" role="status">
+        <template v-if="tooMany">They all play at once on {{ props.target }}: this many may slow it down.</template>
+      </span>
       <UiButton variant="ghost" @click="open = false">
         Cancel
       </UiButton>

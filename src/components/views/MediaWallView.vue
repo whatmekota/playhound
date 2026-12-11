@@ -580,7 +580,7 @@ function typeIcon(t: WallItem['type']) {
     </Transition>
 
     <AddYoutubeModal v-model:open="ytOpen" @add="addYoutube" />
-    <LibraryPickerModal v-model:open="libOpen" target="the wall" @pick="addFromLibrary" />
+    <LibraryPickerModal v-model:open="libOpen" target="the wall" :warn-above="24" @pick="addFromLibrary" />
     <UiContextMenu v-model="menu" />
   </div>
 </template>
