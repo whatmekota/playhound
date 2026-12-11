@@ -231,6 +231,19 @@ class AppPlugin : Plugin() {
         }
         // No grey veil over the navigation buttons.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // Into the camera cutout's band always. In the default mode (Android
+        // 9 to 14) a window with the status bar hidden stays out of that band,
+        // and a swipe showing the bars for a moment let it in: the window grew
+        // by the notch, the page moved down with it and jumped back once the
+        // bars hid again (a tester, bars hidden). Its edge stays clear all the
+        // same: keepPageRoom pads by the cutout. Android 15 and newer do this
+        // for every app drawing edge to edge.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            window.attributes.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+            window.attributes = window.attributes.also {
+                it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         val bars = WindowCompat.getInsetsController(window, decor)
         bars.isAppearanceLightStatusBars = light
         bars.isAppearanceLightNavigationBars = light
