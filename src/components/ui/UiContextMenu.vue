@@ -38,11 +38,14 @@ watch(model, async (m) => {
     pos.value = { x: m.x, y: m.y }
     maxH.value = Math.max(120, window.innerHeight - 16)
     await nextTick()
-    const r = el.value?.getBoundingClientRect()
-    if (r) {
+    // Its layout size, not getBoundingClientRect: it opens scaled to 96%
+    // (t-pop), which measured a long menu short, so it was placed that much
+    // too low and its last items ran off the bottom of a phone.
+    const box = el.value
+    if (box) {
       pos.value = {
-        x: Math.max(8, Math.min(m.x, window.innerWidth - r.width - 8)),
-        y: Math.max(8, Math.min(m.y, window.innerHeight - r.height - 8)),
+        x: Math.max(8, Math.min(m.x, window.innerWidth - box.offsetWidth - 8)),
+        y: Math.max(8, Math.min(m.y, window.innerHeight - box.offsetHeight - 8)),
       }
     }
     document.addEventListener('pointerdown', onDown, true)
