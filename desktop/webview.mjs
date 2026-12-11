@@ -183,7 +183,9 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
     // proxy, which is how "what is my IP" pages see the real one. Keep it to
     // the proxy's route (TCP through it when one is set).
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    const v = { view, wc, css: null, fullscreen: false }
+    // zoom: the factor the plugin asked for, put back after each navigation
+    // (Chromium keeps zoom per site, so a new site starts at 100%).
+    const v = { view, wc, css: null, fullscreen: false, zoom: null }
     views.set(id, v)
     view.setBackgroundColor(background() || '#08080a')
     view.setVisible(false)
@@ -236,7 +238,11 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
 
     wc.on('did-start-loading', () => send(id, { loading: true, error: null }))
     wc.on('did-stop-loading', () => send(id, { loading: false, ...nav(wc) }))
-    wc.on('did-navigate', (_e, url) => send(id, { url, ...nav(wc) }))
+    wc.on('did-navigate', (_e, url) => {
+      if (v.zoom !== null && Math.abs(wc.getZoomFactor() - v.zoom) > 0.001)
+        wc.setZoomFactor(v.zoom)
+      send(id, { url, ...nav(wc) })
+    })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (isMainFrame)
         send(id, { url, ...nav(wc) })
@@ -307,7 +313,10 @@ export function setupWebviews({ ipcMain, allowed, window, app, background }) {
       v.wc.stop()
     }
     else if (action === 'zoom' && Number.isFinite(arg)) {
-      v.wc.setZoomFactor(Math.max(0.25, Math.min(5, arg)))
+      // Kept, and set again once a page has loaded: set on the blank view
+      // before the first load, it was lost when the site opened.
+      v.zoom = Math.max(0.25, Math.min(5, arg))
+      v.wc.setZoomFactor(v.zoom)
     }
   })
   ipcMain.on('ph:web:panic', (event, on) => {
