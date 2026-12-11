@@ -59,9 +59,13 @@ export const useStatsStore = defineStore('stats', () => {
   // Per-video totals cannot say *when* anything was watched, so the dashboard's
   // per-day chart needs its own log. It starts empty for existing data.
   const daily = ref<Record<string, DayStat>>(load(DAILY_KEY))
-  let sessionStart: number | null = null
+  /** The open video, playing or not. */
   let sessionKey: string | null = null
-  /** The running session, which is only written to the totals when it ends. */
+  /** Since when it has been playing, ms; null while it is paused. Only this time counts. */
+  let playingSince: number | null = null
+  /** Its entry in the session log's plays: the session (by its start) and the entry's `from`. */
+  let playRef: { start: number, from: number } | null = null
+  /** What is playing now, since when: written to the totals when it pauses or closes. Null while paused. */
   const live = ref<{ videoName: string, since: number } | null>(null)
 
   watch(stats, v => localStorage.setItem(STORAGE_KEY, JSON.stringify(v)), { deep: true })
@@ -82,14 +86,29 @@ export const useStatsStore = defineStore('stats', () => {
 
   /** The session something happening now belongs to, with heart readings folded in. */
   function sessionNow(now = Date.now()): SessionLog {
-    const s = sessionAt(history.value, now, sessionKey !== null)
+    const s = sessionAt(history.value, now, playingSince !== null)
     foldHeart(s, heartAcc)
     return s
   }
 
   /** When the running session started, ms; null when there is none. */
   function sessionStartedAt(now = Date.now()): number | null {
-    return currentSessionStart(history.value, now, sessionKey !== null)
+    return currentSessionStart(history.value, now, playingSince !== null)
+  }
+
+  /**
+   * How far into the running session, minutes: the time something has
+   * played in it, or start to now when nothing has (only edges, a
+   * programme). Null with no session. What the rules' "minutes" go by.
+   */
+  function sessionMinutes(now = Date.now()): number | null {
+    const start = sessionStartedAt(now)
+    const last = history.value.sessions.at(-1)
+    if (start === null || !last)
+      return null
+    const stretch = playingSince !== null ? Math.max(0, now - playingSince) : 0
+    const ms = last.played !== undefined || playingSince !== null ? (last.played ?? 0) + stretch : now - start
+    return ms / 60_000
   }
 
   watch(() => heartRate.bpm, (bpm) => {
@@ -126,33 +145,63 @@ export const useStatsStore = defineStore('stats', () => {
     return stats.value[videoName]
   }
 
-  function startSession(videoName: string) {
+  /** A video opened (a play), playing already or not; its time counts from when it plays (setPlaying). */
+  function startSession(videoName: string, playing = false) {
     endSession()
-    // Before this video counts as open, or it would always join the last session.
-    const session = sessionNow()
+    const now = Date.now()
     sessionKey = videoName
-    sessionStart = Date.now()
     const entry = ensureEntry(videoName)
     entry.totalPlays++
-    entry.lastPlayedAt = Date.now()
-    ensureDay(dayKey(Date.now())).plays++
-    live.value = { videoName, since: sessionStart }
-    pushCapped(session.plays, { video: videoName, from: sessionStart, ms: 0 })
+    entry.lastPlayedAt = now
+    ensureDay(dayKey(now)).plays++
+    if (playing)
+      setPlaying(true, now)
+  }
+
+  /**
+   * The open video started or stopped playing. Only the time between
+   * counts, as watched and in the session; a paused video doesn't hold the
+   * session either, so one left paused ends it after the gap.
+   */
+  function setPlaying(on: boolean, now = Date.now()) {
+    if (!sessionKey || on === (playingSince !== null))
+      return
+    if (!on)
+      return flushPlay(now)
+    // Before it counts as playing, or it would always join the last session.
+    const s = sessionNow(now)
+    // Its first play, or the session it was in ended while it was paused.
+    if (playRef?.start !== s.start) {
+      pushCapped(s.plays, { video: sessionKey, from: now, ms: 0 })
+      playRef = { start: s.start, from: now }
+    }
+    playingSince = now
+    live.value = { videoName: sessionKey, since: now }
+  }
+
+  /** The playing stretch so far into the totals, the day and the session; then paused. */
+  function flushPlay(now = Date.now()) {
+    if (playingSince === null || !sessionKey)
+      return
+    const from = playingSince
+    const ms = Math.max(0, now - from)
+    ensureEntry(sessionKey).totalWatchedMs += ms
+    logWatched(from, now)
+    // Still playing here, so it joins the session it played in.
+    const s = sessionNow(now)
+    s.played = (s.played ?? 0) + ms
+    const ref = playRef
+    const play = ref?.start === s.start ? s.plays.findLast(p => p.video === sessionKey && p.from === ref.from) : undefined
+    if (play)
+      play.ms += ms
+    playingSince = null
+    live.value = null
   }
 
   function endSession() {
-    if (sessionKey && sessionStart) {
-      const entry = ensureEntry(sessionKey)
-      entry.totalWatchedMs += Date.now() - sessionStart
-      logWatched(sessionStart, Date.now())
-      const s = sessionNow()
-      const play = s.plays.findLast(p => p.video === sessionKey && p.from === sessionStart)
-      if (play)
-        play.ms = Date.now() - sessionStart
-    }
+    flushPlay()
     sessionKey = null
-    sessionStart = null
-    live.value = null
+    playRef = null
   }
 
   function recordFinish(videoName: string, atSeconds: number, ctx: FinishContext = {}): FinishEvent {
@@ -171,7 +220,11 @@ export const useStatsStore = defineStore('stats', () => {
       if (recent.length)
         f.peakBpm = Math.round(Math.max(...recent))
     }
-    pushCapped(sessionNow(event.ts).finishes, f)
+    const s = sessionNow(event.ts)
+    // Into the session by playing time, as its length (sessionLength).
+    if (s.played !== undefined || playingSince !== null)
+      f.played = (s.played ?? 0) + (playingSince !== null ? Math.max(0, event.ts - playingSince) : 0)
+    pushCapped(s.finishes, f)
     finishSeq.value++
     return event
   }
@@ -239,23 +292,23 @@ export const useStatsStore = defineStore('stats', () => {
     history.value = emptyHistory()
   }
 
-  // Closing the app with a video open would lose its watch time, and leave
-  // its session looking as if it ended when the video began. Writes from
-  // watchers would not get out in time, so write directly.
+  // Closing the app with a video playing would lose its watch time, and
+  // leave its session looking as if it ended when the video began. Writes
+  // from watchers would not get out in time, so write directly. (A paused
+  // one has nothing unwritten.)
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', () => {
       const key = sessionKey
-      if (key === null)
+      if (key === null || playingSince === null)
         return
-      endSession()
+      flushPlay()
       localStorage.setItem(STORAGE_KEY, JSON.stringify(stats.value))
       localStorage.setItem(DAILY_KEY, JSON.stringify(daily.value))
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(history.value))
-      // A page restored from the back-forward cache still has the video
-      // open: carry on counting it, without calling it another play.
-      sessionKey = key
-      sessionStart = Date.now()
-      live.value = { videoName: key, since: sessionStart }
+      // A page restored from the back-forward cache still plays: carry on
+      // counting it, into the same entry, without calling it another play.
+      playingSince = Date.now()
+      live.value = { videoName: key, since: playingSince }
     })
   }
 
@@ -268,12 +321,14 @@ export const useStatsStore = defineStore('stats', () => {
     sessionEdges,
     edgesThisSession,
     startSession,
+    setPlaying,
     endSession,
     recordFinish,
     removeFinish,
     edgesFor,
     allStats,
     sessionStartedAt,
+    sessionMinutes,
     clearAll,
   }
 })

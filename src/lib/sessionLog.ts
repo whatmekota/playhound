@@ -5,8 +5,12 @@
  * Per-video totals (statsStore) cannot say how long a session ran before a
  * finish, whether edging made it longer, or what was on when it ended, so
  * this keeps one record per session. A session is everything from the first
- * video, edge or finish until nothing has happened for SESSION_GAP_MS; a
- * video that is still open keeps its session going however long it runs.
+ * video playing, edge or finish until nothing has played or happened for
+ * SESSION_GAP_MS; a video that is playing keeps its session going however
+ * long it runs. A paused one doesn't: before 2.4.5 an open video held the
+ * session, so a video left paused ran a session on for hours, and its
+ * length counted all of it. Now only the time something plays counts
+ * (`played`, sessionLength).
  *
  * Logging started with storage schema 4 (see persist.ts), which stamped
  * `since`, so Stats can say which findings only cover sessions since then.
@@ -18,7 +22,10 @@ export interface SessionPlay {
   video: string
   /** Wall clock, ms. */
   from: number
-  /** How long it stayed open, ms; 0 while it still is. */
+  /**
+   * How long it played, ms, pauses left out; 0 until it first pauses or
+   * closes. Before 2.4.5 how long it stayed open.
+   */
   ms: number
 }
 
@@ -44,6 +51,8 @@ export interface SessionFinish {
   bpm?: number
   /** Highest heart rate over the two minutes before. */
   peakBpm?: number
+  /** How long something had played in the session by then, ms (since 2.4.5). */
+  played?: number
 }
 
 export interface SessionHeart {
@@ -62,6 +71,11 @@ export interface SessionLog {
   edges: SessionEdge[]
   finishes: SessionFinish[]
   heart?: SessionHeart
+  /**
+   * How long something played in it, ms, pauses left out; written when a
+   * video pauses or closes (since 2.4.5, and only once something played).
+   */
+  played?: number
 }
 
 export interface SessionHistory {
@@ -70,8 +84,8 @@ export interface SessionHistory {
   sessions: SessionLog[]
 }
 
-/** Half an hour with nothing playing and nothing called ends a session. */
-export const SESSION_GAP_MS = 30 * 60_000
+/** A quarter of an hour with nothing playing and nothing called ends a session. A paused video counts as nothing playing. */
+export const SESSION_GAP_MS = 15 * 60_000
 export const MAX_SESSIONS = 500
 /** Per session, so one marathon cannot grow without bound. */
 export const MAX_ITEMS = 300
@@ -154,7 +168,15 @@ export function foldHeart(s: SessionLog, acc: HeartAcc) {
   Object.assign(acc, emptyHeartAcc())
 }
 
-/** How long a session ran, ms. */
+/** How long a session ran, ms: the time something played in it, or for an older one (or one with only edges) start to end. */
 export function sessionLength(s: SessionLog): number {
-  return Math.max(0, s.end - s.start)
+  return s.played ?? Math.max(0, s.end - s.start)
+}
+
+/** How far into the session its first finish came, ms (playing time, as sessionLength); null with none. */
+export function toFirstFinish(s: SessionLog): number | null {
+  if (!s.finishes.length)
+    return null
+  const first = s.finishes.reduce((a, f) => (f.ts < a.ts ? f : a))
+  return first.played ?? Math.max(0, first.ts - s.start)
 }

@@ -18,7 +18,7 @@
 
 import type { SessionHistory, SessionLog } from './sessionLog'
 import type { DayStat, VideoStat } from '~/stores/statsStore'
-import { SESSION_GAP_MS, sessionLength } from './sessionLog'
+import { SESSION_GAP_MS, sessionLength, toFirstFinish } from './sessionLog'
 import { dayKey, formatDuration, formatTime } from './time'
 
 export type Band = 'gentle' | 'medium' | 'intense'
@@ -231,9 +231,10 @@ function weekCompare(input: InsightInput): Insight | null {
 }
 
 function timeToFinish(sessions: readonly SessionLog[], out: PendingInsight[]): Insight | null {
+  // Playing time, as a session's length: a pause on the way doesn't count.
   const times = sessions
-    .filter(s => s.finishes.length)
-    .map(s => Math.max(0, Math.min(...s.finishes.map(f => f.ts)) - s.start))
+    .map(toFirstFinish)
+    .filter((t): t is number => t !== null)
   if (times.length < MIN.timeToFinish) {
     out.push({ id: 'time-to-finish', title: 'Time to finish', need: `${MIN.timeToFinish} sessions with a finish (${times.length} so far)`, newOnly: true })
     return null

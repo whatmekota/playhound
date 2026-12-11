@@ -78,7 +78,7 @@ const anyNewOnly = computed(() => props.report.insights.some(i => i.newOnly) || 
     <p v-if="anyNewOnly" class="hint">
       Sessions are logged from {{ since }}: when each starts and ends, its edges and finishes, and the heart rate and script pace at those
       moments. Findings marked "since {{ since }}" only cover those; the rest use everything recorded.
-      A session ends after half an hour with nothing playing.
+      A session ends after a quarter of an hour with nothing playing (a paused video counts as nothing), and its length is the time something played.
     </p>
   </section>
 </template>

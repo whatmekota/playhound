@@ -250,12 +250,14 @@ onMounted(() => {
 })
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
+// A video opened is a play; only the time it plays counts (setPlaying).
 watch(() => player.videoPath, (path) => {
   if (path)
-    stats.startSession(path.split(/[\\/]/).pop() ?? path)
+    stats.startSession(path.split(/[\\/]/).pop() ?? path, player.isPlaying)
   else
     stats.endSession()
 })
+watch(() => player.isPlaying, on => stats.setPlaying(on))
 
 // ─── Stage: player full size, or a mini player over another view ─────────────
 const stageEl = ref<HTMLElement | null>(null)

@@ -175,7 +175,6 @@ function start() {
 
     function snapshot(): RuleState {
       const now = Date.now()
-      const start = stats.sessionStartedAt(now)
       const phase = audio.phase.value
       const stroke = scripts.primaryScript
       const edges = stats.edgesThisSession(now)
@@ -188,7 +187,8 @@ function start() {
         bpm: heartRate.bpm,
         heartRise: heartRate.bpm === null ? null : heartRate.rise,
         phase: phase === 'idle' ? null : phase,
-        sessionMinutes: start === null ? null : (now - start) / 60_000,
+        // Playing time, as a session's length: a pause doesn't count.
+        sessionMinutes: stats.sessionMinutes(now),
         intensity: Math.round(ctl.intensityScale * 100),
         script: player.isPlaying ? scriptLevel() : null,
         tags: tagsOf(playback.currentEntry),

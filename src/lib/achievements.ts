@@ -10,6 +10,7 @@
  */
 
 import type { SessionLog } from './sessionLog'
+import { sessionLength, toFirstFinish } from './sessionLog'
 
 export type AchievementGroup = 'watching' | 'edging' | 'finishing' | 'time' | 'library' | 'scripts' | 'devices' | 'features' | 'meta'
 
@@ -402,7 +403,7 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
   let heartSessions = 0
   let lunch = 0
   for (const s of sessions) {
-    const len = Math.max(0, s.end - s.start)
+    const len = sessionLength(s)
     longest = Math.max(longest, len)
     maxEdges = Math.max(maxEdges, s.edges.length)
     maxFinishes = Math.max(maxFinishes, s.finishes.length)
@@ -418,8 +419,8 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
     if (s.finishes.length) {
       const first = Math.min(...s.finishes.map(f => f.ts))
       beforeFinish = Math.max(beforeFinish, s.edges.filter(e => e.ts < first).length)
-      const toFinish = first - s.start
-      if (toFinish >= 0)
+      const toFinish = toFirstFinish(s)
+      if (toFinish !== null)
         fastest = fastest === null ? toFinish : Math.min(fastest, toFinish)
       longestFinished = Math.max(longestFinished, len)
       for (const f of s.finishes) {

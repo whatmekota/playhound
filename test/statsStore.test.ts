@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { sessionLength, toFirstFinish } from '../src/lib/sessionLog'
 import { useSessionControlStore } from '../src/stores/sessionControlStore'
 import { useStatsStore } from '../src/stores/statsStore'
 
@@ -46,12 +47,12 @@ describe('session log', () => {
   it('keeps one record per session: plays, edges and finishes', async () => {
     const stats = useStatsStore()
     const control = useSessionControlStore()
-    stats.startSession('a.mp4')
+    stats.startSession('a.mp4', true)
     vi.advanceTimersByTime(10 * MIN)
     control.edge('key', { videoTime: 600, videoName: 'a.mp4' })
     await nextTick()
     stats.recordFinish('a.mp4', 650, { spm: 151.4, moment: 0.876 })
-    stats.startSession('b.mp4')
+    stats.startSession('b.mp4', true)
     vi.advanceTimersByTime(5 * MIN)
     stats.endSession()
 
@@ -64,23 +65,23 @@ describe('session log', () => {
     expect(stats.finishSeq).toBe(1)
   })
 
-  it('starts a new session after half an hour of nothing', () => {
+  it('starts a new session after a quarter of an hour of nothing', () => {
     const stats = useStatsStore()
-    stats.startSession('a.mp4')
+    stats.startSession('a.mp4', true)
     vi.advanceTimersByTime(5 * MIN)
     stats.endSession()
     expect(stats.sessionStartedAt()).not.toBeNull()
-    vi.advanceTimersByTime(31 * MIN)
+    vi.advanceTimersByTime(16 * MIN)
     expect(stats.sessionStartedAt()).toBeNull()
-    stats.startSession('b.mp4')
+    stats.startSession('b.mp4', true)
     expect(stats.history.sessions).toHaveLength(2)
     expect(stats.sessionStartedAt()).toBe(Date.now())
   })
 
-  it('a video left open keeps its session going', async () => {
+  it('a video playing keeps its session going', async () => {
     const stats = useStatsStore()
     const control = useSessionControlStore()
-    stats.startSession('long.mp4')
+    stats.startSession('long.mp4', true)
     const start = Date.now()
     vi.advanceTimersByTime(2 * 60 * MIN)
     expect(stats.sessionStartedAt()).toBe(start)
@@ -92,7 +93,7 @@ describe('session log', () => {
 
   it('an undone finish leaves the session too', () => {
     const stats = useStatsStore()
-    stats.startSession('a.mp4')
+    stats.startSession('a.mp4', true)
     const f = stats.recordFinish('a.mp4', 10)
     stats.removeFinish('a.mp4', f.ts)
     expect(stats.history.sessions[0].finishes).toEqual([])
@@ -100,7 +101,7 @@ describe('session log', () => {
 
   it('is written to storage and read back', async () => {
     const stats = useStatsStore()
-    stats.startSession('a.mp4')
+    stats.startSession('a.mp4', true)
     vi.advanceTimersByTime(MIN)
     stats.endSession()
     await nextTick()
@@ -116,9 +117,67 @@ describe('session log', () => {
     expect(JSON.parse(localStorage.getItem('ph:stats.sessions')!).since).toBe(Date.now())
   })
 
-  it('clearing stats clears the log', () => {
+  it('counts only the time a video plays, as watched and as the session\'s length', () => {
     const stats = useStatsStore()
     stats.startSession('a.mp4')
+    vi.advanceTimersByTime(3 * MIN) // opened, not playing yet
+    expect(stats.history.sessions).toHaveLength(0)
+    stats.setPlaying(true)
+    vi.advanceTimersByTime(5 * MIN)
+    stats.setPlaying(false)
+    vi.advanceTimersByTime(10 * MIN) // paused
+    stats.setPlaying(true)
+    vi.advanceTimersByTime(4 * MIN)
+    const f = stats.recordFinish('a.mp4', 500)
+    vi.advanceTimersByTime(MIN)
+    stats.endSession()
+
+    const [s] = stats.history.sessions
+    expect(stats.history.sessions).toHaveLength(1)
+    expect(stats.stats['a.mp4'].totalWatchedMs).toBe(10 * MIN)
+    expect(stats.stats['a.mp4'].totalPlays).toBe(1)
+    expect(s.plays.map(p => [p.video, p.ms])).toEqual([['a.mp4', 10 * MIN]])
+    expect(sessionLength(s)).toBe(10 * MIN)
+    expect(s.finishes[0]).toMatchObject({ ts: f.ts, played: 9 * MIN })
+    expect(toFirstFinish(s)).toBe(9 * MIN)
+  })
+
+  it('a paused video lets its session end, and playing on starts a new one', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    vi.advanceTimersByTime(5 * MIN)
+    stats.setPlaying(false)
+    vi.advanceTimersByTime(14 * MIN)
+    expect(stats.sessionStartedAt()).not.toBeNull()
+    expect(stats.live).toBeNull()
+    vi.advanceTimersByTime(2 * MIN)
+    expect(stats.sessionStartedAt()).toBeNull()
+
+    stats.setPlaying(true)
+    expect(stats.live?.videoName).toBe('a.mp4')
+    vi.advanceTimersByTime(2 * MIN)
+    stats.endSession()
+    expect(stats.history.sessions.map(s => s.plays.map(p => p.ms))).toEqual([[5 * MIN], [2 * MIN]])
+    expect(stats.stats['a.mp4'].totalPlays).toBe(1)
+  })
+
+  it('rules count the session\'s minutes by playing time', () => {
+    const stats = useStatsStore()
+    expect(stats.sessionMinutes()).toBeNull()
+    stats.startSession('a.mp4', true)
+    vi.advanceTimersByTime(4 * MIN)
+    expect(stats.sessionMinutes()).toBe(4)
+    stats.setPlaying(false)
+    vi.advanceTimersByTime(10 * MIN)
+    expect(stats.sessionMinutes()).toBe(4)
+    stats.setPlaying(true)
+    vi.advanceTimersByTime(MIN)
+    expect(stats.sessionMinutes()).toBe(5)
+  })
+
+  it('clearing stats clears the log', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
     stats.clearAll()
     expect(stats.history.sessions).toEqual([])
   })
