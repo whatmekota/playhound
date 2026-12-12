@@ -24,13 +24,15 @@ const anyNewOnly = computed(() => props.report.insights.some(i => i.newOnly) || 
       </p>
     </div>
 
-    <div v-if="report.insights.length" class="gap-3 grid lg:grid-cols-2">
+    <!-- Columns that can shrink: a column sized to its content took the width of the longest title (a title never wraps
+         there), wider than a phone in portrait, and the whole page slid sideways -->
+    <div v-if="report.insights.length" class="gap-3 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[repeat(2,minmax(0,1fr))]">
       <article v-for="i in report.insights" :key="i.id" class="p-4 card flex flex-col gap-2.5">
         <header class="flex gap-2.5 items-center">
           <span class="text-[15px] text-accent-300 rounded-[var(--radius-sm)] bg-accent-soft center shrink-0 h-7 w-7">
             <span :class="i.icon" />
           </span>
-          <h3 class="text-[13px] text-fg font-semibold flex-1 min-w-0 truncate">
+          <h3 class="text-[13px] text-fg font-semibold flex-1 min-w-0">
             {{ i.title }}
           </h3>
           <UiBadge v-if="i.newOnly" size="xs" tone="neutral">
@@ -67,7 +69,7 @@ const anyNewOnly = computed(() => props.report.insights.some(i => i.newOnly) || 
       <p class="text-[12.5px] text-fg-muted font-medium">
         {{ report.insights.length ? 'More once there is more to go on' : 'Nothing to say yet: it needs a little more history' }}
       </p>
-      <ul class="gap-x-6 gap-y-1 grid sm:grid-cols-2">
+      <ul class="gap-x-6 gap-y-1 grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[repeat(2,minmax(0,1fr))]">
         <li v-for="p in report.pending" :key="p.id" class="text-[12px] flex gap-2 min-w-0 items-baseline">
           <span class="text-fg-muted shrink-0">{{ p.title }}:</span>
           <span class="text-fg-faint">{{ p.need }}</span>
