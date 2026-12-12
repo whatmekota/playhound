@@ -188,7 +188,10 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 - **Body in the loop.** A Bluetooth heart-rate monitor can call an edge for you
   when your rate climbs fast, or steer the intensity knob from your arousal:
   down as it rises (Calm me down) or up with it (Push me), a few percent a
-  second, giving way to edges, plugins and your own hand. Vibrators get a strength worked out from the
+  second, giving way to edges, plugins and your own hand. A monitor that drops
+  out reconnects on its own, and at startup where the app can; switch off
+  **Reconnect on its own** (Device → Heart rate) and it waits for **Connect**
+  or **Try again** instead. Vibrators get a strength worked out from the
   script, the music or the session; from a script, it follows how fast it
   moves and swells with every stroke, so even a steady pattern is felt.
 - **Rules.** Automation without writing a plugin: "heart rate over 130 during
