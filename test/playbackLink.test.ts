@@ -29,7 +29,7 @@ vi.mock('~/composables/useTCode', () => ({
 }))
 vi.mock('~/lib/frames', () => ({ DEVICE_BACKSTOP_MS: 24, requestFrame: () => 0, cancelFrame: () => {} }))
 vi.mock('~/composables/useBinauralBeats', () => ({ useBinauralBeats: () => ({ getPulseClock: () => null }) }))
-vi.mock('~/composables/useHandy', () => ({ useHandy: () => ({ connected: { value: false } }) }))
+vi.mock('~/composables/useHandy', () => ({ useHandy: () => ({ connected: { value: false }, followPath: () => {} }) }))
 vi.mock('~/composables/useButtplug', () => ({ useButtplug: () => ({ connected: { value: false } }) }))
 // The soundtrack's beat is heard, so the Music source has what it needs.
 vi.mock('~/composables/useVideoBeat', () => ({
