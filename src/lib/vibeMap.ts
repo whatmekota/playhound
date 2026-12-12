@@ -37,6 +37,12 @@ export interface VibeSettings {
    */
   pulse?: number
   /**
+   * Turned over: strongest at the bottom of the stroke and quiet at the top,
+   * where the source is a position (canInvert). Absent in settings saved
+   * before it existed: off.
+   */
+  invert?: boolean
+  /**
    * How much earlier the toy is sent its level, ms, for the lag of its
    * Bluetooth link, so a stroke's swell lands with the stroke. Script
    * sources only (the others are live). Absent: 0.
@@ -81,6 +87,28 @@ export function knownSource(source: unknown): VibeSource | null {
 
 /** The sources that read the script, and so follow a video's own vibe script when it has one. */
 export const isScriptSource = (source: VibeSource) => source === 'script-speed' || source === 'script-position'
+
+/**
+ * Sources whose level is a position (where the stroke, or another axis, is
+ * now), and so can be turned over: Script position, the generated motion and
+ * the axes. Not speed, loudness or intensity: turned over, those would buzz
+ * hardest when nothing happens.
+ */
+export function canInvert(source: VibeSource): boolean {
+  return source === 'script-position' || source === 'motion' || axisOfSource(source) !== null
+}
+
+/**
+ * A source's level the way up the toy is set to: with `invert`, a position
+ * source is strongest at the bottom of the stroke (position 0) and quiet at
+ * the top. Not while a script source follows a vibe script (`vibeScript`):
+ * that says how hard, not where.
+ */
+export function orientLevel(level: number, source: VibeSource, invert: boolean | undefined, vibeScript = false): number {
+  if (!invert || !canInvert(source) || (vibeScript && isScriptSource(source)))
+    return level
+  return 1 - Math.max(0, Math.min(1, level))
+}
 
 /**
  * Which of a video's vibe scripts a motor follows: the usual one (V0:

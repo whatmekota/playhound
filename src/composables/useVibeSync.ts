@@ -4,7 +4,7 @@ import type { SendGate, VibeChannel, VibeSettings, VibeSource } from '~/lib/vibe
 import { computed, effectScope, ref, watch } from 'vue'
 import { interpolatePosition } from '~/lib/funscriptParser'
 import { clampLatency } from '~/lib/latency'
-import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
+import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, orientLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
@@ -234,11 +234,14 @@ function setup() {
       return cache.get(key) ?? null
     }
 
-    /** One source through the toy's lead, stroke pulse, range and smoothing: what to send. */
+    /** One source through the toy's lead, way up, stroke pulse, range and smoothing: what to send. */
     const level = (key: number | string, source: VibeSource, cfg: VibeSettings, vibe: VibeChannel = 'V0') => {
       const st = stateOf(key)
       const lead = Math.max(0, Math.min(VIBE_LEAD_MAX, cfg.leadMs ?? 0))
       let v: number | null = safety.panicked ? null : sampled(source, lead, vibe)
+      // Turned over (strongest at the bottom), for a source that is a position.
+      if (v !== null)
+        v = orientLevel(v, source, cfg.invert, anyVibScript.value)
       // Script speed with each stroke felt: the level dips toward the top of
       // every stroke. It has to fall within a stroke, so it eases off quicker.
       // (Not with a vibe script: that already says how hard.)

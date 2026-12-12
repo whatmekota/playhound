@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCurve,
   axisOfSource,
+  canInvert,
   knownSource,
   localSpeed,
   mapVibe,
   musicLevel,
+  orientLevel,
   pickVibeScript,
   planMotors,
   quantize,
@@ -195,6 +197,37 @@ describe('sources', () => {
     expect(axisOfSource('script-speed')).toBeNull()
     expect(knownSource('axis-R2')).toBe('axis-R2')
     expect(knownSource('from-the-future')).toBeNull()
+  })
+})
+
+describe('strongest at the bottom', () => {
+  it('turns a position over: full at the bottom of the stroke, quiet at the top', () => {
+    expect(orientLevel(0, 'script-position', true)).toBe(1)
+    expect(orientLevel(1, 'script-position', true)).toBe(0)
+    expect(orientLevel(0.25, 'script-position', true)).toBeCloseTo(0.75)
+    expect(mapVibe(orientLevel(0.1, 'script-position', true), { min: 0.1, max: 1, curve: 'linear' })).toBeCloseTo(0.91)
+    // Quiet at the top, as the bottom is the right way up.
+    expect(mapVibe(orientLevel(1, 'script-position', true), { min: 0.1, max: 1, curve: 'linear' })).toBe(0)
+    expect(orientLevel(1.2, 'motion', true)).toBe(0)
+    expect(orientLevel(0.3, 'axis-R0', true)).toBeCloseTo(0.7)
+  })
+
+  it('leaves the level alone when off, which settings saved before it are', () => {
+    expect(orientLevel(0.3, 'script-position', false)).toBe(0.3)
+    expect(orientLevel(0.3, 'script-position', undefined)).toBe(0.3)
+  })
+
+  it('only turns over positions: speed, loudness and intensity would buzz hardest at rest', () => {
+    expect(['script-position', 'motion', 'axis-L1', 'axis-R2'].every(s => canInvert(s as any))).toBe(true)
+    expect(['script-speed', 'music', 'session', 'off'].some(s => canInvert(s as any))).toBe(false)
+    expect(orientLevel(0.8, 'script-speed', true)).toBe(0.8)
+    expect(orientLevel(0.8, 'music', true)).toBe(0.8)
+  })
+
+  it('plays a vibe script as written: it says how hard, not where', () => {
+    expect(orientLevel(0.8, 'script-position', true, true)).toBe(0.8)
+    // An axis is no script: it still turns over.
+    expect(orientLevel(0.8, 'axis-R0', true, true)).toBeCloseTo(0.2)
   })
 })
 

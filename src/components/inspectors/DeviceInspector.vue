@@ -31,7 +31,7 @@ import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/li
 import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, steerTarget } from '~/lib/heartSteer'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
-import { DEFAULT_VIBE, isScriptSource, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
+import { canInvert, DEFAULT_VIBE, isScriptSource, knownSource, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -282,6 +282,16 @@ const vibChannels = computed(() => new Set(scripts.activeScripts.filter(s => isV
 const hasVibScript = computed(() => vibChannels.value.size > 0)
 /** Two vibe scripts and a toy with two vibrators: each vibrator plays one (planMotors). */
 const playsBothVibes = (d: ButtplugClientDevice) => vibChannels.value.size > 1 && bp.motorsOf(d).filter(m => m.kind === 'vibrate').length > 1
+/**
+ * Strongest at the bottom: offered while the toy, or one of its motors,
+ * follows a position it would turn over (canInvert), and not Script
+ * position when a vibe script stands in for it.
+ */
+function invertable(d: ButtplugClientDevice) {
+  const cfg = bp.vibeFor(d)
+  const picked = bp.motorsOf(d).length > 1 ? Object.values(cfg.motors ?? {}).map(knownSource) : []
+  return [cfg.source, ...picked].some(s => s && canInvert(s) && !(isScriptSource(s) && hasVibScript.value))
+}
 /** Strength floors and ceilings keep a sliver apart, like axis ranges. */
 function setVibeMin(d: ButtplugClientDevice, v: number) {
   setVibe(d, { min: Math.min(v, bp.vibeFor(d).max - MIN_SPAN) })
@@ -923,6 +933,14 @@ const logOpen = ref(false)
                             <span class="i-carbon-information text-[13px] mt-px shrink-0" />
                             {{ playsBothVibes(d) ? 'This video has a vibe script for each motor, so Vibration 1 follows the first and Vibration 2 the second.' : 'This video has its own vibe script, so the toy follows that.' }}
                           </p>
+                          <UiSwitch
+                            v-if="invertable(d)"
+                            :model-value="bp.vibeFor(d).invert ?? false"
+                            size="sm"
+                            label="Strongest at the bottom"
+                            hint="Turns it over: hardest at the bottom of the stroke (or an axis's low end), quiet at the top"
+                            @update:model-value="v => setVibe(d, { invert: v })"
+                          />
                           <UiSlider
                             v-if="bp.vibeFor(d).source === 'script-speed' && !hasVibScript"
                             :model-value="bp.vibeFor(d).pulse ?? DEFAULT_VIBE.pulse ?? 0"
