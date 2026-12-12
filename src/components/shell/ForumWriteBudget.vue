@@ -14,8 +14,9 @@ const gap = `${FORUM_WRITE_GAP_MS / 1000} s`
     <div class="flex flex-col gap-1">
       <span class="text-[13px] text-fg font-medium">Forum writes</span>
       <span class="hint">
-        Likes and forum bookmarks are the only things playhound ever writes to EroScripts. Each click makes one
-        write, after fetching a fresh token, and nothing is sent by itself or in bulk. This limit is fixed.
+        Likes and forum bookmarks are the only things playhound ever writes to EroScripts, from your own account,
+        signed in here. Each click makes one write, after fetching a fresh token, and nothing is sent by itself or
+        in bulk. This limit is fixed.
       </span>
     </div>
     <div class="flex items-center justify-between">

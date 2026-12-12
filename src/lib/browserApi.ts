@@ -642,6 +642,11 @@ export interface DesktopEroScripts {
   login: () => Promise<void>
   logout: () => Promise<void>
   onChange: (cb: (s: { signedIn: boolean }) => void) => () => void
+  /**
+   * A thread on the forum's own page (`/t/slug/123/last`), in a window of the
+   * app signed in with its session, for replying by hand. Absent in older builds.
+   */
+  open?: (path: string) => Promise<void>
 }
 
 export type PresenceStatus = 'off' | 'connecting' | 'connected' | 'no-discord' | 'error'

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { VideoMeta } from '~/lib/idb'
 import type { ScriptProfile } from '~/lib/scriptIntensity'
+import type { ThreadRef } from '~/lib/threadThanks'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { computed, ref, shallowRef, watch } from 'vue'
+import ThanksButtons from '~/components/thanks/ThanksButtons.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
@@ -17,6 +19,7 @@ import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { videoMetaDb } from '~/lib/idb'
 import { scriptProfile, speedUnits } from '~/lib/scriptIntensity'
 import { autoTags, normalizeTags, splitTagInput } from '~/lib/tags'
+import { threadOfUrl } from '~/lib/threadThanks'
 import { autoThumb, canPickFrame, pickThumbImage, retakeThumb, thumbIsPicked } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import IntensityMeter from './IntensityMeter.vue'
@@ -55,6 +58,14 @@ function close() {
   draft.value = null
 }
 
+/**
+ * The thread the saved source link points to, for its like and Say thanks.
+ * The link as the dialog opened with it, not as it is being typed: each digit
+ * of a half-typed one would be another thread to read.
+ */
+const savedThread = shallowRef<ThreadRef | null>(null)
+const thanksThread = computed(() => (savedThread.value && threadOfUrl(draft.value?.url)?.id === savedThread.value.id ? savedThread.value : null))
+
 /** The source link is an EroScripts post that playhound's own browser can open. */
 const forumPost = computed(() => eroScriptsBrowserHere && !!draft.value?.url && !!topicOfUrl(draft.value.url))
 /** Open the source post in the EroScripts view; what's typed here is saved first, as Save would. */
@@ -89,6 +100,7 @@ watch(entry, async (e) => {
   const d: VideoMeta = { ...(e.scriptMeta ?? {}), ...stored }
   d.tags = normalizeTags(d.tags)
   tagInput.value = ''
+  savedThread.value = threadOfUrl(d.url)
   draft.value = d
   void loadProfile(e)
 })
@@ -407,6 +419,10 @@ const listId = `ph-tags-${Math.random().toString(36).slice(2, 8)}`
             ><span class="i-carbon-launch text-[13px]" /></a>
           </template>
         </UiInput>
+        <div v-if="thanksThread" class="flex flex-wrap gap-x-2 gap-y-1 col-span-2 items-center -mt-1.5">
+          <span class="hint">Liked the script?</span>
+          <ThanksButtons :thread="thanksThread" :creator="draft.creator?.trim() || null" :more="false" />
+        </div>
       </div>
 
       <div class="flex flex-col gap-1">

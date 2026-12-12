@@ -105,6 +105,8 @@ const eroscriptsApi = winState
       login: () => ipcRenderer.invoke('ph:es:login'),
       /** Forget the app's forum session. */
       logout: () => ipcRenderer.invoke('ph:es:logout'),
+      /** Open a thread (`/t/slug/123/last`) on the forum's own page, in a window signed in with the app's session. */
+      open: path => ipcRenderer.invoke('ph:es:open', String(path)),
       /** Calls `cb({ signedIn })` when signing in or out; returns an unsubscribe. */
       onChange: (cb) => {
         if (typeof cb !== 'function')

@@ -233,7 +233,9 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   tags, search, and **All topics**: every post the app has seen, filtered
   without asking the forum again (free or paid, axes, format, length, tags,
   authors). Like posts, star them (a forum bookmark when you're signed in),
-  hide what you don't want, and find what you downloaded from. See
+  hide what you don't want, and find what you downloaded from. A video whose
+  info links its thread gets **Like** and **Say thanks** right where you try
+  its script, so the creator hears about it. See
   [The EroScripts browser](#the-eroscripts-browser).
 - **Streams straight from the post.** Pixeldrain, Gofile, MEGA, Iwara,
   Rule34Video, PMVHaven and Soundgasm links play without downloading anything
@@ -522,6 +524,29 @@ paste it again now and then. The Android app signs in like the Windows app:
 the forum's login page opens inside the app, and the session stays in the
 app's private storage.
 
+**Thanking a creator.** A video downloaded from a post (or any video whose
+**Source URL** in **Info & tags** is a thread on the forum) shows its thread in
+the **Scripts** panel while it plays, and in its Info & tags:
+
+- **Like** puts your heart on the thread's first post, from your own forum
+  account, signed in here. One click sends one like, and nothing is ever sent
+  by itself or in bulk. It shows when you liked it already; a like can be
+  taken back only for the few minutes the forum allows. Not signed in, it
+  offers to sign in instead.
+- **Say thanks** opens the thread at its end, where the forum's Reply button
+  is, to write a few words yourself: in the Windows app in a window that is
+  signed in as you, elsewhere in your browser. playhound never writes a reply.
+- **More by** lists the creator's other script posts here, or their videos in
+  your library.
+
+Now and then **Stats** suggests one: your most watched script, the video that
+kept you on the edge most in one session, or the creator you watch most, each
+with those buttons. The player may offer the same once a video has ended with
+nothing after it, never while something plays. One at a time, each one once,
+and only for videos with a known thread or creator; × puts it away for good.
+Turn them off in **Settings → Network → Say thanks**. Likes are the only thing
+these send to the forum, and only when you click.
+
 **A post** shows its scripts with the axis each one drives (`L0`, `R1`…).
 Save any of them, or load one onto whatever is playing.
 Scripts inside a Pixeldrain folder are found too. Its video links are resolved
@@ -647,7 +672,8 @@ it full screen on your second display, and it needs no relay or setup.
 - **Organizer:** rename a video and all its scripts and subtitles together,
   keeping the axis suffixes and language tags.
 - **EroScripts:** browse Free Scripts, play a post's video with its scripts,
-  download both under one name, save posts for later (see
+  download both under one name, save posts for later, and like or thank a
+  video's creator from the Scripts panel (see
   [The EroScripts browser](#the-eroscripts-browser)).
 - **Stats:** watch time, plays, finishes and edges, per video and per day, and
   Insights: this week against the last, time to finish, edging and session
@@ -655,7 +681,9 @@ it full screen on your second display, and it needs no relay or setup.
   of day and weekday, heart rate and script pace at a finish. Sessions (start,
   end, edges, finishes, heart rate and pace at those moments) are logged from
   2.2 on, so those findings start then; the rest use everything recorded. A
-  session ends after 15 minutes with nothing playing.
+  session ends after 15 minutes with nothing playing. Now and then a **Say
+  thanks** card points at a script that clearly worked for you and offers its
+  thread ([Thanking a creator](#the-eroscripts-browser)); × puts it away.
 - **Themes:** dark, light, Catppuccin and Dracula, plus a choice of logos.
   In the desktop app, **Interface size** makes everything up to twice as big,
   for a screen across the room.
@@ -810,7 +838,8 @@ Everything stays on your machine: library, scripts, stats, playlists, settings.
 There are no accounts, analytics or telemetry. The app talks to the outside
 world only when you use a feature that needs it:
 
-- the **EroScripts** browser and its download hosts
+- the **EroScripts** browser and its download hosts, and a video's **Like**
+  (sent from your forum account only when you click it)
 - **YouTube** tiles on the media wall
 - **the Handy over WiFi**: commands go through Handy's server with your
   connection key, and **Whole script** uploads the shaped script to Handy's

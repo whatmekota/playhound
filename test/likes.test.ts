@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLikes } from '~/composables/useLikes'
 import { FORUM_WRITE_GAP_MS, resetForumWriteBudget } from '~/lib/eroscripts'
-import { firstPostLike, likeBlocked, likeStateOf, optimisticLike, toggleLikePath } from '~/lib/likes'
+import { firstPostLike, likeBlocked, likeStateOf, optimisticLike, toggleBlocked, toggleLikePath } from '~/lib/likes'
 
 const topic = {
   post_stream: {
@@ -55,6 +55,22 @@ describe('reading likes', () => {
 
   it('never takes the count below zero', () => {
     expect(optimisticLike({ postId: 1, liked: true, count: 0 }).count).toBe(0)
+  })
+
+  it('reads whether a like can still be taken back, and the user’s own post', () => {
+    const liked = { id: 5, reactions: [{ id: 'heart', count: 3 }], current_user_reaction: { id: 'heart', type: 'emoji', can_undo: false } }
+    expect(likeStateOf(liked)).toEqual({ postId: 5, liked: true, count: 3, canUndo: false })
+    // A plain like (not a reaction) says so with current_user_used_main_reaction and actions_summary.
+    expect(likeStateOf({ id: 6, reactions: [], current_user_used_main_reaction: true, actions_summary: [{ id: 2, count: 1, acted: true, can_undo: true }] })).toMatchObject({ liked: true, canUndo: true })
+    expect(likeStateOf({ id: 7, yours: true, reactions: [] })).toMatchObject({ own: true, liked: false })
+    expect(toggleBlocked({ postId: 5, liked: true, count: 3, canUndo: false })).toContain('few minutes')
+    expect(toggleBlocked({ postId: 7, liked: false, count: 0, own: true })).toContain('own post')
+    expect(toggleBlocked({ postId: 5, liked: true, count: 3, canUndo: true })).toBeNull()
+  })
+
+  it('a like just given can be taken back', () => {
+    expect(optimisticLike({ postId: 1, liked: false, count: 0 })).toEqual({ postId: 1, liked: true, count: 1, canUndo: true })
+    expect(optimisticLike({ postId: 1, liked: true, count: 1, canUndo: true })).toEqual({ postId: 1, liked: false, count: 0 })
   })
 
   it('blocks a signed-out user', () => {
@@ -128,6 +144,14 @@ describe('useLikes', () => {
     const { likes } = setup(Response.json({ errors: ['You have reached the limit of likes for today'] }, { status: 422 }))
     expect(await likes.toggleLike(900)).toBe('You have reached the limit of likes for today')
     expect(likes.states.get(900)).toMatchObject({ liked: false, count: 12 })
+  })
+
+  it('does not send an unlike the forum would refuse', async () => {
+    const { send, seen } = fakeSend(Response.json(answer(false, 11)))
+    const likes = useLikes({ send, cookie: () => '', signedIn: () => true })
+    likes.remember({ postId: 900, liked: true, count: 12, canUndo: false })
+    expect(await likes.toggleLike(900)).toContain('few minutes')
+    expect(seen).toEqual([])
   })
 
   it('sends one request for a double click', async () => {

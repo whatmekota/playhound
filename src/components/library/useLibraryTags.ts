@@ -31,6 +31,14 @@ export function filterLibraryByTag(tag: string) {
   useUiStore().openView('library')
 }
 
+/** A creator whose videos something outside the library (Stats' "More by") wants listed, as "More by…" on a card does. */
+export const creatorFilterRequest = ref<string | null>(null)
+
+export function filterLibraryByCreator(name: string) {
+  creatorFilterRequest.value = name
+  useUiStore().openView('library')
+}
+
 /** Rename… or Delete… one of your tags everywhere (TagEditModal). */
 export interface TagEdit {
   mode: 'rename' | 'delete'

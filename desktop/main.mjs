@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, screen, sess
 import { startProxy } from '../es-proxy.mjs'
 import { setupBluetooth, setupDevices } from './devices.mjs'
 import { setupDevPlugins } from './devplugins.mjs'
+import { isForumPage, isThreadPagePath } from './esRules.mjs'
 import * as ffmpeg from './ffmpeg.mjs'
 import { setupLibraryFiles } from './libfiles.mjs'
 import { setupNetBridge } from './netbridge.mjs'
@@ -283,6 +284,55 @@ function openEsLogin() {
   void esLoginWin.loadURL(`${ES_URL}/login`)
 }
 
+let esThreadWin = null
+
+/**
+ * A thread on the forum's own page, in a window signed in with the app's
+ * session: where the user says thanks by replying, by hand (Say thanks next
+ * to a video's like). The window is the forum's page and nothing else:
+ * playhound writes nothing in it, and a link to another site opens in the
+ * system browser. Only thread paths are taken (esRules.mjs).
+ */
+function openEsThread(pagePath) {
+  if (!isThreadPagePath(pagePath))
+    return
+  const url = `${ES_URL}${pagePath}`
+  if (esThreadWin && !esThreadWin.isDestroyed()) {
+    void esThreadWin.loadURL(url)
+    esThreadWin.focus()
+    return
+  }
+  esThreadWin = new BrowserWindow({
+    width: 1040,
+    height: 860,
+    title: 'EroScripts',
+    autoHideMenuBar: true,
+    backgroundColor: '#24262b',
+    icon: iconPath(),
+    webPreferences: { partition: ES_PARTITION, sandbox: true, contextIsolation: true },
+  })
+  const wc = esThreadWin.webContents
+  wc.setWindowOpenHandler(({ url: target }) => {
+    if (isForumPage(target))
+      void esThreadWin?.loadURL(target)
+    else
+      openExternal(target)
+    return { action: 'deny' }
+  })
+  wc.on('will-navigate', (event, target) => {
+    if (!isForumPage(target)) {
+      event.preventDefault()
+      openExternal(target)
+    }
+  })
+  // Signing in or out on the forum's page counts for the app too.
+  esThreadWin.on('closed', () => {
+    esThreadWin = null
+    void esSignedIn().then(esNotify)
+  })
+  void esThreadWin.loadURL(url)
+}
+
 async function resolverFetch() {
   const ses = session.fromPartition('resolver')
   await applyProxy(ses, envProxy())
@@ -457,6 +507,10 @@ async function boot() {
   ipcMain.handle('ph:es:login', (event) => {
     if (fromMainWindow(event))
       openEsLogin()
+  })
+  ipcMain.handle('ph:es:open', (event, pagePath) => {
+    if (fromMainWindow(event))
+      openEsThread(pagePath)
   })
   ipcMain.handle('ph:es:logout', async (event) => {
     if (!fromMainWindow(event))
