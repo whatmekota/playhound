@@ -27,7 +27,7 @@ import { fileSource, findCover } from '~/lib/audioCover'
 import { tileActions, tileColumns, tileHeat, tileHue } from '~/lib/audioTile'
 import { frameScore, frameStats, isDull, nextRetakeMoment, retryMoments } from '~/lib/frameCheck'
 import { hottestMoment } from '~/lib/hotMoment'
-import { metaDb, thumbDb, videoMetaDb } from '~/lib/idb'
+import { metaDb, PICKED_IMAGE, PICKED_THUMB_PREFIX, thumbDb, videoMetaDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
@@ -53,10 +53,10 @@ async function needsEyeCut(e: VideoEntry): Promise<boolean> {
  * with a backup. Such a preview stays: Generate all, the hottest-moment
  * setting and the VR re-cuts leave it alone. A VR one is cut again at the
  * same second, one eye, should it turn out to show both; with the cache
- * gone (a backup restored elsewhere) it is taken again at that second.
+ * gone (a backup restored elsewhere) it is taken again at that second. A
+ * picture from a file can't be taken again, so a backup carries it too.
  */
-const pickKey = (e: VideoEntry) => `thumbAt:${e.name}`
-const PICKED_IMAGE = -1
+const pickKey = (e: VideoEntry) => `${PICKED_THUMB_PREFIX}${e.name}`
 
 async function pickedAt(e: VideoEntry): Promise<number | undefined> {
   try {

@@ -736,6 +736,14 @@ all keep. There's no fixed limit beyond the browser's own quota (a share of
 the free disk), but keep it to what the plugin needs. It goes when the
 plugin is removed.
 
+**In a backup** _(playhound 2.4.6)_. **Backup → Export** takes every plugin's
+settings and storage along (bytes, Blobs and Files as base64, Dates, Maps and
+Sets as what they were), and **Import** writes them back, merged key by key.
+The plugin's code isn't in the file: after a restore its settings and data
+wait until it's installed again. A value with no written form (a folder
+handle, a crypto key) leaves that one key out. The file is the user's to
+keep, but it's plain JSON: `password` fields go in it like any other setting.
+
 ## API 8
 
 API 8 (playhound 2.3.1) adds `library.setCreator(id, name)` (permission
