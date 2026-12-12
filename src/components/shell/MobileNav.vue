@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import MobileSheet from '~/components/shell/MobileSheet.vue'
 import { usePhonePanel } from '~/composables/usePhonePanel'
 import { offeredHere } from '~/lib/android/features'
-import { INSPECTOR_GROUPS, VIEW_GROUPS } from '~/lib/views'
+import { INSPECTOR_GROUPS, isFloatingId, VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -44,8 +44,8 @@ function go(id: ViewId) {
 
 function tool(id: InspectorId | FloatingId) {
   sheet.value = null
-  if (id === 'emulator') {
-    ui.toggleFloating('emulator')
+  if (isFloatingId(id)) {
+    ui.toggleFloating(id)
     return
   }
   if (ui.pinned && ui.pinned !== id)
@@ -121,7 +121,7 @@ const sheetOpen = computed({
           :key="t.id"
           type="button"
           class="mobile-tile"
-          :class="(t.id === 'emulator' ? ui.isFloatingOpen('emulator') : ui.inspector === t.id) ? 'text-accent-300 bg-accent-soft' : ''"
+          :class="(isFloatingId(t.id) ? ui.isFloatingOpen(t.id) : ui.inspector === t.id) ? 'text-accent-300 bg-accent-soft' : ''"
           @click="tool(t.id)"
         >
           <span :class="t.icon" class="text-[22px]" />

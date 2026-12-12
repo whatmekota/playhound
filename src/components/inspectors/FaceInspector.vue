@@ -18,7 +18,9 @@ import { FACE_RATE_MAX, FACE_RATE_MIN } from '~/lib/faceState'
 import { KERFUS_COLORS } from '~/lib/kerfus'
 import { remoteEnabled } from '~/stores/remoteStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useUiStore } from '~/stores/uiStore'
 
+const ui = useUiStore()
 const face = useFaceLink()
 face.watchPreview()
 const cfg = face.settings
@@ -264,20 +266,24 @@ function turnOnRelay() {
     </UiSection>
 
     <!-- ─── Screen face: Kerfus in a window of its own ───────────────────── -->
-    <UiSection title="Screen face" icon="i-carbon-screen" :live="face.screenOpen.value" :summary="face.screenOpen.value ? 'open' : undefined">
+    <UiSection title="Screen face" icon="i-carbon-screen" :live="face.screenOpen.value" :summary="face.windowOpen.value ? 'open' : ui.isFloatingOpen('kerfus') ? 'floating' : undefined">
       <div class="rounded-[var(--radius-lg)] bg-black flex h-[96px] items-center justify-center overflow-hidden">
         <KerfusFace class="h-full" :msg="msg" :edging="edging" :color="screen.color" />
       </div>
       <p class="hint">
-        Kerfus, in a window you can put on a second monitor. It follows the session straight from this window, with no relay
-        or board needed. The desktop app opens it full screen on your other display.
+        Kerfus, in a window you can put on a second monitor, or floating in a corner over the app. It follows the session
+        straight from this window, with no relay or board needed. The desktop app opens the window full screen on your other
+        display.
       </p>
       <div class="flex gap-2 items-center">
-        <UiButton v-if="face.screenOpen.value" size="sm" icon="i-carbon-close" @click="closeFaceWindow">
+        <UiButton v-if="face.windowOpen.value" size="sm" icon="i-carbon-close" @click="closeFaceWindow">
           Close face window
         </UiButton>
         <UiButton v-else size="sm" variant="primary" icon="i-carbon-launch" @click="openFaceWindow">
           Open face window
+        </UiButton>
+        <UiButton size="sm" icon="i-carbon-popup" :active="ui.isFloatingOpen('kerfus')" @click="ui.toggleFloating('kerfus')">
+          {{ ui.isFloatingOpen('kerfus') ? 'Hide' : 'Float' }}
         </UiButton>
         <div class="ml-auto flex gap-1.5" role="radiogroup" aria-label="Colour">
           <button

@@ -3,7 +3,7 @@ import type { FloatingId, InspectorId } from '~/lib/views'
 import { computed } from 'vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { offeredHere } from '~/lib/android/features'
-import { INSPECTOR_GROUPS } from '~/lib/views'
+import { INSPECTOR_GROUPS, isFloatingId } from '~/lib/views'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -37,23 +37,23 @@ function openPlugin(id: string) {
 }
 
 function isOn(id: InspectorId | FloatingId) {
-  return id === 'emulator' ? ui.isFloatingOpen('emulator') : ui.inspector === id || ui.pinned === id
+  return isFloatingId(id) ? ui.isFloatingOpen(id) : ui.inspector === id || ui.pinned === id
 }
 
 function click(id: InspectorId | FloatingId) {
-  if (id === 'emulator')
-    ui.toggleFloating('emulator')
+  if (isFloatingId(id))
+    ui.toggleFloating(id)
   else
     ui.toggleInspector(id)
 }
 
 function pin(id: InspectorId | FloatingId) {
-  if (id !== 'emulator')
+  if (!isFloatingId(id))
     ui.togglePin(id)
 }
 
 /** Small live indicators on rail icons, so state is visible with the drawer shut. */
-const status = computed<Partial<Record<InspectorId | FloatingId, 'ok' | 'info' | 'accent' | null>>>(() => ({
+const status = computed<Partial<Record<string, 'ok' | 'info' | 'accent' | null>>>(() => ({
   device: anyDevice.value ? 'ok' : null,
   motion: motion.running ? 'ok' : null,
   binaural: audio.isPlaying.value ? 'info' : null,

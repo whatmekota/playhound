@@ -23,7 +23,7 @@ import { useSafetyStore } from '~/stores/safetyStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useButtplug } from './useButtplug'
-import { faceScreenOpen, hostFaceScreens, publishFaceFrame } from './useFaceScreen'
+import { faceScreenOpen, faceWindowOpen, hostFaceScreens, publishFaceFrame } from './useFaceScreen'
 import { useHandy } from './useHandy'
 import { useRemoteStatus } from './useRemoteStatus'
 import { analyseActions, scriptAnalysisKey } from './useScriptAnalysis'
@@ -62,8 +62,10 @@ const lastSentAt = ref(0)
 const faceSeenAt = ref(0)
 const now = ref(0)
 const previewers = ref(0)
-/** A face window (useFaceScreen) is open and listening. */
+/** A face (useFaceScreen) is listening: a window of its own, or the floating Kerfus. */
 const screenOpen = ref(false)
+/** A face window of its own is open, for the Face panel's Open / Close button. */
+const windowOpen = ref(false)
 
 let lastSent: FaceMessage | null = null
 let expr: ExprState = initialExprState(0)
@@ -157,6 +159,7 @@ function start() {
 
       // A face window gets every frame: it is local, so there is nothing to save.
       screenOpen.value = faceScreenOpen(t)
+      windowOpen.value = faceWindowOpen(t)
       if (screenOpen.value)
         publishFaceFrame(buildFaceMessage(input, expr.expr), ctl.phase === 'falling' || ctl.phase === 'holding')
 
@@ -173,6 +176,9 @@ function start() {
     }
 
     let timer: ReturnType<typeof setInterval> | null = null
+    // Faces say hello over a BroadcastChannel (a window on a second
+    // monitor, the floating Kerfus); this starts with the shell, so they
+    // are heard whenever the app runs.
     hostFaceScreens(() => {
       screenOpen.value = true
     })
@@ -273,6 +279,7 @@ export function useFaceLink() {
     now,
     faceSeen,
     screenOpen,
+    windowOpen,
     relayConnected: status.connected,
     peers: status.peers,
     watchPreview,

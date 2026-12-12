@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TagCount } from '~/lib/tags'
-import type { AnyViewId } from '~/lib/views'
+import type { AnyViewId, FloatingId } from '~/lib/views'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { computed, nextTick, ref, watch } from 'vue'
 import { showInFolder } from '~/components/library/useEntryActions'
@@ -338,7 +338,7 @@ const views = computed<Item[]>(() => ALL_VIEWS.filter(v => offeredHere(v.id)).ma
     ? ui.view === v.id
     : v.kind === 'inspector'
       ? ui.inspector === v.id || ui.pinned === v.id
-      : ui.isFloatingOpen(v.id as 'emulator')
+      : ui.isFloatingOpen(v.id as FloatingId)
   return {
     id: `view:${v.id}`,
     kind: v.kind === 'view' ? 'view' : 'panel',

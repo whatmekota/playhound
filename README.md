@@ -217,10 +217,11 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 - **Remotes.** Use a phone over Wi-Fi (big buttons, panic in the thumb zone), a
   gamepad, or an [ESP32 "Cheap Yellow Display"](firmware/cyd-face) face that
   watches the session and reacts. The face also comes as Kerfus, the cat robot,
-  and can fill a second monitor instead of a board.
+  and can fill a second monitor, or float in a corner of the app like a
+  streamer's camera, instead of a board.
 - **Plugins.** Extra features from the plugin store (**Settings → Plugins →
   Discover**; GitHub repositories you follow) or a zip. Each says what it needs before you install it, and can add
-  a panel, a full page, commands and shortcuts. The official ones:
+  a panel, a full page, a floating window, commands and shortcuts. The official ones:
   - [playmate](https://github.com/whatmekota/playmate): an AI partner that
     talks, moves the device and can run a whole session.
   - [ph2gether](https://github.com/whatmekota/ph2gether): together mode. Two
@@ -288,7 +289,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | The Handy, over WiFi or Bluetooth                           |                         ✓                          |                                ✓                                |     ✓†      |
 | EroScripts browser, phone remote, CYD face                  |                                                    |                                ✓                                |      ✓      |
 | Streaming from file hosts and yt-dlp sites                  |                                                    |                                ✓                                |      ✓      |
-| Kerfus face on a second monitor                             |                         ✓                          |                                ✓                                |      ✓      |
+| Kerfus face on a second monitor, or floating over the app   |                         ✓                          |                                ✓                                |      ✓      |
 | Remembers your library folder without a click               |                                                    |                                ✓                                |             |
 | Converts videos that can't play here to H.264               |                                                    |                                ✓                                |             |
 | Keeps driving the device while minimised                    |                                                    |                                ✓                                |             |
@@ -383,7 +384,7 @@ Open the **Device** panel (**D**):
 | **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                          |
 | **DG-LAB Coyote 3**      | Experimental and new, not tried on a real box yet: reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                    |
 | **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.          |
-| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 **Connecting the Handy** (firmware 4) in the Device panel's **Handy** tab:
 
@@ -565,6 +566,14 @@ the cat robot. No board? **Face** panel → **Open face window** (or Ctrl+K →
 _Open face window_) shows Kerfus in a window of its own. The desktop app puts
 it full screen on your second display, and it needs no relay or setup.
 
+Or keep Kerfus in a corner of the app, like a streamer's camera: **Kerfus** in
+the right rail, under Device (on a phone, in **Tools**), or **Float** in the
+Face panel. It floats over whichever view is open and shows the same face as the
+face window, rules' lines too. It opens as just the face; point at it for its
+title bar, where the palette button picks its colour and the dot-matrix look
+(the same settings as the face window's). The dot matrix shows once the window
+is wide enough for it.
+
 ### Around the app
 
 - **Left nav:** Player, Library, Playlists, Clips, Media Wall, Slideshow,
@@ -572,6 +581,16 @@ it full screen on your second display, and it needs no relay or setup.
 - **Right rail:** Queue, Scripts, Bookmarks, Device, Motion, Programme, Rules,
   Remote, Face, Binaural, Hypno, Director, Backup, and a button for each plugin
   that has a panel. Middle-click a panel icon to pin it.
+- **Floating windows:** the Emulator, Kerfus, and a plugin's own window (listed
+  after Kerfus under the plugin's name) float over every view, and several can
+  be open at once. Drag one by its title bar, resize it from its corner
+  (double-click the bar for its first size); each comes back where you left it.
+  Kerfus and plugins' windows can hide their title bar (the button beside
+  close) for a cleaner look, like a streamer's camera: it shows again while you
+  point at the window, or for a moment after a tap on a phone. On a phone they
+  float in a corner of the screen (the Emulator can dock instead): drag one and
+  it snaps to the nearest corner, and pinch it or pull its big corner handle to
+  resize it.
 - **Rules:** one trigger, any conditions (all must hold), one or more actions
   and a cooldown each. Five starters come switched off. **Try it now** runs a
   rule's actions straight away, and the panel logs the last 50 firings with
