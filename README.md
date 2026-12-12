@@ -655,7 +655,7 @@ it full screen on your second display, and it needs no relay or setup.
   of day and weekday, heart rate and script pace at a finish. Sessions (start,
   end, edges, finishes, heart rate and pace at those moments) are logged from
   2.2 on, so those findings start then; the rest use everything recorded. A
-  session ends after half an hour with nothing playing.
+  session ends after 15 minutes with nothing playing.
 - **Themes:** dark, light, Catppuccin and Dracula, plus a choice of logos.
   In the desktop app, **Interface size** makes everything up to twice as big,
   for a screen across the room.
