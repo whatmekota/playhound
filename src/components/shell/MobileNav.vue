@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { FloatingId, InspectorId, ViewId } from '~/lib/views'
 import { computed, ref, watch } from 'vue'
+import DownloadsIndicator from '~/components/shell/DownloadsIndicator.vue'
 import MobileSheet from '~/components/shell/MobileSheet.vue'
 import { usePhonePanel } from '~/composables/usePhonePanel'
+import { downloads } from '~/composables/usePostDownload'
 import { offeredHere } from '~/lib/android/features'
+import { downloadsSummary, summaryShort, summaryText } from '~/lib/downloadJobs'
 import { INSPECTOR_GROUPS, VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -98,6 +101,9 @@ const actions = [
   { icon: 'i-carbon-settings', label: 'Settings', run: () => (ui.settingsOpen = true) },
 ]
 
+/** Downloads from posts: a tile in More from the first one until the list is cleared, and a dot on More while one runs or has failed. */
+const dlSummary = computed(() => downloadsSummary(downloads.values()))
+
 function toggleSheet(which: 'tools' | 'more') {
   sheet.value = sheet.value === which ? null : which
 }
@@ -154,6 +160,18 @@ const sheetOpen = computed({
       </div>
       <div class="my-3 divider-y" />
       <div class="mobile-grid">
+        <button
+          v-if="downloads.size"
+          type="button"
+          class="mobile-tile"
+          :aria-label="`Downloads: ${summaryText(dlSummary)}`"
+          data-testid="downloads-tile"
+          @click="sheet = null; ui.downloadsOpen = true"
+        >
+          <DownloadsIndicator :size="24" />
+          <span class="text-[11.5px] leading-tight">Downloads</span>
+          <span v-if="summaryShort(dlSummary)" class="text-[10.5px] leading-none num -mt-0.5" :class="dlSummary.running ? 'text-fg-faint' : 'text-danger'">{{ summaryShort(dlSummary) }}</span>
+        </button>
         <button v-for="a in actions" :key="a.label" type="button" class="mobile-tile" @click="sheet = null; a.run()">
           <span :class="a.icon" class="text-[22px]" />
           <span class="text-[11.5px] leading-tight">{{ a.label }}</span>
@@ -208,6 +226,11 @@ const sheetOpen = computed({
     >
       <span class="i-carbon-overflow-menu-horizontal text-[21px]" />
       <span>More</span>
+      <span
+        v-if="dlSummary.running || dlSummary.failed"
+        class="rounded-full h-1.5 w-1.5 right-[calc(50%-16px)] top-2 absolute"
+        :class="dlSummary.failed ? 'bg-danger' : 'bg-accent'"
+      />
     </button>
   </nav>
 </template>

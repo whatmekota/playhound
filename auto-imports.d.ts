@@ -42,6 +42,7 @@ declare global {
   const bestMoment: typeof import('./src/composables/achievementEvents').bestMoment
   const chapterNameAt: typeof import('./src/composables/useClips').chapterNameAt
   const checkSummary: typeof import('./src/composables/useStreamCheck').checkSummary
+  const clearFinishedDownloads: typeof import('./src/composables/usePostDownload').clearFinishedDownloads
   const clearTapTempo: typeof import('./src/composables/useVideoBeat').clearTapTempo
   const closeFaceWindow: typeof import('./src/composables/useFaceScreen').closeFaceWindow
   const computed: typeof import('vue').computed
@@ -72,6 +73,7 @@ declare global {
   const definePage: typeof import('vue-router/experimental').definePage
   const defineStore: typeof import('pinia').defineStore
   const deleteClip: typeof import('./src/composables/useClips').deleteClip
+  const dismissDownload: typeof import('./src/composables/usePostDownload').dismissDownload
   const dismissToast: typeof import('./src/composables/useToast').dismissToast
   const downloadPost: typeof import('./src/composables/usePostDownload').downloadPost
   const downloadedMarks: typeof import('./src/composables/useDownloaded').downloadedMarks
@@ -209,6 +211,7 @@ declare global {
   const resolveComponent: typeof import('vue').resolveComponent
   const resolveRef: typeof import('@vueuse/core').resolveRef
   const resolveStream: typeof import('./src/composables/useStreams').resolveStream
+  const retryDownload: typeof import('./src/composables/usePostDownload').retryDownload
   const routesAudio: typeof import('./src/composables/useVideoBeat').routesAudio
   const saveLoopAsClip: typeof import('./src/composables/useClips').saveLoopAsClip
   const saveScriptBeside: typeof import('./src/composables/useScriptSave').saveScriptBeside
@@ -653,6 +656,7 @@ declare module 'vue' {
     readonly bestMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['bestMoment']>
     readonly chapterNameAt: UnwrapRef<typeof import('./src/composables/useClips')['chapterNameAt']>
     readonly checkSummary: UnwrapRef<typeof import('./src/composables/useStreamCheck')['checkSummary']>
+    readonly clearFinishedDownloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['clearFinishedDownloads']>
     readonly clearTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['clearTapTempo']>
     readonly closeFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['closeFaceWindow']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
@@ -683,6 +687,7 @@ declare module 'vue' {
     readonly definePage: UnwrapRef<typeof import('vue-router/experimental')['definePage']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly deleteClip: UnwrapRef<typeof import('./src/composables/useClips')['deleteClip']>
+    readonly dismissDownload: UnwrapRef<typeof import('./src/composables/usePostDownload')['dismissDownload']>
     readonly dismissToast: UnwrapRef<typeof import('./src/composables/useToast')['dismissToast']>
     readonly downloadPost: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloadPost']>
     readonly downloadedMarks: UnwrapRef<typeof import('./src/composables/useDownloaded')['downloadedMarks']>
@@ -820,6 +825,7 @@ declare module 'vue' {
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveStream: UnwrapRef<typeof import('./src/composables/useStreams')['resolveStream']>
+    readonly retryDownload: UnwrapRef<typeof import('./src/composables/usePostDownload')['retryDownload']>
     readonly routesAudio: UnwrapRef<typeof import('./src/composables/useVideoBeat')['routesAudio']>
     readonly saveLoopAsClip: UnwrapRef<typeof import('./src/composables/useClips')['saveLoopAsClip']>
     readonly saveScriptBeside: UnwrapRef<typeof import('./src/composables/useScriptSave')['saveScriptBeside']>

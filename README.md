@@ -517,6 +517,13 @@ hold several) and a quality, then:
   with its own axes, and they show as takes of the video in the Scripts
   panel; a version with no label becomes `Name (alt 2)`. Nothing is
   overwritten: a name that is taken gets ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
+- **Downloads** keeps track of them. From the first download on, it sits at
+  the bottom of the nav (on a phone, under **More**, which gets a dot while one
+  runs or has failed), with a ring that fills as they go; it is also in
+  **Ctrl+K**. It lists the running downloads with how far each has got and a
+  Cancel, the failed ones with the reason and **Retry**, and the finished ones
+  until you clear them. The list lasts until playhound restarts; the posts you
+  downloaded from stay marked either way.
 
 Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
 

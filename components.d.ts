@@ -37,6 +37,8 @@ declare module 'vue' {
     DeleteEntriesModal: typeof import('./src/components/library/DeleteEntriesModal.vue')['default']
     DeviceInspector: typeof import('./src/components/inspectors/DeviceInspector.vue')['default']
     DirectorInspector: typeof import('./src/components/inspectors/DirectorInspector.vue')['default']
+    DownloadsIndicator: typeof import('./src/components/shell/DownloadsIndicator.vue')['default']
+    DownloadsModal: typeof import('./src/components/shell/DownloadsModal.vue')['default']
     EdgeBadge: typeof import('./src/components/player/EdgeBadge.vue')['default']
     EdgeSettings: typeof import('./src/components/shell/EdgeSettings.vue')['default']
     EntryInfoModal: typeof import('./src/components/library/EntryInfoModal.vue')['default']

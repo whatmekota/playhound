@@ -20,7 +20,7 @@ import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useLikes } from '~/composables/useLikes'
-import { downloadPost, downloads, saveSubtitlesBeside } from '~/composables/usePostDownload'
+import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
@@ -1671,7 +1671,7 @@ async function download(topic: ESTopic, link: VideoLink) {
   const subs = subtitlesFor(topic, link, chosen)
   const title = chosenTitle(link, topic.title)
   const key = dlKey(link)
-  const job = await downloadPost({
+  await downloadPost({
     subtitles: subs.length ? { filenames: subs.map(s => s.filename), fetch: () => fetchSubtitles(subs) } : undefined,
     key,
     title,
@@ -1690,22 +1690,21 @@ async function download(topic: ESTopic, link: VideoLink) {
     topicId: topic.id,
     topicTitle: topic.title,
     topicImage: topic.image_url ?? undefined,
+    // Here and after a retry from the Downloads list, where the job stays listed until cleared.
+    onEnd: (job) => {
+      if (job.phase === 'done') {
+        countMoment('download')
+        toast.success(chosen.length ? `Saved with ${chosen.length} script${chosen.length === 1 ? '' : 's'}` : 'Saved', {
+          detail: `${title} · in ${job.folder}`,
+          icon: 'i-carbon-download',
+          key: `es-dl-${key}`,
+        })
+      }
+      else {
+        toast.error('Could not save that', { detail: job.error, key: `es-dl-${key}`, action: { label: 'Downloads', run: () => (ui.downloadsOpen = true) } })
+      }
+    },
   })
-  if (job.phase === 'done') {
-    countMoment('download')
-    toast.success(chosen.length ? `Saved with ${chosen.length} script${chosen.length === 1 ? '' : 's'}` : 'Saved', {
-      detail: `${title} · in ${job.folder}`,
-      icon: 'i-carbon-download',
-      key: `es-dl-${key}`,
-    })
-    downloads.delete(key)
-  }
-  else if (job.error === 'Cancelled') {
-    downloads.delete(key)
-  }
-  else {
-    toast.error('Could not save that', { detail: job.error, key: `es-dl-${key}` })
-  }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -2499,7 +2498,7 @@ onBeforeUnmount(() => {
                       </div>
 
                       <!-- Saving -->
-                      <div v-if="dlJob(vl)" class="px-2.5 py-2 border-t border-edge flex flex-col gap-1.5">
+                      <div v-if="dlJob(vl) && dlJob(vl)!.phase !== 'done'" class="px-2.5 py-2 border-t border-edge flex flex-col gap-1.5">
                         <div class="text-[11.5px] flex gap-2 items-center">
                           <span class="flex-1 truncate" :class="dlJob(vl)!.phase === 'error' ? 'text-danger' : 'text-fg-muted'">
                             <template v-if="dlJob(vl)!.phase === 'scripts'">Fetching the scripts…</template>
@@ -2514,7 +2513,12 @@ onBeforeUnmount(() => {
                           <UiButton v-if="dlActive(vl)" size="xs" variant="ghost" @click="dlJob(vl)!.cancel()">
                             Cancel
                           </UiButton>
-                          <UiIconButton v-else icon="i-carbon-close" label="Dismiss" size="xs" @click="downloads.delete(dlKey(vl))" />
+                          <template v-else>
+                            <UiButton size="xs" variant="ghost" icon="i-carbon-renew" @click="retryDownload(dlKey(vl))">
+                              Retry
+                            </UiButton>
+                            <UiIconButton icon="i-carbon-close" label="Dismiss" size="xs" @click="dismissDownload(dlKey(vl))" />
+                          </template>
                         </div>
                         <UiProgress v-if="dlActive(vl)" :value="dlJob(vl)!.phase === 'video' && dlJob(vl)!.total ? dlJob(vl)!.received / dlJob(vl)!.total! : undefined" />
                       </div>
