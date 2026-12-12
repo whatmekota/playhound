@@ -1,3 +1,5 @@
+import type { HotkeyId } from './hotkeys'
+
 /**
  * Everything the shell can show, in one registry.
  *
@@ -41,8 +43,8 @@ export interface ViewDef<Id extends AnyViewId = AnyViewId> {
   icon: string
   /** One line, shown in tooltips and the command palette. */
   hint: string
-  /** Keyboard shortcut shown next to it, if it has one. */
-  kbd?: string
+  /** The shortcut that opens it (lib/hotkeys), shown next to it with the key it is on now. */
+  hotkey?: HotkeyId
 }
 
 export interface ViewGroup<Id extends AnyViewId = AnyViewId> {
@@ -57,9 +59,9 @@ export const VIEW_GROUPS: ViewGroup<ViewId>[] = [
     id: 'watch',
     label: 'Watch',
     items: [
-      { id: 'player', kind: 'view', label: 'Player', icon: 'i-carbon-play-filled-alt', hint: 'The video and its script', kbd: '1' },
-      { id: 'library', kind: 'view', label: 'Library', icon: 'i-carbon-video-chat', hint: 'Browse videos and matched scripts', kbd: '2' },
-      { id: 'playlists', kind: 'view', label: 'Playlists', icon: 'i-carbon-list', hint: 'Saved and smart playlists', kbd: '3' },
+      { id: 'player', kind: 'view', label: 'Player', icon: 'i-carbon-play-filled-alt', hint: 'The video and its script', hotkey: 'view-player' },
+      { id: 'library', kind: 'view', label: 'Library', icon: 'i-carbon-video-chat', hint: 'Browse videos and matched scripts', hotkey: 'view-library' },
+      { id: 'playlists', kind: 'view', label: 'Playlists', icon: 'i-carbon-list', hint: 'Saved and smart playlists', hotkey: 'view-playlists' },
       { id: 'clips', kind: 'view', label: 'Clips', icon: 'i-carbon-cut', hint: 'Saved A–B loops, and lists of them to play back to back' },
     ],
   },
@@ -90,7 +92,7 @@ export const INSPECTOR_GROUPS: ViewGroup<InspectorId | FloatingId>[] = [
     id: 'browse',
     label: 'Browse',
     items: [
-      { id: 'library-panel', kind: 'inspector', label: 'Library', icon: 'i-carbon-video-chat', hint: 'Browse the library beside the video', kbd: 'L' },
+      { id: 'library-panel', kind: 'inspector', label: 'Library', icon: 'i-carbon-video-chat', hint: 'Browse the library beside the video', hotkey: 'library-panel' },
       { id: 'playlists-panel', kind: 'inspector', label: 'Playlists', icon: 'i-carbon-list', hint: 'Browse playlists beside the video' },
     ],
   },
@@ -98,7 +100,7 @@ export const INSPECTOR_GROUPS: ViewGroup<InspectorId | FloatingId>[] = [
     id: 'playback',
     label: 'Playback',
     items: [
-      { id: 'queue', kind: 'inspector', label: 'Queue', icon: 'i-carbon-list-boxes', hint: 'Now playing, up next and history', kbd: 'Q' },
+      { id: 'queue', kind: 'inspector', label: 'Queue', icon: 'i-carbon-list-boxes', hint: 'Now playing, up next and history', hotkey: 'queue' },
       { id: 'scripts', kind: 'inspector', label: 'Scripts', icon: 'i-carbon-chart-line-data', hint: 'Loaded funscript axes' },
       { id: 'bookmarks', kind: 'inspector', label: 'Bookmarks', icon: 'i-carbon-bookmark', hint: 'Marked positions (B to add)' },
     ],
@@ -107,7 +109,7 @@ export const INSPECTOR_GROUPS: ViewGroup<InspectorId | FloatingId>[] = [
     id: 'device',
     label: 'Device',
     items: [
-      { id: 'device', kind: 'inspector', label: 'Device', icon: 'i-carbon-plug', hint: 'Serial / Intiface connection and axes', kbd: 'D' },
+      { id: 'device', kind: 'inspector', label: 'Device', icon: 'i-carbon-plug', hint: 'Serial / Intiface connection and axes', hotkey: 'device' },
       { id: 'motion', kind: 'inspector', label: 'Motion', icon: 'i-carbon-wave-height', hint: 'What drives the device: script, session, beat or manual' },
       { id: 'emulator', kind: 'floating', label: 'Emulator', icon: 'i-carbon-cube', hint: 'Floating OSR preview over any view' },
       { id: 'remote', kind: 'inspector', label: 'Remote', icon: 'i-carbon-mobile', hint: 'Control playback from your phone' },

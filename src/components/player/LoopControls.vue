@@ -12,6 +12,7 @@ import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { isTouchOnly } from '~/lib/platform'
 import { formatTime } from '~/lib/time'
 import { useClipRunStore } from '~/stores/clipRunStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 
@@ -25,6 +26,7 @@ import { usePlayerStore } from '~/stores/playerStore'
  */
 defineProps<{ inline?: boolean }>()
 
+const hotkeys = useHotkeyStore()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const loop = useLoopSection()
@@ -168,7 +170,7 @@ function loopChapter() {
       >
         <span class="text-left flex-1 truncate">{{ savedClip ? 'Saved as a clip' : 'Save as clip' }}</span>
         <span v-if="savedClip" class="text-[11.5px] opacity-70 truncate">{{ savedClip.label }}</span>
-        <span v-else-if="!isTouchOnly" class="text-[11px] font-mono opacity-60">⇧B</span>
+        <span v-else-if="!isTouchOnly && hotkeys.tip('save-clip')" class="text-[11px] font-mono opacity-60">{{ hotkeys.tip('save-clip') }}</span>
       </UiButton>
 
       <div class="flex gap-1 items-center">

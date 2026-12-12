@@ -18,6 +18,7 @@ import { formatTime } from '~/lib/time'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useClipStore } from '~/stores/clipStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -26,6 +27,7 @@ import MarksList from './MarksList.vue'
 const bookmarks = useBookmarkStore()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
+const hotkeys = useHotkeyStore()
 const ui = useUiStore()
 
 // ─── Lists ────────────────────────────────────────────────────────────────────
@@ -157,7 +159,7 @@ function loopClip(c: Clip) {
             </p>
           </div>
           <UiButton
-            v-tip="{ text: 'Bookmark the current moment', kbd: 'B' }"
+            v-tip="{ text: 'Bookmark the current moment', kbd: hotkeys.tip('bookmark') }"
             variant="primary"
             icon="i-carbon-bookmark-add"
             :disabled="!videoName"
@@ -213,13 +215,19 @@ function loopClip(c: Clip) {
             Tap Add while watching to mark the moment, then tap a bookmark to jump straight back to it.
           </p>
           <p v-else class="text-[12.5px] text-fg-muted leading-relaxed">
-            Press <UiKbd>B</UiKbd> while watching to mark the moment, then click a bookmark to jump straight back to it.
+            <template v-if="hotkeys.say('bookmark')">
+              Press <UiKbd>{{ hotkeys.say('bookmark') }}</UiKbd>
+            </template>
+            <template v-else>
+              Click Add
+            </template>
+            while watching to mark the moment, then click a bookmark to jump straight back to it.
           </p>
         </template>
       </UiEmpty>
 
       <p v-else-if="!list.length" class="hint px-4 pt-3">
-        No bookmarks yet. {{ isTouchOnly ? 'Tap Add to mark a moment.' : 'Press B to mark a moment.' }}
+        No bookmarks yet. {{ isTouchOnly ? 'Tap Add to mark a moment.' : hotkeys.say('bookmark') ? `Press ${hotkeys.say('bookmark')} to mark a moment.` : 'Click Add to mark a moment.' }}
       </p>
 
       <TransitionGroup v-if="videoName && list.length" name="t-list" tag="div" class="p-2 flex flex-col relative">

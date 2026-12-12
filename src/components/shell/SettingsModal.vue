@@ -30,6 +30,7 @@ import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
 import { buildActivity, DEFAULT_CLIENT_ID, DEFAULT_PRESENCE, isClientId, PRESENCE_PLACEHOLDERS } from '~/lib/presence'
 import { retakeScriptedThumbs, thumbsHot } from '~/lib/thumbs'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { SUBTITLE_DEFAULTS, useSubtitleStore } from '~/stores/subtitleStore'
@@ -118,6 +119,7 @@ function addPlaceholder(key: string) {
   presence.value.state = `${presence.value.state} ${placeholderText(key)}`.trim()
 }
 const safety = useSafetyStore()
+const hotkeys = useHotkeyStore()
 const library = useLibraryStore()
 
 // Five quick clicks on the mark in About: the party (src/lib/party.ts).
@@ -665,8 +667,12 @@ function runSetup() {
                     Stops the device, pauses video and audio and covers the screen with a plain clock.
                     Press it again to put everything back exactly as it was.
                   </span>
-                  <span class="text-[12px] text-fg-muted flex gap-1.5 items-center">
-                    <UiKbd>Esc</UiKbd> or <UiKbd>`</UiKbd> anywhere
+                  <span class="text-[12px] text-fg-muted flex flex-wrap gap-1.5 items-center">
+                    <template v-for="(k, i) in hotkeys.shown('panic')" :key="i">
+                      <span v-if="i">or</span>
+                      <UiKbd>{{ k.join(' + ') }}</UiKbd>
+                    </template>
+                    anywhere
                   </span>
                 </div>
               </div>

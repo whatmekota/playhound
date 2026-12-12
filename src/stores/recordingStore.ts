@@ -17,6 +17,7 @@ import { createSteadyClock } from '~/lib/steadyClock'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from './audio'
 import { useDeviceStore } from './deviceStore'
+import { useHotkeyStore } from './hotkeyStore'
 import { useLibraryStore } from './libraryStore'
 import { useMotionStore } from './motionStore'
 import { usePlaybackStore } from './playbackStore'
@@ -185,8 +186,9 @@ export const useRecordingStore = defineStore('recording', () => {
     setAxisTap(onCommand)
     raf = requestFrame(frame)
     recording.value = true
+    const stopKey = useHotkeyStore().say('record')
     toast('Recording', {
-      detail: mode.value === 'video' ? 'In time with the video · Shift + C stops' : 'Shift + C stops',
+      detail: [mode.value === 'video' && 'In time with the video', stopKey && `${stopKey} stops`].filter(Boolean).join(' · ') || undefined,
       icon: 'i-carbon-recording-filled',
       key: 'rec',
     })

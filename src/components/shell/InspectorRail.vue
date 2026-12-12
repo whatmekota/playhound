@@ -5,6 +5,7 @@ import { useAnyDevice } from '~/composables/useAnyDevice'
 import { offeredHere } from '~/lib/android/features'
 import { INSPECTOR_GROUPS } from '~/lib/views'
 import { useAudioStore } from '~/stores/audio'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePluginStore } from '~/stores/pluginStore'
 import { useProgrammeStore } from '~/stores/programmeStore'
@@ -18,6 +19,7 @@ const audio = useAudioStore()
 const queue = useQueueStore()
 const programme = useProgrammeStore()
 const pluginStore = usePluginStore()
+const hotkeys = useHotkeyStore()
 /** A plugin's own status (ui.status), as a dot on its button. */
 const NOTE_DOT = { ok: 'bg-ok', warn: 'bg-warn', error: 'bg-danger', busy: 'bg-accent', neutral: 'bg-fg-faint' } as const
 
@@ -73,7 +75,7 @@ const upcomingCount = computed(() => queue.upcoming.length)
       <button
         v-for="item in group.items"
         :key="item.id"
-        v-tip="{ text: item.label + (item.kind === 'inspector' ? ' · middle-click to pin' : ''), kbd: item.kbd, placement: 'left' }"
+        v-tip="{ text: item.label + (item.kind === 'inspector' ? ' · middle-click to pin' : ''), kbd: item.hotkey && hotkeys.tip(item.hotkey), placement: 'left' }"
         type="button"
         class="group focusable rounded-[var(--radius-md)] flex shrink-0 h-9 w-9 transition-colors items-center justify-center relative"
         :class="isOn(item.id)

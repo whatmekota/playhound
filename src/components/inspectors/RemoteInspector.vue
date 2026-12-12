@@ -3,9 +3,11 @@ import { computed, nextTick } from 'vue'
 import { RC_PORT, remoteRoom, remoteUrl } from '~/composables/useRemoteLink'
 import { useRemoteStatus } from '~/composables/useRemoteStatus'
 import { toast } from '~/composables/useToast'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { remoteEnabled, remotePad } from '~/stores/remoteStore'
 
+const hotkeys = useHotkeyStore()
 const status = useRemoteStatus()
 const motion = useMotionStore()
 
@@ -204,7 +206,9 @@ const CAN_DO = [
           <p class="hint">
             While a finger is on the pad the device follows it, over a playing script too, within
             the speed limit, the intensity knob and edges. Lifting it hands back to what was
-            playing. <UiKbd>Shift+C</UiKbd> records it as a script.
+            playing.<template v-if="hotkeys.say('record')">
+              <UiKbd>{{ hotkeys.say('record') }}</UiKbd> records it as a script.
+            </template>
           </p>
         </UiSection>
       </div>

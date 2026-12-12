@@ -22,10 +22,10 @@ import { MOODS } from '~/lib/sessionMoods'
 import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { ALL_VIEWS } from '~/lib/views'
-import { kbdKeys } from '~/plugins/shortcuts'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useClipStore } from '~/stores/clipStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -52,6 +52,7 @@ import { useUiStore } from '~/stores/uiStore'
 const emit = defineEmits<{ openFile: [] }>()
 
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 const session = useSessionActions()
 const control = useSessionControlStore()
 const player = usePlayerStore()
@@ -93,8 +94,6 @@ interface Item {
   entry?: VideoEntry
   run: (opts: { shift: boolean }) => void
 }
-
-const keys = (s?: string) => s ? s.split(' ') : undefined
 
 function panic() {
   useSafetyStore().toggle()
@@ -151,18 +150,18 @@ const commands = computed<Item[]>(() => {
       label: player.isPlaying ? 'Pause' : 'Play',
       icon: player.isPlaying ? 'i-carbon-pause-filled' : 'i-carbon-play-filled-alt',
       keywords: 'play pause resume toggle',
-      kbd: ['Space'],
+      kbd: hotkeys.capsOf('play-pause'),
       run: () => playback.togglePlay(),
     },
     { id: 'cmd:play-link', kind: 'command', label: 'Play a link…', hint: 'Pixeldrain, Gofile, MEGA, Iwara and more', icon: 'i-carbon-link', keywords: 'url stream pixeldrain gofile mega iwara rule34video pmvhaven pornhub twitter yt-dlp paste', run: () => { ui.playLinkOpen = true } },
     { id: 'cmd:face-window', kind: 'command', label: 'Open face window', hint: 'Kerfus on a second screen', icon: 'i-carbon-screen', keywords: 'kerfus face cat second monitor screen display', run: openFaceWindow },
-    { id: 'cmd:next', kind: 'command', label: 'Next video', icon: 'i-carbon-skip-forward', keywords: 'skip forward', kbd: ['N'], run: () => void playback.next() },
-    loaded && { id: 'cmd:prev', kind: 'command', label: 'Previous video', icon: 'i-carbon-skip-back', keywords: 'back restart', kbd: ['P'], run: () => void playback.prev() },
-    has && { id: 'cmd:random', kind: 'command', label: 'Random scripted video', icon: 'i-carbon-shuffle', keywords: 'surprise any', kbd: ['R'], run: () => {
+    { id: 'cmd:next', kind: 'command', label: 'Next video', icon: 'i-carbon-skip-forward', keywords: 'skip forward', kbd: hotkeys.capsOf('next'), run: () => void playback.next() },
+    loaded && { id: 'cmd:prev', kind: 'command', label: 'Previous video', icon: 'i-carbon-skip-back', keywords: 'back restart', kbd: hotkeys.capsOf('prev'), run: () => void playback.prev() },
+    has && { id: 'cmd:random', kind: 'command', label: 'Random scripted video', icon: 'i-carbon-shuffle', keywords: 'surprise any', kbd: hotkeys.capsOf('random'), run: () => {
       ui.openView('player')
       void playback.random()
     } },
-    { id: 'cmd:shuffle', kind: 'command', label: queue.shuffle ? 'Turn shuffle off' : 'Turn shuffle on', icon: 'i-carbon-shuffle', keywords: 'shuffle random order', kbd: ['Shift', 'S'], on: queue.shuffle, run: () => playback.toggleShuffle() },
+    { id: 'cmd:shuffle', kind: 'command', label: queue.shuffle ? 'Turn shuffle off' : 'Turn shuffle on', icon: 'i-carbon-shuffle', keywords: 'shuffle random order', kbd: hotkeys.capsOf('shuffle'), on: queue.shuffle, run: () => playback.toggleShuffle() },
     {
       id: 'cmd:repeat',
       kind: 'command',
@@ -170,16 +169,16 @@ const commands = computed<Item[]>(() => {
       hint: { off: 'Now off', all: 'Now repeating all', one: 'Now repeating one' }[queue.repeatMode],
       icon: queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat',
       keywords: 'loop repeat one all',
-      kbd: ['Shift', 'R'],
+      kbd: hotkeys.capsOf('repeat'),
       on: queue.repeatMode !== 'off',
       run: () => playback.cycleRepeat(),
     },
-    loaded && { id: 'cmd:mute', kind: 'command', label: player.isMuted ? 'Unmute' : 'Mute', icon: player.isMuted ? 'i-carbon-volume-up' : 'i-carbon-volume-mute', keywords: 'sound audio volume', kbd: ['M'], run: () => playback.toggleMute() },
-    loaded && { id: 'cmd:fullscreen', kind: 'command', label: 'Toggle fullscreen', icon: 'i-carbon-fit-to-screen', keywords: 'full screen maximise maximize', kbd: ['F'], run: () => {
+    loaded && { id: 'cmd:mute', kind: 'command', label: player.isMuted ? 'Unmute' : 'Mute', icon: player.isMuted ? 'i-carbon-volume-up' : 'i-carbon-volume-mute', keywords: 'sound audio volume', kbd: hotkeys.capsOf('mute'), run: () => playback.toggleMute() },
+    loaded && { id: 'cmd:fullscreen', kind: 'command', label: 'Toggle fullscreen', icon: 'i-carbon-fit-to-screen', keywords: 'full screen maximise maximize', kbd: hotkeys.capsOf('fullscreen'), run: () => {
       ui.openView('player')
       playback.toggleFullscreen()
     } },
-    !!current && { id: 'cmd:star', kind: 'command', label: current.starred ? 'Unstar current video' : 'Star current video', icon: current.starred ? 'i-carbon-star-filled' : 'i-carbon-star', keywords: 'favourite favorite like', kbd: ['S'], on: current.starred, run: starCurrent },
+    !!current && { id: 'cmd:star', kind: 'command', label: current.starred ? 'Unstar current video' : 'Star current video', icon: current.starred ? 'i-carbon-star-filled' : 'i-carbon-star', keywords: 'favourite favorite like', kbd: hotkeys.capsOf('star'), on: current.starred, run: starCurrent },
     // With an audio file: what the stage shows.
     ...(player.audioOnly && loaded
       ? AUDIO_VISUALS.map<Item>(v => ({ id: `cmd:audio-visual:${v.value}`, kind: 'command', label: `Show with the track: ${v.label}`, hint: v.hint, icon: v.icon, keywords: 'audio visual stage slideshow wall hypno cover picture', on: audioVisual.value === v.value, run: () => {
@@ -194,8 +193,8 @@ const commands = computed<Item[]>(() => {
           ui.openView('player')
         } }))
       : []),
-    loaded && { id: 'cmd:bookmark', kind: 'command', label: 'Add bookmark here', icon: 'i-carbon-bookmark-add', keywords: 'mark position', kbd: ['B'], run: addBookmark },
-    loaded && player.hasLoop && { id: 'cmd:save-clip', kind: 'command', label: 'Save the A–B loop as a clip', icon: 'i-carbon-cut', keywords: 'clip loop ab a-b keep compilation', kbd: ['Shift', 'A'], run: () => void saveLoopAsClip() },
+    loaded && { id: 'cmd:bookmark', kind: 'command', label: 'Add bookmark here', icon: 'i-carbon-bookmark-add', keywords: 'mark position', kbd: hotkeys.capsOf('bookmark'), run: addBookmark },
+    loaded && player.hasLoop && { id: 'cmd:save-clip', kind: 'command', label: 'Save the A–B loop as a clip', icon: 'i-carbon-cut', keywords: 'clip loop ab a-b keep compilation', kbd: hotkeys.capsOf('save-clip'), run: () => void saveLoopAsClip() },
     clipRun.active && { id: 'cmd:clips-stop', kind: 'command', label: 'Stop playing clips', hint: `Clip ${clipRun.position.at} of ${clipRun.position.of}`, icon: 'i-carbon-stop-filled-alt', keywords: 'clips end compilation', run: () => clipRun.stop() },
     clipStore.clips.length > 0 && { id: 'cmd:clips-play-all', kind: 'command', label: 'Play all clips', hint: 'One after another', icon: 'i-carbon-cut', keywords: 'clips compilation loops back to back', run: () => {
       ui.openView('player')
@@ -238,10 +237,10 @@ const commands = computed<Item[]>(() => {
     loaded && !!current && canPickFrame(current) && { id: 'cmd:frame-preview', kind: 'command', label: 'Use this frame as the video\'s preview', hint: 'Its picture in the library, kept', icon: 'i-carbon-image-search', keywords: 'thumbnail preview picture cover poster frame library card', run: () => void framePreview(current) },
     scripts.hasScripts && { id: 'cmd:share-card', kind: 'command', label: 'Share card…', hint: 'A heatmap picture of the script, for its post', icon: 'i-carbon-image', keywords: 'heatmap image picture png post forum eroscripts export share', run: () => { ui.shareCard = { kind: 'loaded' } } },
     scripts.anyTweaked && { id: 'cmd:reset-tweaks', kind: 'command', label: 'Reset script tweaks', hint: 'Play the script as written', icon: 'i-carbon-reset', keywords: 'invert range speed limit smoothing offset strokes repeat humanise axis', run: () => scripts.resetTweaks() },
-    control.settings.enabled && { id: 'cmd:edge', kind: 'command', label: 'Edge', hint: 'Back everything off, then build again', icon: 'i-carbon-hourglass', keywords: 'close hold stop slow cooldown', kbd: ['E'], run: () => session.edge('ui') },
-    loaded && { id: 'cmd:next-peak', kind: 'command', label: 'Jump to the next peak', icon: 'i-carbon-skip-forward-outline', keywords: 'good part intense fast chapter', kbd: ['G'], run: () => session.nextPeak() },
-    loaded && { id: 'cmd:finish', kind: 'command', label: 'Finish', hint: 'Jump to the most intense part', icon: 'i-carbon-flash', keywords: 'climax end peak best', kbd: ['Shift', 'G'], run: () => session.finish() },
-    loaded && { id: 'cmd:came', kind: 'command', label: 'I came', hint: 'Mark it on this video', icon: 'i-carbon-rain-drop', keywords: 'came cum finished orgasm mark', kbd: ['C'], run: () => session.came() },
+    control.settings.enabled && { id: 'cmd:edge', kind: 'command', label: 'Edge', hint: 'Back everything off, then build again', icon: 'i-carbon-hourglass', keywords: 'close hold stop slow cooldown', kbd: hotkeys.capsOf('edge'), run: () => session.edge('ui') },
+    loaded && { id: 'cmd:next-peak', kind: 'command', label: 'Jump to the next peak', icon: 'i-carbon-skip-forward-outline', keywords: 'good part intense fast chapter', kbd: hotkeys.capsOf('next-peak'), run: () => session.nextPeak() },
+    loaded && { id: 'cmd:finish', kind: 'command', label: 'Finish', hint: 'Jump to the most intense part', icon: 'i-carbon-flash', keywords: 'climax end peak best', kbd: hotkeys.capsOf('finish'), run: () => session.finish() },
+    loaded && { id: 'cmd:came', kind: 'command', label: 'I came', hint: 'Mark it on this video', icon: 'i-carbon-rain-drop', keywords: 'came cum finished orgasm mark', kbd: hotkeys.capsOf('came'), run: () => session.came() },
     {
       id: 'cmd:mood',
       kind: 'command',
@@ -277,14 +276,14 @@ const commands = computed<Item[]>(() => {
       hint: recorder.recording ? 'Then save it or discard it' : 'Save what the device does as a funscript',
       icon: recorder.recording ? 'i-carbon-stop-filled-alt' : 'i-carbon-recording-filled',
       keywords: 'record capture save funscript session take',
-      kbd: ['Shift', 'C'],
+      kbd: hotkeys.capsOf('record'),
       on: recorder.recording,
       run: () => recorder.toggle(),
     },
-    { id: 'cmd:panic', kind: 'command', label: 'Panic', hint: 'Stop everything and cover the screen', icon: 'i-carbon-warning-hex', keywords: 'stop emergency hide boss', kbd: ['Esc'], run: panic },
+    { id: 'cmd:panic', kind: 'command', label: 'Panic', hint: 'Stop everything and cover the screen', icon: 'i-carbon-warning-hex', keywords: 'stop emergency hide boss', kbd: hotkeys.capsOf('panic'), run: panic },
     privacy.enabled && { id: 'cmd:lock', kind: 'command', label: 'Lock now', hint: 'Pauses everything; your PIN opens it again', icon: 'i-carbon-locked', keywords: 'lock pin privacy hide away', run: () => privacy.lockNow() },
     { id: 'cmd:settings', kind: 'command', label: 'Open settings', icon: 'i-carbon-settings', keywords: 'preferences options config', run: () => (ui.settingsOpen = true) },
-    { id: 'cmd:shortcuts', kind: 'command', label: 'Keyboard shortcuts', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys help cheat sheet', kbd: ['?'], run: () => (ui.shortcutsOpen = true) },
+    { id: 'cmd:shortcuts', kind: 'command', label: 'Keyboard shortcuts', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys help cheat sheet shortcuts', kbd: hotkeys.capsOf('help'), run: () => (ui.shortcutsOpen = true) },
     { id: 'cmd:sidebar', kind: 'command', label: ui.navExpanded ? 'Collapse sidebar' : 'Expand sidebar', icon: 'i-carbon-side-panel-open', keywords: 'nav labels navigation', run: () => (ui.navExpanded = !ui.navExpanded) },
     ...THEMES.map<Item>(t => ({
       id: `cmd:theme-${t.id}`,
@@ -328,7 +327,7 @@ const pluginCommands = computed<{ id: string, title: string, items: Item[] }[]>(
     icon: 'i-carbon-application',
     svg: c.icon,
     keywords: p.manifest.name,
-    kbd: c.kbd ? kbdKeys(c.kbd) : undefined,
+    kbd: c.kbd ? hotkeys.caps(c.kbd) : undefined,
     run: () => pluginStore.runCommand(p, c),
   })),
 })))
@@ -345,7 +344,7 @@ const views = computed<Item[]>(() => ALL_VIEWS.filter(v => offeredHere(v.id)).ma
     label: v.label,
     hint: v.hint,
     icon: v.icon,
-    kbd: keys(v.kbd),
+    kbd: v.hotkey && hotkeys.capsOf(v.hotkey),
     on: open,
     meta: v.kind === 'view' ? (open ? 'Showing' : undefined) : open ? 'Open' : v.kind === 'floating' ? 'Window' : 'Panel',
     run: () => {

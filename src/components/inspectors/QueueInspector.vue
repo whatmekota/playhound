@@ -15,12 +15,14 @@ import { toast } from '~/composables/useToast'
 import { formatTotal, scriptBadge } from '~/lib/entryInfo'
 import { ensureDurations, ensureThumb, vLazyThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
 import { useUiStore } from '~/stores/uiStore'
 
+const hotkeys = useHotkeyStore()
 const queue = useQueueStore()
 const playback = usePlaybackStore()
 const player = usePlayerStore()
@@ -144,7 +146,7 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
         <UiIconButton
           icon="i-carbon-shuffle"
           :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'"
-          kbd="Shift S"
+          :kbd="hotkeys.tip('shuffle')"
           :active="queue.shuffle"
           :class="queue.shuffle ? 'text-accent-300' : ''"
           @click="playback.toggleShuffle()"
@@ -152,7 +154,7 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
         <UiIconButton
           :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
           :label="repeatLabel"
-          kbd="Shift R"
+          :kbd="hotkeys.tip('repeat')"
           :active="queue.repeatMode !== 'off'"
           :class="queue.repeatMode !== 'off' ? 'text-accent-300' : ''"
           @click="playback.cycleRepeat()"

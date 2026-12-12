@@ -5,6 +5,7 @@ import { offeredHere } from '~/lib/android/features'
 import { desktop } from '~/lib/browserApi'
 import { MOD_KEY } from '~/lib/platform'
 import { VIEW_GROUPS } from '~/lib/views'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -16,6 +17,7 @@ const ui = useUiStore()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 const pluginStore = usePluginStore()
+const hotkeys = useHotkeyStore()
 /** What this build offers (the Android app leaves a few views out for now). */
 const groups = VIEW_GROUPS.map(g => ({ ...g, items: g.items.filter(i => offeredHere(i.id)) })).filter(g => g.items.length)
 /** The desktop title bar already carries the brand. */
@@ -99,7 +101,7 @@ const pageTitle = (p: (typeof pluginStore.pages)[number]) => p.page?.title || p.
         <button
           v-for="item in group.items"
           :key="item.id"
-          v-tip="ui.navExpanded ? undefined : { text: item.label, kbd: item.kbd, placement: 'right' }"
+          v-tip="ui.navExpanded ? undefined : { text: item.label, kbd: item.hotkey && hotkeys.tip(item.hotkey), placement: 'right' }"
           :data-view="item.id"
           type="button"
           class="group px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-3 h-10 transition-colors items-center relative z-1"
@@ -162,7 +164,7 @@ const pageTitle = (p: (typeof pluginStore.pages)[number]) => p.page?.title || p.
         v-for="a in [
           { icon: 'i-carbon-search', label: 'Search & commands', kbd: `${MOD_KEY} K`, run: () => (ui.paletteOpen = true) },
           { icon: 'i-carbon-document-add', label: 'Open a video', kbd: undefined, run: () => emit('open') },
-          { icon: 'i-carbon-shuffle', label: 'Play something random', kbd: 'R', run: () => playback.random() },
+          { icon: 'i-carbon-shuffle', label: 'Play something random', kbd: hotkeys.tip('random'), run: () => playback.random() },
           { icon: 'i-carbon-settings', label: 'Settings', kbd: undefined, run: () => (ui.settingsOpen = true) },
         ]"
         :key="a.label"

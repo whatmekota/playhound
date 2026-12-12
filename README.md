@@ -923,8 +923,11 @@ Conventions that keep it in one piece:
   what's next.
 - **Every `localStorage` key is registered** in `src/lib/persist.ts`, with
   migrations between schema versions. A test fails if one isn't.
-- **Hotkeys live in `src/lib/hotkeys.ts`.** The cheat sheet renders from that
-  list, so a key can't exist without being documented.
+- **Hotkeys live in `src/lib/hotkeys.ts`.** The cheat sheet, Settings →
+  Keyboard and both key handlers (the shell's and the player's) work from that
+  list, through `hotkeyStore` with the user's keys over the defaults, so a key
+  can't exist without being documented. A tooltip that shows a key asks the
+  store (`hotkeys.tip('next')`) rather than spelling it out.
 - **Logic that can be pure goes in `src/lib/`** and gets tests. Components and
   composables wire it to the clock, the DOM and the devices.
 - **UI uses the primitives in `src/components/ui/`** and the theme tokens in

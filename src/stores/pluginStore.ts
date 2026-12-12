@@ -30,6 +30,7 @@ import { clampLatency } from '~/lib/latency'
 import { soundTrackOf } from '~/lib/mediaSound'
 import { musicScript } from '~/lib/musicScript'
 import { KEYS } from '~/lib/persist'
+import { pluginKey } from '~/lib/playerControls'
 import { intensityBand } from '~/lib/scriptIntensity'
 import { createSteadyClock } from '~/lib/steadyClock'
 import { manualTags, normalizeTags } from '~/lib/tags'
@@ -60,6 +61,7 @@ import { stripCommonRoot, unzip } from '~/plugins/zip'
 import { useAchievementStore } from '~/stores/achievementStore'
 import { useClipStore } from '~/stores/clipStore'
 import { useDeviceStore } from '~/stores/deviceStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -142,6 +144,10 @@ export interface PluginCommand {
   hint?: string
   icon?: string
   kbd: Chord | null
+  /** The keys the plugin asked for, as it gave them, tried in order when it has to find one again. */
+  wanted?: unknown[]
+  /** Its key (or having none) is the user's pick, in Settings → Keyboard: the plugin's own ask doesn't count then. */
+  byUser?: boolean
   /** An on/off command's state, for its button on the player (API 11). */
   pressed?: boolean
   run: () => void | Promise<void>
@@ -724,6 +730,15 @@ export const usePluginStore = defineStore('plugins', () => {
   }
 
   // ─── Commands and their shortcuts ─────────────────────────────────────────
+  //
+  // A command gets the first key it asks for that nobody has: not the
+  // browser, not playhound (with the keys the user set, lib/hotkeys), not a
+  // command the user gave that key to, and not another plugin's command that
+  // got it first. The user's own pick for a command (Settings → Keyboard)
+  // beats all that but playhound's keys: it is the key it gets, or none.
+  // When the user changes keys, settleShortcuts() brings the commands in line.
+
+  const hotkeys = useHotkeyStore()
 
   /** The plugin (by name) whose command has this chord, other than `except`. */
   function shortcutOwner(c: Chord, except: { plugin: string, command: string }): string | null {
@@ -736,6 +751,68 @@ export const usePluginStore = defineStore('plugins', () => {
     }
     return null
   }
+
+  /** Who has this chord, for a plugin's command asking for it; null if it is free. */
+  function keyTaken(c: Chord, plugin: string, command: string): string | null {
+    return reservedBy(c)
+      ?? (hotkeys.ownerOf(c) ? 'playhound' : null)
+      ?? (hotkeys.pickedBy(c, pluginKey(plugin, command)) ? 'another command, in Settings → Keyboard' : null)
+      ?? shortcutOwner(c, { plugin, command })
+  }
+
+  /** The first of the keys a command asks for that is free, or null. */
+  function firstFree(wanted: unknown[], plugin: string, command: string): Chord | null {
+    for (const k of wanted) {
+      const c = parseKbd(k)
+      if (c && !keyTaken(c, plugin, command))
+        return c
+    }
+    return null
+  }
+
+  /** The user's pick for a command, as the key it can have: never one of playhound's. */
+  function userKey(plugin: string, command: string): Chord | null | undefined {
+    const pick = hotkeys.pluginPick(pluginKey(plugin, command))
+    return pick && hotkeys.ownerOf(pick) ? null : pick
+  }
+
+  /**
+   * After the user changed keys: a command they picked a key for has it (or
+   * none); one whose pick they reset asks again for the keys it wanted; and a
+   * command holding a key that is now playhound's or picked for another
+   * command loses it. Nothing else moves, so a plugin's key stays where it
+   * was as long as nobody takes it.
+   */
+  function settleShortcuts() {
+    for (const p of plugins.value) {
+      if (!p.commands.length)
+        continue
+      let changed = false
+      const next = p.commands.map((cmd) => {
+        const pick = userKey(p.manifest.id, cmd.id)
+        let kbd = cmd.kbd
+        let byUser = !!cmd.byUser
+        if (pick !== undefined) {
+          kbd = pick
+          byUser = true
+        }
+        else if (byUser) {
+          byUser = false
+          kbd = firstFree(cmd.wanted ?? [], p.manifest.id, cmd.id)
+        }
+        else if (kbd && (hotkeys.ownerOf(kbd) || hotkeys.pickedBy(kbd, pluginKey(p.manifest.id, cmd.id)))) {
+          kbd = null
+        }
+        if (byUser === !!cmd.byUser && (kbd ? chordId(kbd) : '') === (cmd.kbd ? chordId(cmd.kbd) : ''))
+          return cmd
+        changed = true
+        return { ...cmd, kbd, byUser }
+      })
+      if (changed)
+        p.commands = markRaw(next)
+    }
+  }
+  watch(() => hotkeys.prefs, settleShortcuts, { deep: true })
 
   /** Run a plugin's command, saying so if it fails. */
   function runCommand(p: PluginInfo, cmd: PluginCommand) {
@@ -2079,11 +2156,17 @@ export const usePluginStore = defineStore('plugins', () => {
       let ok = true
       // One key, or several to try in order: the first free one wins.
       const wanted = (Array.isArray(def.kbd) ? def.kbd : [def.kbd]).filter(k => k !== undefined && k !== null && k !== '')
-      if (wanted.length) {
+      // The user picked this command's key (or none) in Settings → Keyboard.
+      const pick = userKey(id, def.id)
+      if (pick !== undefined) {
+        kbd = pick
+        ok = !wanted.length || !!kbd
+      }
+      else if (wanted.length) {
         const why: string[] = []
         for (const k of wanted) {
           const c = parseKbd(k)
-          const taken = c && (reservedBy(c) ?? shortcutOwner(c, { plugin: id, command: def.id }))
+          const taken = c && keyTaken(c, id, def.id)
           if (!c) {
             why.push(`"${String(k)}" is not a shortcut a plugin can have (a letter, digit or F1–F12, with Ctrl, Alt or Shift)`)
           }
@@ -2105,10 +2188,15 @@ export const usePluginStore = defineStore('plugins', () => {
         hint: typeof def.hint === 'string' ? def.hint : undefined,
         icon: typeof def.icon === 'string' ? def.icon : undefined,
         kbd,
+        wanted,
+        byUser: pick !== undefined,
         pressed: typeof def.pressed === 'boolean' ? def.pressed : undefined,
         run: def.run,
       }
       self().commands = markRaw([...self().commands.filter(c => c.id !== def.id), cmd])
+      // The user's pick beats another plugin's command that asked for the same key.
+      if (pick)
+        settleShortcuts()
       return ok
     }
 
@@ -2241,7 +2329,11 @@ export const usePluginStore = defineStore('plugins', () => {
         },
         keyFree(k: string) {
           const c = parseKbd(k)
-          if (!c || reservedBy(c))
+          if (!c || reservedBy(c) || hotkeys.ownerOf(c))
+            return false
+          // A key the user gave another plugin's command; this plugin's own can be moved.
+          const picked = hotkeys.pickedBy(c)
+          if (picked && !picked.startsWith(`${id}/`))
             return false
           // Another plugin's command holding it; its own can be moved.
           const want = chordId(c)

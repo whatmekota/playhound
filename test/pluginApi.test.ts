@@ -92,13 +92,10 @@ describe('plugin shortcuts', () => {
     expect(kbdKeys(parseKbd('shift+alt+ctrl+q')!)).toEqual(['Ctrl', 'Alt', 'Shift', 'Q'])
   })
 
-  it('keeps playhound\'s, the player\'s and the browser\'s keys', () => {
+  // playhound's own keys change with Settings → Keyboard: the plugin store
+  // asks the hotkey store about those (test/hotkeysPlugins.test.ts).
+  it('keeps the browser\'s and the window\'s keys', () => {
     const who = (s: string) => reservedBy(parseKbd(s)!)
-    expect(who('E')).toBe('playhound') // edge
-    expect(who('Shift+G')).toBe('playhound') // finish
-    expect(who('1')).toBe('playhound') // the player view
-    expect(who('F')).toBe('the player')
-    expect(who('Shift+M')).toBe('the player')
     expect(who('Ctrl+C')).toBe('the browser')
     expect(who('Ctrl+Shift+I')).toBe('the browser')
     expect(who('F5')).toBe('the browser')

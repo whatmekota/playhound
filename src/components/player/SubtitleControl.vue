@@ -2,6 +2,7 @@
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import { toast } from '~/composables/useToast'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useSubtitleStore } from '~/stores/subtitleStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -11,6 +12,7 @@ import { useUiStore } from '~/stores/uiStore'
  */
 const subs = useSubtitleStore()
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 
 function onClick(toggleMenu: () => void) {
   if (subs.tracks.length > 1)
@@ -37,7 +39,7 @@ function openSettings(close: () => void) {
       <UiIconButton
         :icon="subs.activeId ? 'i-carbon-closed-caption-filled' : 'i-carbon-closed-caption'"
         :label="subs.active ? `Subtitles: ${subs.active.label}` : subs.tracks.length ? 'Subtitles off' : 'Subtitles'"
-        kbd="V"
+        :kbd="hotkeys.tip('subtitles')"
         size="sm"
         :active="!!subs.activeId || open"
         :class="subs.tracks.length ? '' : 'opacity-60'"
