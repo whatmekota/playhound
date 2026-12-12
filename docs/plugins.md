@@ -96,7 +96,7 @@ Everything else needs none: settings, storage, the panel, commands, styles,
 toasts, `ui.stage / onStageChange / theme / onThemeChange`, `motion.readout`,
 `safety.*`, `webview.available`, `net.socketAvailable`, `http.available /
 url`, _(4)_ `music.analyse` of a file the plugin has, `music.script`, _(5)_ `music.plan`,
-`files.save`, `asset`, `log`, _(6)_ `ui.status`, and `motion.axes` with `player` or `device`, _(7)_ `achievements.*`, and `motion.output / onAxis` with `player` or `device`, _(14)_ `motion.rest` with `player` or `device`. A call outside the list throws an `Error` naming the
+`files.save`, `asset`, `log`, _(6)_ `ui.status`, and `motion.axes` with `player` or `device`, _(7)_ `achievements.*`, and `motion.output / onAxis` with `player` or `device`, _(14)_ `motion.rest` with `player` or `device`, _(15)_ `ui.floating / openFloating / closeFloating / floatingOpen / onFloatingChange`. A call outside the list throws an `Error` naming the
 permission to add.
 
 A first install always shows the list and waits for the user to agree. An
@@ -151,6 +151,7 @@ The full contract, with comments, is in
 | `ui.style(css)`                                                                    | CSS for that DOM. playhound's utility classes aren't available to you; its CSS variables are (`--text`, `--accent`, `--bg-850`, `--border`, `--radius-md`…), so a panel can follow the theme.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `ui.toast / openPanel / openSettings`                                              | small notices, and links into playhound's own UI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `ui.overlay({ mount, interactive })`                                               | a layer over the video, on the full-size player and in fullscreen. Click-through unless `interactive`; to take clicks on a button only, leave it off and give the button `pointer-events: auto`. Not on the mini player (too small, and its controls are there) nor in the pop-out (another window your styles don't reach): `mount` runs again when the full player comes back. _(3)_ The player's bars cover `var(--ph-controls-top)` and `var(--ph-controls-bottom)` of the picture right now (0px when hidden); `bottom: calc(var(--ph-controls-bottom) + 12px)` keeps clear. The player's root (`el.closest('[data-ph-controls]')`) says `shown` or `hidden`. To sit over the picture itself rather than the whole player (a portrait video is pillarboxed), use `var(--ph-picture-left)`, `-top`, `-width` and `-height`, or `player.picture()` / `player.onPicture(fn)`, which give the same rectangle in px with the player's size. |
+| `ui.floating({ title, icon, size, aspect, mount })` _(15)_                         | its own floating window, like the emulator: over every view, moved and resized by the user, remembered. Opened and closed by the user from its button after Kerfus (or with `ui.openFloating / closeFloating`); `mount` runs each time it opens. See [API 15](#api-15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `commands.register({ id, title, hint, icon, kbd, pressed, run }) / unregister(id)` | a command in the palette (Ctrl K), under the plugin's name, and in the shortcuts sheet if it has a key. `kbd` is a letter, digit or F1–F12 with any of Ctrl, Alt, Shift (`"Shift+K"`, `"Alt+2"`). A key playhound, the browser or another plugin uses is refused: `register` returns false, logs why, and adds the command without one. The user can also put it on the player as a button; `pressed` _(11)_ lights an on/off one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `player.state / onChange / script / frame`                                         | what's playing (with its speed, `rate`, and _(3)_ the picture's own `width` and `height` in pixels, so a portrait video is `height > width`; 0 before it loads and for sound alone); what the loaded script is doing now and next; the current picture as a small JPEG                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `player.clock / seek / setRate`                                                    | the playback position in seconds, read off the video when called and steadied (finer than `state().time`, which moves a few times a second); jump; set the speed (the user's own speed setting). What a "watch together" plugin needs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -1088,6 +1089,90 @@ the device moves, and it is there with no device connected. The user can
 change it at any time, so read it when you need it rather than once at the
 start. Write `"api": 14` and `"minPlayhound": "2.4.5"`, or keep an older
 `api` and check that `ctx.motion.rest` is there.
+
+## API 15
+
+API 15 (playhound 2.4.6) gives a plugin a **floating window** of its own,
+like the emulator. It floats over every view. The user drags it by its title
+bar and resizes it from its corner, and it comes back where they left it, at
+the size they left it. On a phone it sits in a corner of the screen and snaps
+to the nearest one when let go. playhound draws the frame (the title bar, its
+close button and the button that hides the bar); the plugin gets a plain
+element filling the rest. **No permission**: it's the plugin's own window, as
+its panel is, which the user opens and closes. (A page and an overlay need
+`stage`; a floating window doesn't.)
+
+- `ui.floating({ title, icon, size, aspect, mount })` registers it, and
+  returns a remover that also closes it. One per plugin: calling it again
+  replaces it, and an open window shows the new one.
+  - `title`: the bar's text; the plugin's name if absent.
+  - `icon`: an inline SVG in `currentColor`, about 16×16, as a panel's.
+  - `size`: `{ w, h }`, what `el` measures when the window first opens, in
+    CSS px (90 to 1600 each); 280×200 if absent. The user resizes it after.
+  - `aspect`: width ÷ height of `el` (`16 / 9`, `1`…, from 0.2 to 5), kept
+    while the user resizes; with it, the height follows `size.w`. Free without.
+  - `mount(el)`: build the window's DOM; it runs each time the window opens,
+    and the function it returns each time the window closes.
+- **Registering doesn't open it.** The user opens and closes it with its
+  button: in the right rail after Kerfus, under the plugin's name (on a phone,
+  in **Tools**), and in Ctrl+K. `ui.openFloating()` and `ui.closeFloating()` do
+  the same from the plugin. Open it when the user asks for it, not at startup.
+  `openFloating` does nothing until `floating` has registered a window.
+- `ui.floatingOpen()` says whether it's open now. `ui.onFloatingChange(fn)`
+  calls `fn(open)` each time it opens or closes, by the user or the plugin,
+  for a toggle of your own; it returns an unsubscribe.
+- **Remembered.** Left open, it opens again after a restart, once the plugin
+  has started and registered it. Switching the plugin off, or removing it,
+  closes it and takes it away.
+
+`el` fills the window under the title bar and changes size when the user
+resizes it: lay it out with `position: absolute; inset: 0` or `height: 100%`,
+and watch it with a `ResizeObserver` if you draw on a canvas. The user can
+hide the title bar; then `el` keeps its size and the bar shows over its top
+36 px while the pointer is over the window, so keep what matters clear of the
+top edge. While the user drags or resizes the window, `el` gets no pointer
+events.
+
+```json
+{ "id": "my-avatar", "name": "My avatar", "version": "1.0.0", "api": 15, "minPlayhound": "2.4.6" }
+```
+
+```js
+export default function activate(ctx) {
+  // Absent on a playhound without API 15: look before using it
+  if (typeof ctx.ui.floating !== 'function')
+    return
+  ctx.ui.floating({
+    title: 'Avatar',
+    icon: AVATAR_SVG,
+    size: { w: 240, h: 320 },
+    mount(el) {
+      const canvas = document.createElement('canvas')
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'
+      el.append(canvas)
+      const ro = new ResizeObserver(() => draw(canvas))
+      ro.observe(el)
+      return () => ro.disconnect() // the window closed
+    },
+  })
+  // A button of its own in its panel, that follows the window
+  ctx.ui.panel({
+    title: 'My avatar',
+    mount(el) {
+      const button = document.createElement('button')
+      const show = open => (button.textContent = open ? 'Hide the avatar' : 'Show the avatar')
+      button.onclick = () => (ctx.ui.floatingOpen() ? ctx.ui.closeFloating() : ctx.ui.openFloating())
+      show(ctx.ui.floatingOpen())
+      el.append(button)
+      return ctx.ui.onFloatingChange(show) // unsubscribed when the panel closes
+    },
+  })
+}
+```
+
+Write `"api": 15` and `"minPlayhound": "2.4.6"` for a plugin that needs the
+window, or keep an older `api` and check that `ctx.ui.floating` is there, as
+above.
 
 ## An example
 

@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import MobileSheet from '~/components/shell/MobileSheet.vue'
 import { usePhonePanel } from '~/composables/usePhonePanel'
 import { offeredHere } from '~/lib/android/features'
-import { INSPECTOR_GROUPS, isFloatingId, VIEW_GROUPS } from '~/lib/views'
+import { INSPECTOR_GROUPS, isFloatingId, pluginFloatingId, VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -137,6 +137,19 @@ const sheetOpen = computed({
           <span v-if="p.panel?.icon" class="plugin-icon text-[22px]" v-html="p.panel.icon" />
           <span v-else class="i-carbon-application text-[22px]" />
           <span class="text-[11.5px] leading-tight">{{ p.panel?.title || p.manifest.name }}</span>
+        </button>
+        <!-- Plugins' floating windows (API 15), under each plugin's name -->
+        <button
+          v-for="p in pluginStore.floatings"
+          :key="`w:${p.manifest.id}`"
+          type="button"
+          class="mobile-tile"
+          :class="ui.isFloatingOpen(pluginFloatingId(p.manifest.id)) ? 'text-accent-300 bg-accent-soft' : ''"
+          @click="tool(pluginFloatingId(p.manifest.id))"
+        >
+          <span v-if="p.floating?.icon" class="plugin-icon text-[22px]" v-html="p.floating.icon" />
+          <span v-else class="i-carbon-application text-[22px]" />
+          <span class="text-[11.5px] leading-tight">{{ p.manifest.name }}</span>
         </button>
       </div>
     </template>

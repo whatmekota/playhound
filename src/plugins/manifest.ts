@@ -30,10 +30,10 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * user's clips and clip lists; 10 whether edges are on; 11 the intensity knob
  * past 100%, and commands as buttons on the player; 12 moving the stroke
  * point by point (motion.direct); 13 the extra axes, driven live; 14 the
- * user's rest position on every axis. Plugins written for older ones run as
- * before.
+ * user's rest position on every axis; 15 a floating window of its own
+ * (ui.floating). Plugins written for older ones run as before.
  */
-export const PLUGIN_API = 14
+export const PLUGIN_API = 15
 
 export interface PermissionInfo {
   id: PluginPermission

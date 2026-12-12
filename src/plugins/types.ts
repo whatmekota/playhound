@@ -192,6 +192,28 @@ export interface PanelDef {
 export type PageDef = PanelDef
 
 /**
+ * The plugin's own floating window (API 15), like the emulator: over every
+ * view, dragged by its title bar, resized from its corner, and remembered
+ * where the user left it. On a phone it sits in a corner of the stage.
+ */
+export interface FloatingDef {
+  /** The title bar's text and its entry next to the emulator; the plugin's name if absent. */
+  title?: string
+  /** An inline SVG in currentColor, about 16×16, as a panel's. A generic icon stands in without one. */
+  icon?: string
+  /**
+   * Build the window's DOM into `el` (it fills the window under the title
+   * bar); return a cleanup. Called each time the window opens, and its
+   * cleanup each time it closes.
+   */
+  mount: (el: HTMLElement) => void | (() => void)
+  /** What `el` measures when the window first opens, CSS px. 280×200 if absent; the user resizes it after. */
+  size?: { w: number, h: number }
+  /** Width ÷ height of `el`, kept while the user resizes (16 / 9, 1…). Free without. */
+  aspect?: number
+}
+
+/**
  * What the main stage shows: one of playhound's own views, or a plugin's page
  * as `plugin:<id>`.
  */
@@ -936,6 +958,22 @@ export interface PluginContext {
      * One per plugin; calling it again replaces it. Returns a remover.
      */
     overlay: (def: OverlayDef) => () => void
+    /**
+     * The plugin's own floating window (API 15), listed next to the emulator
+     * under its title, where the user opens and closes it. One per plugin;
+     * calling it again replaces it (an open window shows the new one).
+     * Registering doesn't open it. Returns a remover, which also closes it.
+     * Absent before API 15: check `ctx.ui.floating` first.
+     */
+    floating: (def: FloatingDef) => () => void
+    /** Open the floating window (API 15). Does nothing until `floating` has registered one. */
+    openFloating: () => void
+    /** Close the floating window (API 15). */
+    closeFloating: () => void
+    /** Whether the floating window is open now (API 15). */
+    floatingOpen: () => boolean
+    /** When the user (or the plugin) opens or closes the floating window (API 15); returns an unsubscribe. */
+    onFloatingChange: (fn: (open: boolean) => void) => () => void
     /** CSS for the plugin's own DOM; removed when it is switched off. */
     style: (css: string) => void
     /**
