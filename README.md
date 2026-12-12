@@ -597,8 +597,10 @@ it full screen on your second display, and it needs no relay or setup.
   to suit the moment (and, if you switch it on, leans towards videos you
   finish to). Audio files with a script are listed with an **Audio**
   badge and chip, and their embedded cover (or a picture of the script) as the
-  thumbnail. The buttons at the top of the player pick what plays on the stage
-  with them: **Slideshow**, **Media wall**, **Hypno** or **Cover**.
+  thumbnail. Opening the video that's already playing, from the library, a
+  playlist, Continue or **Ctrl+K**, leaves it playing where it is. The buttons
+  at the top of the player pick what plays on the stage with them:
+  **Slideshow**, **Media wall**, **Hypno** or **Cover**.
 - **Organizer:** rename a video and all its scripts and subtitles together,
   keeping the axis suffixes and language tags.
 - **EroScripts:** browse Free Scripts, play a post's video with its scripts,

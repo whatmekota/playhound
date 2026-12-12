@@ -177,10 +177,14 @@ export const usePlaybackStore = defineStore('playback', () => {
   // before it reports metadata are parked and applied once it does.
   let pendingPlay = false
   let pendingSeek = 0
+  /** The library video a load in flight is opening (see isOpen). */
+  let opening: string | null = null
 
   async function loadFile(file: File, scriptMatches: ScriptMatch[] = [], opts: { autoplay?: boolean, startAt?: number } = {}) {
     const token = ++loadToken
     loading.value = true
+    const libEntry = library.videos.find(v => v.file === file) ?? null
+    opening = libEntry?.name ?? null
     endExternal('replaced')
     try {
       if (player.videoUrl?.startsWith('blob:'))
@@ -190,7 +194,6 @@ export const usePlaybackStore = defineStore('playback', () => {
       player.setVideo(file.name, url)
       player.clearLoop()
       currentFile.value = file
-      const libEntry = library.videos.find(v => v.file === file) ?? null
       if (libEntry)
         player.applyVr(isVrVideo(libEntry))
       currentEntry.value = libEntry
@@ -288,6 +291,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     const r = entry.remote!
     const token = ++loadToken
     loading.value = true
+    opening = entry.name
     endExternal('replaced')
     try {
       if (player.videoUrl?.startsWith('blob:'))
@@ -595,11 +599,39 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   // ── What to play ──────────────────────────────────────────────────────────
   /**
+   * Whether `entry` is the video loaded here now, or being opened: opening it
+   * again leaves it be. Reloading it used to start it over from the top with
+   * its A–B loop gone and its scripts read again (an axis turned off came
+   * back on), count it as a new track (a run of clips stopped, the rules
+   * heard a video start), and from a list without context queue it a second
+   * time; and the second click of a double-click in the library, the way to
+   * open the player from there, reloaded the video the first click opened.
+   * A video followed in another app is not "here": opening it plays it here.
+   */
+  function isOpen(entry: VideoEntry): boolean {
+    if (loading.value)
+      return opening === entry.name
+    return !external.value && currentEntry.value?.name === entry.name && !!player.videoUrl
+  }
+
+  /** The same file as `b`, as far as a File can tell (a second pick of a loose file is a new File object). */
+  const sameFile = (a: File | null, b: File) => !!a && (a === b || (a.name === b.name && a.size === b.size && a.lastModified === b.lastModified))
+
+  /**
    * Play an entry. With `context`, the queue is rebuilt from that list (the
    * library as currently sorted, or a playlist); without it the entry is
    * slotted in after the current one and everything else is kept.
+   *
+   * The video loaded already plays on as it is (see isOpen): where it is,
+   * playing or paused, its loop and its scripts. Only a list it was played
+   * from that isn't the queue yet lines up behind it (Play all, a playlist).
    */
   async function play(entry: VideoEntry, context?: VideoEntry[], label?: string) {
+    if (isOpen(entry)) {
+      if (context?.length && !queuedFrom(entry, context, label))
+        queue.setQueue(context, entry, label)
+      return
+    }
     if (!await mayLeave('Play another video'))
       return
     if (context?.length)
@@ -609,13 +641,25 @@ export const usePlaybackStore = defineStore('playback', () => {
     return loadEntry(entry)
   }
 
+  /** Whether the queue already is `context`, on `entry`: nothing to line up. */
+  function queuedFrom(entry: VideoEntry, context: VideoEntry[], label = '') {
+    const src = queue.source
+    return queue.current?.name === entry.name
+      && queue.sourceLabel === label
+      && src.length === context.length
+      && src.every((e, i) => e.name === context[i].name)
+  }
+
   /** A loose file (Open, drag and drop) that may or may not be in the library. */
   async function playFile(file: File) {
-    if (!await mayLeave('Play another video'))
-      return
     const entry = library.videos.find(v => v.name === file.name && v.file.size === file.size)
     if (entry)
       return play(entry)
+    // The loose file loaded already: leave it be, as play() does a library video.
+    if (!external.value && !currentEntry.value && player.videoUrl && sameFile(currentFile.value, file))
+      return
+    if (!await mayLeave('Play another video'))
+      return
     currentEntry.value = null
     return loadFile(file, [], { autoplay: true })
   }
@@ -654,8 +698,13 @@ export const usePlaybackStore = defineStore('playback', () => {
     flushPending()
   }
 
-  /** Jump to an item already queued (queue panel, up-next strip). */
+  /** Jump to an item already queued (queue panel, up-next strip). The video loaded already plays on. */
   async function jumpTo(target: VideoEntry | number) {
+    const picked = typeof target === 'number' ? queue.order.find(q => q.uid === target)?.entry : target
+    if (picked && isOpen(picked)) {
+      queue.jumpTo(target)
+      return
+    }
     if (!await mayLeave('Play another video'))
       return
     const entry = queue.jumpTo(target)
@@ -856,6 +905,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     playExternal,
     endExternal,
     playAt,
+    isOpen,
     releaseCurrent,
     reopen,
     forget,

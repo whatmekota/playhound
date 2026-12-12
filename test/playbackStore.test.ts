@@ -158,4 +158,89 @@ describe('playbackStore', () => {
       expect(usePlayerStore().videoPath).not.toBe(before)
     }
   })
+
+  describe('opening the video that is already open', () => {
+    /** Loaded, a while in, with a loop: what a reload used to throw away. */
+    async function livedIn() {
+      const pb = usePlaybackStore()
+      const player = usePlayerStore()
+      await pb.play(LIB[1], LIB, 'Library')
+      player.videoDuration = 60
+      player.currentTime = 21
+      player.isPlaying = true
+      player.setLoopStart(18)
+      player.setLoopEnd(40)
+      return { pb, player, url: player.videoUrl, seq: pb.trackSeq }
+    }
+
+    it('from the library leaves it playing where it is', async () => {
+      const { pb, player, url, seq } = await livedIn()
+      const queued = useQueueStore().order.map(q => q.uid)
+      await pb.play(LIB[1], LIB, 'Library')
+      expect(player.videoUrl).toBe(url)
+      expect(player.currentTime).toBe(21)
+      expect(player.isPlaying).toBe(true)
+      expect([player.loopStart, player.loopEnd]).toEqual([18, 40])
+      expect(pb.trackSeq).toBe(seq)
+      expect(useQueueStore().order.map(q => q.uid)).toEqual(queued)
+    })
+
+    it('from a list with no context (recent, the palette) does not queue it twice', async () => {
+      const { pb, player, url } = await livedIn()
+      await pb.play(LIB[1])
+      expect(player.videoUrl).toBe(url)
+      expect(useQueueStore().queue.map(e => e.name)).toEqual(['a.mp4', 'b.mp4', 'c.mp4'])
+    })
+
+    it('from another list lines that list up behind it, without a reload', async () => {
+      const { pb, player, url } = await livedIn()
+      const list = [LIB[2], LIB[1], LIB[0]]
+      await pb.play(LIB[1], list, 'Favourites')
+      expect(player.videoUrl).toBe(url)
+      expect(player.currentTime).toBe(21)
+      expect(useQueueStore().sourceLabel).toBe('Favourites')
+      expect(useQueueStore().upcoming.map(q => q.entry.name)).toEqual(['a.mp4'])
+    })
+
+    it('from the queue panel leaves it be', async () => {
+      const { pb, player, url, seq } = await livedIn()
+      await pb.jumpTo(useQueueStore().currentItem!.uid)
+      expect(player.videoUrl).toBe(url)
+      expect(pb.trackSeq).toBe(seq)
+    })
+
+    it('again while it is still opening, as a double-click does, opens it once', async () => {
+      const pb = usePlaybackStore()
+      const first = pb.play(LIB[0], LIB)
+      await Promise.resolve()
+      expect(pb.loading).toBe(true)
+      await pb.play(LIB[0], LIB)
+      await first
+      expect(URL.createObjectURL).toHaveBeenCalledOnce()
+      expect(pb.trackSeq).toBe(1)
+    })
+
+    it('a loose file opened again (Open, drag and drop) is left be', async () => {
+      const pb = usePlaybackStore()
+      const loose = new File(['y'], 'loose.mp4', { lastModified: 5 })
+      await pb.playFile(loose)
+      const url = usePlayerStore().videoUrl
+      await pb.playFile(new File(['y'], 'loose.mp4', { lastModified: 5 }))
+      expect(usePlayerStore().videoUrl).toBe(url)
+      expect(URL.createObjectURL).toHaveBeenCalledOnce()
+    })
+
+    it('another video still opens, and Next onto the same video (repeat all) still starts it over', async () => {
+      const { pb, player, url } = await livedIn()
+      await pb.play(LIB[2], LIB)
+      expect(player.videoPath).toBe('c.mp4')
+      useQueueStore().setQueue([LIB[0]], LIB[0])
+      useQueueStore().setRepeat('all')
+      await pb.play(LIB[0])
+      const before = player.videoUrl
+      await pb.next()
+      expect(player.videoUrl).not.toBe(before)
+      expect(player.videoUrl).not.toBe(url)
+    })
+  })
 })
