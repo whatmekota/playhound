@@ -4,7 +4,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 
 <script setup lang="ts">
 import type { AllSort } from '~/lib/allTopics'
-import type { BookmarkTopic, ForumSend, SearchOrder, TopPeriod } from '~/lib/eroscripts'
+import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
@@ -15,11 +15,11 @@ import { rememberAvatars } from '~/composables/useAvatars'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { downloadedMarks, isDownloaded } from '~/composables/useDownloaded'
 import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
-import { eroScriptsTopicRequest } from '~/composables/useEroScriptsLink'
+import { eroScriptsCreatorRequest, eroScriptsTopicRequest } from '~/composables/useEroScriptsLink'
+import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumSend, forumSessionReady, forumSignedIn, forumViaProxy, onForumSignIn, sessionCookie } from '~/composables/useForumSession'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
-import { useLikes } from '~/composables/useLikes'
 import { downloadPost, downloads, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -28,9 +28,7 @@ import { toast } from '~/composables/useToast'
 import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
-import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, FORUM_READ_BUDGET, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
-import { forumReadGate, isForumReadPath } from '~/lib/forumReadGate'
 import { firstPostLike } from '~/lib/likes'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
 import { oncePerTick } from '~/lib/oncePerTick'
@@ -190,8 +188,10 @@ function lsSet(key: string, value: string | null) {
 }
 
 // ─── Session cookie ───────────────────────────────────────────────────────────
+// The session itself (the app's own, or a pasted cookie) and the way to the
+// forum are shared with the rest of the app, which likes and opens threads as
+// the user too: composables/useForumSession.ts.
 const COOKIE_KEY = 'ph:eroscripts.cookie'
-const sessionCookie = ref(lsGet(COOKIE_KEY) ?? '')
 const cookieOpen = ref(false)
 const cookieDraft = ref('')
 
@@ -215,63 +215,18 @@ function forgetCookie() {
   cookieOpen.value = false
 }
 
-// The desktop app signs in with a session of its own (the forum's own login
-// page, in a window of the app). A pasted cookie is the same session as the
-// browser's, and the two log each other out as Discourse swaps the token.
-// The Android app does the same with the forum's login page in a WebView of
-// its own, and fetches natively (lib/android/net.ts): no local proxy there.
-const androidNet = isAndroidApp ? import('~/lib/android/net') : null
-const esApp = desktop?.eroscripts ?? (androidNet
-  ? {
-      status: async () => (await androidNet).androidEroScripts.status(),
-      login: async () => (await androidNet).androidEroScripts.login(),
-      logout: async () => (await androidNet).androidEroScripts.logout(),
-      onChange: (cb: (s: { signedIn: boolean }) => void) => {
-        let off: (() => void) | null = null
-        let gone = false
-        void androidNet.then((m) => {
-          if (!gone)
-            off = m.androidEroScripts.onChange(cb) as () => void
-        })
-        return () => {
-          gone = true
-          off?.()
-        }
-      },
-    }
-  : null)
-/** Signed in through the app: the proxy then uses that session, and no cookie is sent. */
-const appSignedIn = ref(false)
-const signedIn = computed(() => appSignedIn.value || !!sessionCookie.value)
-/** The cookie to send, if any: none once the app has its own session. */
-const cookieHeader = computed((): Record<string, string> => {
-  if (appSignedIn.value || !sessionCookie.value)
-    return {}
-  return { 'X-ES-Cookie': sessionCookie.value }
-})
-// Whether the app has its own session decides which one a request uses, so
-// nothing goes out before the answer: the first load used to race it, send a
-// stale pasted cookie and fail, and nothing reloaded once the answer came in.
-const esReady: Promise<void> = esApp
-  ? esApp.status().then((s) => {
-      appSignedIn.value = !!s?.signedIn
-    }, () => {})
-  : Promise.resolve()
-let offEsChange: (() => void) | null = null
+const signedIn = forumSignedIn
+const cookieHeader = forumCookieHeader
+const esReady = forumSessionReady()
+let offSignIn: (() => void) | null = null
 onMounted(() => {
-  if (!esApp)
-    return
-  offEsChange = esApp.onChange((st) => {
-    const was = appSignedIn.value
-    appSignedIn.value = st.signedIn
-    if (st.signedIn && !was) {
-      cookieOpen.value = false
-      toast.success('Signed in to EroScripts', { icon: 'i-carbon-checkmark', key: 'es-session' })
-      void reload()
-    }
+  offSignIn = onForumSignIn(() => {
+    cookieOpen.value = false
+    toast.success('Signed in to EroScripts', { icon: 'i-carbon-checkmark', key: 'es-session' })
+    void reload()
   })
 })
-onBeforeUnmount(() => offEsChange?.())
+onBeforeUnmount(() => offSignIn?.())
 
 function signInHere() {
   void esApp?.login()
@@ -284,6 +239,8 @@ async function signOutHere() {
 }
 
 // ─── Proxy ────────────────────────────────────────────────────────────────────
+/** The Android app's own fetch (lib/android/net.ts), for the few requests that are not the forum's. */
+const androidNet = isAndroidApp ? import('~/lib/android/net') : null
 /** A TypeError from fetch means nothing answered on the proxy port. */
 const proxyDown = ref(false)
 const error = ref<string | null>(null)
@@ -294,21 +251,7 @@ const needsSession = ref(false)
 const UNREACHABLE_RETRIES_MS = [800, 2500]
 
 /** A request for the local proxy; a forum read waits out the app's rate-limit pause (forumReadGate.ts). */
-async function viaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal } = {}): Promise<Response> {
-  const send = () => transport(url, headers, init)
-  const forumRead = (init.method ?? 'GET') === 'GET' && url.startsWith(PROXY) && isForumReadPath(url.slice(PROXY.length))
-  return forumRead ? forumReadGate.read(send) : send()
-}
-
-/** The request itself; in the Android app, the app makes it as the proxy would. */
-async function transport(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal }): Promise<Response> {
-  if (androidNet) {
-    const net = await androidNet
-    return url.startsWith(PROXY) ? net.forumProxyFetch(url, { headers, ...init }) : net.nativeFetch(url, { headers, ...init })
-  }
-  // A write answered with a redirect (the session was lost) must not be followed to another origin.
-  return fetch(url, { headers, ...init, redirect: init.method && init.method !== 'GET' ? 'manual' : 'follow' })
-}
+const viaProxy = forumViaProxy
 
 /**
  * A forum path, as JSON. `quiet` is for the extras (tag suggestions,
@@ -371,18 +314,9 @@ async function fetchPost(postId: number, signal?: AbortSignal) {
   return viaProxy(`${PROXY}/posts/${postId}.json`, { Accept: 'application/json', ...cookieHeader.value }, { signal })
 }
 
-/** A forum write (likes, bookmarks) in whichever transport is in use. */
-const forumSend: ForumSend = async (method, path, init) => {
-  await esReady
-  return viaProxy(`${PROXY}${path}`, init.headers, { method, body: init.body })
-}
-
 // ─── Likes ────────────────────────────────────────────────────────────────────
-const likes = useLikes({
-  send: forumSend,
-  cookie: () => cookieHeader.value['X-ES-Cookie'] ?? '',
-  signedIn: () => signedIn.value,
-})
+// The same like states as a video's like button elsewhere in the app.
+const likes = forumLikes
 const likeOf = (t: ESTopic) => (t.likePost ? likes.states.get(t.likePost) : undefined)
 const likeCount = (t: ESTopic) => likeOf(t)?.count ?? t.like_count ?? 0
 /** One click, one request; the post's id comes with its detail, loaded first when it is not. */
@@ -743,6 +677,13 @@ watch(creatorOrder, () => {
   void byCreator.load(true)
 })
 useAndroidBack(() => compact.value && !!creator.value && onScreen.value, leaveCreator)
+// A creator asked for from outside the view (Stats' "More by"), as if their name was clicked here.
+watch(eroScriptsCreatorRequest, (name) => {
+  if (!name)
+    return
+  eroScriptsCreatorRequest.value = null
+  showCreator(name)
+}, { immediate: true })
 
 /** Saved posts, newest saved first, in the shape the lists draw. */
 // One reactive topic per saved post, kept across changes to the list, so an

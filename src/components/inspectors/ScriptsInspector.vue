@@ -4,6 +4,7 @@ import type { ScriptFile } from '~/stores/scriptStore'
 import { computed, ref, toRaw } from 'vue'
 import { deleteScriptsFor } from '~/components/library/scriptDelete'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
+import ThanksCard from '~/components/thanks/ThanksCard.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
 import { analyseActions, scriptAnalysisKey } from '~/composables/useScriptAnalysis'
@@ -489,6 +490,9 @@ const tuning = ref<string | null>(null)
 
     <!-- A script made from the music: save it to keep it -->
     <MusicScriptCard v-if="generatedLoaded" :status="false" :options="false" class="animate-fade-in" />
+
+    <!-- The video's thread on EroScripts: like it, or say thanks there -->
+    <ThanksCard v-if="playback.currentEntry && !generatedLoaded" :key="playback.currentEntry.name" :entry="playback.currentEntry" class="animate-fade-in" />
 
     <!-- Whole-video sync -->
     <UiSection

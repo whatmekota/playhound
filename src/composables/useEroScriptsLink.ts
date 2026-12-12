@@ -23,3 +23,20 @@ export function openInEroScripts(url: string): boolean {
   useUiStore().openView('eroscripts')
   return true
 }
+
+/**
+ * Someone whose script posts something outside the EroScripts view wants
+ * listed there (Stats' "More by"): the view lists them as a creator's name
+ * clicked in it would, and clears the request.
+ */
+export const eroScriptsCreatorRequest = ref<string | null>(null)
+
+/** List a creator's script posts in playhound's own browser; false when that can't be done here. */
+export function openCreatorInEroScripts(name: string): boolean {
+  const who = name.trim()
+  if (!who || !eroScriptsBrowserHere)
+    return false
+  eroScriptsCreatorRequest.value = who
+  useUiStore().openView('eroscripts')
+  return true
+}

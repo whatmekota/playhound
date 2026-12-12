@@ -2,7 +2,7 @@ import type { ForumSend } from '~/lib/eroscripts'
 import type { LikeState } from '~/lib/likes'
 import { reactive } from 'vue'
 import { forumWrite, ForumWriteError } from '~/lib/eroscripts'
-import { likeBlocked, likeFromAnswer, optimisticLike, toggleLikePath } from '~/lib/likes'
+import { likeBlocked, likeFromAnswer, optimisticLike, toggleBlocked, toggleLikePath } from '~/lib/likes'
 
 export interface LikesDeps {
   /** The transport the view already uses for the forum (the proxy, or the Android app's own). */
@@ -14,6 +14,9 @@ export interface LikesDeps {
 
 /** What the user is told when a like did not go through. */
 function said(e: unknown, signedIn: boolean): string {
+  // fetch's own failure: nothing answered (no network, or the forum proxy is not running).
+  if (e instanceof TypeError)
+    return 'Could not reach EroScripts, so the like did not go through'
   if (!(e instanceof ForumWriteError))
     return e instanceof Error ? e.message : 'The like did not go through'
   // Only the forum's own 429 says "rate limiting"; the local pacing refusal has its own message.
@@ -46,7 +49,7 @@ export function useLikes(deps: LikesDeps) {
     const before = states.get(postId)
     if (!before)
       return 'This post is not loaded yet'
-    const why = blocked()
+    const why = blocked() ?? toggleBlocked(before)
     if (why)
       return why
     if (busy.has(postId))

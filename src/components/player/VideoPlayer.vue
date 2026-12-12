@@ -3,6 +3,7 @@ import type { DesktopDisplay } from '~/lib/browserApi'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import ThanksAfterVideo from '~/components/thanks/ThanksAfterVideo.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
@@ -1641,6 +1642,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
             <span class="i-carbon-restart" />
           </button>
         </Transition>
+        <!-- Ended, nothing next: now and then, a word for whoever made the script (never while playing) -->
+        <div v-if="ended && !upNext && !showSpinner" class="mt-12 flex w-full pointer-events-none left-1/2 top-1/2 justify-center absolute z-20 -translate-x-1/2">
+          <ThanksAfterVideo :key="playback.trackSeq" />
+        </div>
 
         <!-- Fullscreen: control bar -->
         <Transition name="vp-bar">

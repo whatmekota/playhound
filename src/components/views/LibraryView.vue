@@ -18,7 +18,7 @@ import TagPill from '~/components/library/TagPill.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
 import { useEntryActions } from '~/components/library/useEntryActions'
 import { useLibraryQueryState } from '~/components/library/useLibraryQuery'
-import { revealRequest, tagFilterRequest, useLibraryTags } from '~/components/library/useLibraryTags'
+import { creatorFilterRequest, revealRequest, tagFilterRequest, useLibraryTags } from '~/components/library/useLibraryTags'
 import { useWindowedRows } from '~/components/library/useWindowedRows'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -95,6 +95,13 @@ watch(tagFilterRequest, (tag) => {
     return
   lq.showTag(tag)
   tagFilterRequest.value = null
+}, { immediate: true })
+// "More by" a creator from Stats, the same way.
+watch(creatorFilterRequest, (name) => {
+  if (!name)
+    return
+  lq.showCreator(name)
+  creatorFilterRequest.value = null
 }, { immediate: true })
 
 // ─── Now playing ──────────────────────────────────────────────────────────────

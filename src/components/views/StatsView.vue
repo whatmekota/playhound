@@ -3,6 +3,7 @@ import type { VideoInfo } from '~/lib/insights'
 import type { VideoStat } from '~/stores/statsStore'
 import { useElementSize, useIntervalFn } from '@vueuse/core'
 import { computed, ref } from 'vue'
+import ThanksNudge from '~/components/thanks/ThanksNudge.vue'
 import UiTabs from '~/components/ui/UiTabs.vue'
 import { currentAchievementFacts } from '~/composables/useAchievements'
 import { useAutoDirector } from '~/composables/useAutoDirector'
@@ -307,6 +308,9 @@ function fmtDay(ts: number, long = false) {
             <UiStat label="Day streak" :value="streak" :unit="streak === 1 ? 'day' : 'days'" size="lg" hint="Consecutive days with something watched" />
           </div>
         </div>
+
+        <!-- Now and then: a script that clearly worked for you, and a way to thank whoever made it -->
+        <ThanksNudge />
 
         <StatsInsights :report="insights" />
 

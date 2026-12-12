@@ -8,6 +8,7 @@ import { useShowAutoTags } from '~/components/library/useLibraryTags'
 import SubtitleText from '~/components/player/SubtitleText.vue'
 import PluginsSettings from '~/components/plugins/PluginsSettings.vue'
 import PlayerControlsSettings from '~/components/shell/PlayerControlsSettings.vue'
+import ThanksSettings from '~/components/thanks/ThanksSettings.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiField from '~/components/ui/UiField.vue'
@@ -777,6 +778,7 @@ function runSetup() {
             <template v-else-if="section === 'network'">
               <ProxySettings />
               <ForumWriteBudget />
+              <ThanksSettings />
             </template>
 
             <!-- Keyboard -->
