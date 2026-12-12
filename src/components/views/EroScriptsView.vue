@@ -1626,7 +1626,8 @@ async function play(topic: ESTopic, link: VideoLink, withScripts: boolean) {
     }
 
     job.value.step = 'Opening the stream'
-    await playSource(chosenTitle(link, topic.title), source)
+    // Without scripts of its own, the last video's are unloaded as it starts.
+    await playSource(chosenTitle(link, topic.title), source, { keepScripts: entries.length > 0 })
     job.value.done = job.value.total
     toast.success(entries.length ? `Playing with ${entries.length} script${entries.length === 1 ? '' : 's'}` : 'Playing', {
       detail: chosenTitle(link, topic.title),

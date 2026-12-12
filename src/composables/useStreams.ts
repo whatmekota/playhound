@@ -102,7 +102,10 @@ export async function proxiedStream(url: string, headers: Record<string, string>
   return body.url
 }
 
-/** Play one resolved source. */
-export function playSource(title: string, source: StreamSource) {
-  return usePlaybackStore().playStream(title, source.url, source.kind)
+/**
+ * Play one resolved source. The scripts loaded now are unloaded (they are the
+ * last video's) unless `keepScripts`: the caller loaded this stream's own.
+ */
+export function playSource(title: string, source: StreamSource, opts: { keepScripts?: boolean } = {}) {
+  return usePlaybackStore().playStream(title, source.url, source.kind, opts)
 }

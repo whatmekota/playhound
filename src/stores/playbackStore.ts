@@ -665,11 +665,16 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   /**
-   * A remote stream (EroScripts sources). Scripts are whatever is already in
-   * the script store — the caller loads them first, since there is no folder to
-   * auto-detect from. The queue is left alone: a stream is not a library entry.
+   * A remote stream: a link played from "Play a link…", or an EroScripts
+   * source. It has no folder to find scripts in, so the scripts loaded now
+   * are unloaded, and with them the device's reason to follow a script: the
+   * stream plays unscripted, so the Music source and the generators take
+   * over, as for any video without a script. (They were kept, and a link
+   * played after a scripted video played that video's script.) A caller
+   * that loaded this stream's own scripts first says so with `keepScripts`.
+   * The queue is left alone: a stream is not a library entry.
    */
-  async function playStream(name: string, url: string, kind: 'file' | 'hls' = 'file') {
+  async function playStream(name: string, url: string, kind: 'file' | 'hls' = 'file', opts: { keepScripts?: boolean } = {}) {
     if (!await mayLeave('Play another video'))
       return
     ++loadToken
@@ -687,8 +692,10 @@ export const usePlaybackStore = defineStore('playback', () => {
     // A stream has no folder to find subtitles (or a stim track) in.
     subtitles.clear()
     stimTracks.load(name)
+    if (!opts.keepScripts)
+      scripts.clearScripts()
     trackSeq.value++
-    // The scripts were loaded first, by the caller; give them this stream's tweaks.
+    // This stream's tweaks, for the scripts the caller loaded or any loaded later.
     void scripts.useTweaksFor(name)
     for (const s of scripts.scripts) {
       if (s.enabled && device.axisConfigs[s.channel])

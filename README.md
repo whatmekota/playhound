@@ -512,7 +512,10 @@ then:
   `Name.roll.funscript`. Nothing is overwritten: a name that is taken gets
   ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
 
-Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
+Anywhere else, **Ctrl+K → Play a link…** takes any link you paste. A link
+(and a post's video played without its scripts) starts with no script: the
+last video's are unloaded, so the Music source strokes to it as to any video
+without one.
 
 | Host                                                   | Tried and working | How                                                                                                                                             |
 | ------------------------------------------------------ | :---------------: | ----------------------------------------------------------------------------------------------------------------------------------------------- |
