@@ -22,7 +22,7 @@ export type DockItem
     | 'edge' | 'came' | 'mood' | 'intensity'
     | 'device' | 'motion' | 'binaural'
     | 'speed' | 'tempo' | 'loop' | 'offset' | 'vr'
-    | 'subtitles' | 'volume' | 'queue' | 'popout'
+    | 'subtitles' | 'sound' | 'volume' | 'queue' | 'popout'
 
 export type PhoneItem
   = | 'edge' | 'came' | 'mood' | 'peak' | 'finish' | 'chapters' | 'seek'
@@ -85,6 +85,7 @@ export const DOCK_GROUPS: DockGroup[] = [
   ] },
   { label: 'Right end', items: [
     { id: 'subtitles', label: 'Subtitles', icon: 'i-carbon-closed-caption' },
+    { id: 'sound', label: 'Sound', icon: 'i-carbon-audio-console', hint: 'Boost, even out loudness, headphone delay. A boosted video shows it anyway' },
     { id: 'volume', label: 'Volume slider', icon: 'i-carbon-volume-up', hint: 'Mute stays' },
     { id: 'queue', label: 'Queue', icon: 'i-carbon-list-boxes' },
     { id: 'popout', label: 'Pop out', icon: 'i-carbon-popup' },

@@ -76,6 +76,8 @@ export const KEYS = {
   logoTongue: def('ph:ui.logoTongue', 'setting', 'Logo with the tongue out'),
   playerPrefs: def('ph:player.prefs', 'setting', 'Volume, mute, speed and the VR view'),
   vrByVideo: def('ph:player.vrByVideo', 'setting', 'The VR view, eye and format you set for each video'),
+  boostByVideo: def('ph:player.boostByVideo', 'setting', 'The volume boost (over 100%) you set for each video'),
+  soundNormalise: def('ph:player.normalise', 'setting', 'Even out loudness: loud videos down, quiet ones up'),
   queuePrefs: def('ph:queue.prefs', 'setting', 'Shuffle and repeat'),
   deviceConfig: def('ph:device.config', 'setting', 'Device axes and presets'),
   deviceTransport: def('ph:device.transport', 'setting', 'Device connection type'),

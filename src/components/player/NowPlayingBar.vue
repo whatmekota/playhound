@@ -24,6 +24,7 @@ import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { toast } from '~/composables/useToast'
+import { useVideoSound } from '~/composables/useVideoSound'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
 import { DOCK_PRESETS, dockRoomFreed, TEMPO_ICON, TEMPO_STEPS, TEMPO_TEXT, TEMPO_WORDS } from '~/lib/playerControls'
@@ -49,6 +50,7 @@ import LoopControls from './LoopControls.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import ScriptOffsetControl from './ScriptOffsetControl.vue'
 import ScrubPreview from './ScrubPreview.vue'
+import SoundControl from './SoundControl.vue'
 import SpeedControl from './SpeedControl.vue'
 import SubtitleControl from './SubtitleControl.vue'
 import VrControls from './VrControls.vue'
@@ -68,6 +70,8 @@ const ui = useUiStore()
 const popout = usePopout()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
+/** A boosted video shows its Sound button whatever the preset: sound over 100% is never hidden. */
+const sound = useVideoSound()
 const queue = useQueueStore()
 const clipRun = useClipRunStore()
 const scriptStore = useScriptStore()
@@ -857,6 +861,7 @@ function onDockMenu(e: MouseEvent) {
         </template>
 
         <SubtitleControl v-if="hasTrack && show('subtitles')" />
+        <SoundControl v-if="hasTrack && (show('sound') || sound.boosted.value)" />
         <div class="flex gap-1 items-center" @wheel="onVolumeWheel">
           <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" size="sm" @click="playback.toggleMute()" />
           <UiSlider

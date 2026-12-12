@@ -24,6 +24,7 @@ import { useHideSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
 import { UI_SCALES, useUiScale } from '~/composables/useUiScale'
 import { useUpdates } from '~/composables/useUpdates'
+import { useVideoSound } from '~/composables/useVideoSound'
 import { desktop } from '~/lib/browserApi'
 import { LOGOS } from '~/lib/logos'
 import { createPartyCounter, partyOpen } from '~/lib/party'
@@ -65,6 +66,7 @@ const LIBRARY_PLAY_OPTIONS: { value: LibraryPlay, label: string }[] = [
   { value: 'rest', label: 'The rest lines up' },
   { value: 'one', label: 'Just that video' },
 ]
+const sound = useVideoSound()
 const subtitles = useSubtitleStore()
 const SUB_SIZES: { value: number, label: string }[] = [
   { value: 0.8, label: 'Small' },
@@ -530,7 +532,15 @@ function runSetup() {
               </div>
 
               <div class="px-4 py-3 card flex flex-col gap-3">
-                <span class="text-[13px] text-fg font-medium">Sound</span>
+                <div class="flex gap-2 items-baseline">
+                  <span class="text-[13px] text-fg font-medium">Sound</span>
+                  <span class="hint">A quiet video can go past 100%: the Sound button beside the volume boosts it, and remembers that for the video.</span>
+                </div>
+                <UiSwitch
+                  v-model="sound.normalise.value"
+                  label="Even out loudness"
+                  hint="Every video at about the same level: loud ones turned down, quiet ones up, slowly, so each keeps its own ups and downs. Not for a video straight from a site that doesn't allow it."
+                />
                 <HeadphoneDelayControl />
               </div>
 

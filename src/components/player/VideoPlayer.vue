@@ -17,12 +17,14 @@ import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { sessionNotice, useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { routesAudio } from '~/composables/useVideoBeat'
+import { useVideoSound } from '~/composables/useVideoSound'
 import { useVideoSync } from '~/composables/useVideoSync'
 import { PhApp } from '~/lib/android/app'
 import { isAndroidApp } from '~/lib/android/detect'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
 import { corsMedia } from '~/lib/corsMedia'
 import { cancelFrame, requestFrame } from '~/lib/frames'
+import { boostLabel } from '~/lib/loudness'
 import { isAudioName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { containRect } from '~/lib/pictureRect'
@@ -405,14 +407,17 @@ function applySpeed(el: HTMLVideoElement, s: number) {
 }
 
 // Re-attach the sync whenever there is a new <video> element (one appears
-// with the first video and again after nothing was loaded).
+// with the first video and again after nothing was loaded). Its volume is
+// the sound's to set (useVideoSound): the volume itself, or all but nothing
+// while a boosted or evened-out copy of the sound plays instead.
+const sound = useVideoSound()
 watch(videoEl, (el) => {
+  sound.attach(el)
   if (!el)
     return
   stalled.value = true
   ended.value = false
   attach(el)
-  el.volume = player.volume
   el.muted = player.isMuted
   applySpeed(el, player.playbackSpeed)
 })
@@ -420,10 +425,6 @@ watch(videoEl, (el) => {
 watch(() => player.playbackSpeed, (s) => {
   if (videoEl.value)
     applySpeed(videoEl.value, s)
-})
-watch(() => player.volume, (v) => {
-  if (videoEl.value)
-    videoEl.value.volume = v
 })
 watch(() => player.isMuted, (m) => {
   if (videoEl.value)
@@ -712,8 +713,13 @@ watch(() => [player.volume, player.isMuted] as const, ([v, muted]) => {
   showOsd(
     off ? 'i-carbon-volume-mute-filled' : v < 0.5 ? 'i-carbon-volume-down-filled' : 'i-carbon-volume-up-filled',
     off ? 'Muted' : `${Math.round(v * 100)}%`,
-    { level: off ? 0 : v, kind: 'volume' },
+    { level: off ? 0 : v, kind: 'volume', sub: !off && sound.boosted.value ? `boost ${boostLabel(sound.boost.value)}` : undefined },
   )
+})
+// The boost changed for this video (not a new video bringing its own).
+watch(() => [sound.boost.value, player.videoPath] as const, ([b, path], [, before]) => {
+  if (path === before && player.videoUrl)
+    showOsd('i-carbon-audio-console', b > 1 ? boostLabel(b) : 'Off', { sub: 'Boost', kind: 'boost' })
 })
 watch(() => player.playbackSpeed, s => showOsd('i-carbon-meter', `${Number(s.toFixed(2))}×`, { sub: 'Speed', kind: 'speed' }))
 
@@ -1234,6 +1240,8 @@ watch([sheetOpen, () => player.isFullscreen, upcoming], ([open, fs]) => {
     prefetchThumbs(upcoming.value.slice(0, 24).map(q => q.entry))
 })
 
+/** Sound over 100%: said beside the volume in fullscreen and the pop-out, where the dock's Sound button isn't. */
+const boostTip = computed(() => `Boosted to ${boostLabel(sound.boost.value)} for this video. Change it with the Sound button in the bottom bar.`)
 const volumeModel = computed({
   get: () => (player.isMuted ? 0 : player.volume),
   set: (v: number) => setVolume(v),
@@ -1667,6 +1675,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               <div class="ml-2 flex gap-1.5 items-center">
                 <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" variant="glass" size="md" @click="toggleMute()" />
                 <UiSlider v-model="volumeModel" class="w-24" hide-value />
+                <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               </div>
 
               <!-- Session: the dock is not there to use in fullscreen -->
@@ -1928,6 +1937,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 @click="onSubsButton"
               />
               <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" variant="glass" size="sm" tip="top" @click="toggleMute()" />
+              <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               <UiIconButton
                 v-if="control.settings.enabled"
                 icon="i-carbon-temperature-hot"
@@ -2113,6 +2123,20 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 }
 .ph-android .vp-chip-accent {
   background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.8));
+}
+
+/* Sound over 100% (useVideoSound), beside the volume: in the warning colour. */
+.vp-boost {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--warn) 26%, rgb(0 0 0 / 0.55));
+  color: var(--warn);
 }
 
 .mini-fill {
