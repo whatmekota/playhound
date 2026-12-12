@@ -449,7 +449,7 @@ One file per axis that moved.
 ### Keyboard
 
 Press **?** in the app for the full list and **Ctrl+K** for the command palette.
-The ones you'll use most:
+Any of them can be changed (below). The ones you'll use most, as they come:
 
 | Key              | Does                                                |
 | ---------------- | --------------------------------------------------- |
@@ -467,6 +467,24 @@ The ones you'll use most:
 | B · S            | bookmark here · star the video                      |
 | **H** · Shift+A  | hide the controls · save the A–B loop as a clip     |
 | **Esc** or **`** | **panic**: stop everything and cover the screen     |
+
+**Changing keys.** **Settings → Keyboard** (or **Change keys** under the ?
+list) shows every shortcut with its keys. Click a key and press the new one;
+× takes a key off, + adds another (up to three), the arrow puts a row back as
+it came, and **Reset all keys** puts everything back. If something else has
+that key already, it asks: swap the two, or move it here and leave the other
+without one. Plugins' commands are there too, under the plugin's name: the key
+you give one beats the one the plugin asked for, and plugins can't take your
+keys. The ? list, the palette and the tooltips show your keys.
+
+A few stay put. **Esc** always panics: panic can have more keys (`` ` `` until
+you change it), but Esc can't be taken away, so there is always one key that
+stops everything without looking, even inside a plugin's web page, where most
+keys don't reach playhound. **Ctrl+K** always opens the palette and **?** the
+list. Tab, Enter, Ctrl with a letter and the browser's own keys (F5, F11, F12,
+Alt+←…) can't be shortcuts, so moving around, copying and pasting keep
+working; and no shortcut fires while you type in a field. The script editor's
+keys and the mouse gestures stay as they are.
 
 ### The EroScripts browser
 

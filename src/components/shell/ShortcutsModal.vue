@@ -13,7 +13,8 @@ import { useUiStore } from '~/stores/uiStore'
 /**
  * The cheat sheet. Rendered from HOTKEY_GROUPS, the same list the shell and
  * the player dispatch from, with the keys in use (hotkeyStore), so it cannot
- * fall out of date or show a key that was changed.
+ * fall out of date or show a key that was changed. Settings → Keyboard
+ * changes them.
  */
 const ui = useUiStore()
 const hotkeys = useHotkeyStore()
@@ -96,6 +97,12 @@ function openPalette() {
   ui.shortcutsOpen = false
   ui.paletteOpen = true
 }
+
+function changeKeys() {
+  ui.shortcutsOpen = false
+  ui.settingsSection = 'keyboard'
+  ui.settingsOpen = true
+}
 </script>
 
 <template>
@@ -155,6 +162,9 @@ function openPalette() {
       <span class="hint mr-auto">
         Press <UiKbd>?</UiKbd> anywhere to bring this back.
       </span>
+      <UiButton icon="i-carbon-edit" @click="changeKeys">
+        Change keys
+      </UiButton>
       <UiButton icon="i-carbon-search" @click="openPalette">
         Command palette
       </UiButton>

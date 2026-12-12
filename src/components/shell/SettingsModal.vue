@@ -7,6 +7,7 @@ import { useLibraryPlay } from '~/components/library/useLibraryQuery'
 import { useShowAutoTags } from '~/components/library/useLibraryTags'
 import SubtitleText from '~/components/player/SubtitleText.vue'
 import PluginsSettings from '~/components/plugins/PluginsSettings.vue'
+import KeyboardSettings from '~/components/shell/KeyboardSettings.vue'
 import PlayerControlsSettings from '~/components/shell/PlayerControlsSettings.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -796,26 +797,10 @@ function runSetup() {
                 <button type="button" class="group p-4 text-left focusable card flex flex-col gap-2 transition-colors hover:bg-surface-800" @click="openShortcuts">
                   <span class="flex gap-1"><UiKbd>?</UiKbd></span>
                   <span class="text-[13px] text-fg font-medium">All shortcuts</span>
-                  <span class="hint">The full cheat sheet, grouped.</span>
+                  <span class="hint">The full cheat sheet, with the keys set here.</span>
                 </button>
               </div>
-              <div class="px-4 py-1 card">
-                <div
-                  v-for="row in [
-                    { keys: ['Space'], label: 'Play / pause' },
-                    { keys: ['N'], label: 'Next video' },
-                    { keys: ['R'], label: 'Random scripted video' },
-                    { keys: ['1', '2', '3'], label: 'Player, Library, Playlists' },
-                    { keys: ['Q'], label: 'Queue panel' },
-                    { keys: ['D'], label: 'Device panel' },
-                  ]"
-                  :key="row.label"
-                  class="py-2 border-t border-edge flex items-center justify-between first:border-t-0"
-                >
-                  <span class="text-[12.5px] text-fg-muted">{{ row.label }}</span>
-                  <span class="flex gap-1"><UiKbd v-for="k in row.keys" :key="k">{{ k }}</UiKbd></span>
-                </div>
-              </div>
+              <KeyboardSettings />
             </template>
 
             <!-- Discord Rich Presence -->

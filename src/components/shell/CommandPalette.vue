@@ -284,6 +284,10 @@ const commands = computed<Item[]>(() => {
     privacy.enabled && { id: 'cmd:lock', kind: 'command', label: 'Lock now', hint: 'Pauses everything; your PIN opens it again', icon: 'i-carbon-locked', keywords: 'lock pin privacy hide away', run: () => privacy.lockNow() },
     { id: 'cmd:settings', kind: 'command', label: 'Open settings', icon: 'i-carbon-settings', keywords: 'preferences options config', run: () => (ui.settingsOpen = true) },
     { id: 'cmd:shortcuts', kind: 'command', label: 'Keyboard shortcuts', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys help cheat sheet shortcuts', kbd: hotkeys.capsOf('help'), run: () => (ui.shortcutsOpen = true) },
+    { id: 'cmd:change-keys', kind: 'command', label: 'Change keyboard shortcuts', hint: 'Settings → Keyboard', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys rebind remap bindings shortcuts', run: () => {
+      ui.settingsSection = 'keyboard'
+      ui.settingsOpen = true
+    } },
     { id: 'cmd:sidebar', kind: 'command', label: ui.navExpanded ? 'Collapse sidebar' : 'Expand sidebar', icon: 'i-carbon-side-panel-open', keywords: 'nav labels navigation', run: () => (ui.navExpanded = !ui.navExpanded) },
     ...THEMES.map<Item>(t => ({
       id: `cmd:theme-${t.id}`,
