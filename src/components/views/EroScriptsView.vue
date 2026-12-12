@@ -41,7 +41,7 @@ import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScrip
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
-import { crawledLinkTitle, detectStreamHost } from '~/lib/streamHosts'
+import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts'
 import { SUBTITLE_EXT } from '~/lib/subtitles'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
@@ -1149,6 +1149,8 @@ function detectVideoLinks(html: string, from?: VideoLink['from']): VideoLink[] {
 /** The source a link would play right now. */
 const chosenSource = (v: VideoLink): StreamSource | null => v.items[v.item]?.sources[v.source] ?? null
 const chosenTitle = (v: VideoLink, fallback: string) => (v.items.length > 1 ? v.items[v.item]?.title : null) ?? v.title ?? v.items[0]?.title ?? fallback
+/** The size of what Download would save, where the host says it (see knownSize); null where it doesn't. */
+const chosenSize = (v: VideoLink) => knownSize(v.items[v.item], chosenSource(v))
 
 /** Ask the proxy to turn the link into streams. Safe to call repeatedly. */
 async function resolveVideoLink(link: VideoLink) {
@@ -1655,7 +1657,9 @@ const cannotSave = (source: StreamSource | null) => source?.kind === 'hls' && !s
 function dlTip(topic: ESTopic, link: VideoLink) {
   if (cannotSave(chosenSource(link)))
     return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg. Install it, or let playhound fetch it in Library → ⋯ → Convert videos that can\'t play…, then open the post again'
-  return scriptsFor(topic, link).length ? 'Save the video and its scripts, all under the video\'s name' : 'Save the video'
+  const size = chosenSize(link)
+  const what = size ? `the video (${fmtSize(size)})` : 'the video'
+  return scriptsFor(topic, link).length ? `Save ${what} and its scripts, all under the video's name` : `Save ${what}`
 }
 
 /** Save the video with its scripts, all under the video's name, so the library pairs them. */
@@ -1671,7 +1675,8 @@ async function download(topic: ESTopic, link: VideoLink) {
     subtitles: subs.length ? { filenames: subs.map(s => s.filename), fetch: () => fetchSubtitles(subs) } : undefined,
     key,
     title,
-    source,
+    // With the size the host gave, so the download says how big it is from the start.
+    source: { ...source, size: chosenSize(link) },
     scripts: chosen.map(c => ({ filename: c.entry.filename, base: c.base, suffix: c.suffix })),
     fetchScripts: async () => {
       const files = await fetchScriptsInOrder(chosen.map(c => c.entry))
@@ -2396,8 +2401,8 @@ onBeforeUnmount(() => {
                         </div>
                         <div class="flex flex-1 flex-col min-w-0">
                           <span class="text-[12.5px] text-fg font-medium truncate">{{ vl.title || vl.host.label }}</span>
-                          <span v-if="vl.title || vl.items.length > 1 || vl.from" class="text-[11px] text-fg-faint truncate">
-                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template>
+                          <span v-if="vl.title || vl.items.length > 1 || vl.from || chosenSize(vl)" class="text-[11px] text-fg-faint truncate">
+                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-else-if="chosenSize(vl)"> · <span class="num" data-testid="es-link-size">{{ fmtSize(chosenSize(vl)!) }}</span></template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template>
                           </span>
                         </div>
                         <UiBadge v-if="vl.state === 'ready'" tone="ok" size="xs" dot>

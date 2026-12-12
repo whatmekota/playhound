@@ -498,8 +498,11 @@ app's private storage.
 **A post** shows its scripts with the axis each one drives (`L0`, `R1`…).
 Save any of them, or load one onto whatever is playing.
 Scripts inside a Pixeldrain folder are found too. Its video links are resolved
-as soon as it opens: pick a video (a folder can hold several) and a quality,
-then:
+as soon as it opens, each with the size of its file where the host says it
+(Pixeldrain, Gofile and MEGA, for one file as for each video of a folder, and
+yt-dlp sites that give one; Iwara, Rule34Video, PMVHaven and Soundgasm don't,
+and then no size is shown rather than a guess). Pick a video (a folder can
+hold several) and a quality, then:
 
 - **Play with N scripts** (or **Play + scripts** on one source) streams the
   video with the post's scripts loaded. Their names don't have to match the
