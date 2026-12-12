@@ -22,6 +22,37 @@ export function clampLatency(ms: number): number {
   return Math.max(-LATENCY_LIMIT_MS, Math.min(LATENCY_LIMIT_MS, Math.round(ms)))
 }
 
+/**
+ * Headphone delay: how late the sound reaches your ears, for wireless
+ * headphones (Bluetooth takes 150–300 ms, some sets more). The picture can't
+ * be held back to match: a <video> shows its frames when they are due, and
+ * nothing short of drawing every frame again later could delay them. So the
+ * devices wait instead, and move with what you hear. The picture stays a
+ * little ahead of both, as it already was of the sound.
+ *
+ * It never goes below 0: headphones only ever add delay. A device that runs
+ * late is what the device latency is for.
+ */
+export const HEADPHONE_DELAY_MAX_MS = 600
+
+export function clampHeadphoneDelay(ms: number): number {
+  if (!Number.isFinite(ms))
+    return 0
+  return Math.max(0, Math.min(HEADPHONE_DELAY_MAX_MS, Math.round(ms)))
+}
+
+/**
+ * How far ahead of the video's clock a device reads its scripts, in ms of
+ * wall-clock time: the device latency (positive for a device that arrives
+ * late), less the headphone delay (the device waits for the sound). Every
+ * script-following path adds this once, scaled by the playback rate; the
+ * Handy, which has its own offset in place of the device latency, takes the
+ * headphone delay alone.
+ */
+export function scriptLead(latencyMs: number, headphoneMs: number): number {
+  return clampLatency(latencyMs) - clampHeadphoneDelay(headphoneMs)
+}
+
 /** Taps fewer than this and there is nothing worth reporting. */
 export const MIN_TAPS = 6
 

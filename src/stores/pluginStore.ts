@@ -26,7 +26,7 @@ import { effectiveMeta } from '~/lib/entryInfo'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { handleDb, pluginDb, summaryDb, videoMetaDb } from '~/lib/idb'
-import { clampLatency } from '~/lib/latency'
+import { scriptLead } from '~/lib/latency'
 import { soundTrackOf } from '~/lib/mediaSound'
 import { musicScript } from '~/lib/musicScript'
 import { KEYS } from '~/lib/persist'
@@ -353,8 +353,9 @@ export const usePluginStore = defineStore('plugins', () => {
   // ─── Session control: the user's limit, and one ramp at a time ────────────
   /** Settings → Plugins: the highest intensity a plugin may set (ctx.session.intensity.set). */
   const intensityMax = useLocalStorage<number>(KEYS.pluginIntensityMax.key, DEFAULT_PLUGIN_INTENSITY_MAX)
-  /** The device latency setting (the Device panel's), for motion.readout. */
+  /** The device latency setting (the Device panel's) and the headphone delay, for motion.readout. */
   const deviceLatency = useLocalStorage<number>(KEYS.deviceLatency.key, 0)
+  const headphoneDelay = useLocalStorage<number>(KEYS.headphoneDelay.key, 0)
   /** The knob moving toward what a plugin asked for, until it gets there or someone else turns it. */
   let ramp: { timer: ReturnType<typeof setInterval>, owner: string } | null = null
   /**
@@ -1257,7 +1258,8 @@ export const usePluginStore = defineStore('plugins', () => {
         nextStrokeInMs: g ? Math.round((1 - g.phase) * 60_000 / g.spm) : null,
         scriptDriving: scripts.hasScripts && player.isPlaying,
         shape: motion.shape,
-        latencyMs: clampLatency(deviceLatency.value),
+        // How far ahead of the video's clock the axes run: the headphone delay holds them back.
+        latencyMs: scriptLead(deviceLatency.value, headphoneDelay.value),
       }
     }
 

@@ -94,7 +94,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 
 - **Plays scripts properly.** Multi-axis funscripts (`.pitch`, `.roll`, `.twist`,
   `.surge`, `.sway`, …) are matched to videos automatically. You get latency
-  calibration, a per-video script offset, A–B loops (kept as clips, played
+  calibration, a headphone delay for wireless headphones (the device waits for
+  the late sound), a per-video script offset, A–B loops (kept as clips, played
   back to back from a clip list) and speed control, and a timeline that shows the script's intensity, chapters, bookmarks and your past
   edges and finishes. A one-axis script can still fill a multi-axis device:
   linked axes follow the stroke, or another axis, with their own delay, invert
@@ -415,6 +416,17 @@ stroke stopped.
 
 **Latency calibration** lines the device up with the picture. A **per-video
 offset** fixes scripts that are a little early or late.
+
+**Headphone delay** is for wireless headphones, which play the sound late
+(Bluetooth: often 150–300 ms), so you feel a stroke before you hear it. Set it
+in Settings → Playback or the Device panel's **Latency** section, and every
+device playing a script waits that long: USB and network TCode,
+Intiface strokers and toys, the Handy, e-stim (stim tracks too), the Coyote,
+Autoblow, and players connected over the OFS server. The device then moves
+with what you hear. The picture can't be held back, so it stays a little
+ahead of both, as it already was of the sound. It's kept apart from the
+device latency, so calibrating doesn't change it, and with speakers or wired
+headphones it stays off.
 
 ### Motion sources
 

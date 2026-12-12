@@ -8,7 +8,7 @@ import { activeLinks, resolveLinked } from '~/lib/axisLink'
 import { advanceTwistPhase, estimateVelocity, synthAxes, synthTargets } from '~/lib/axisSynth'
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
 import { interpolatePosition, nextActionAt } from '~/lib/funscriptParser'
-import { clampLatency } from '~/lib/latency'
+import { clampHeadphoneDelay, scriptLead } from '~/lib/latency'
 import { KEYS } from '~/lib/persist'
 import { backOff, intensityParams, sampleScaled, scaleScript } from '~/lib/scriptScale'
 import { createSteadyClock } from '~/lib/steadyClock'
@@ -23,6 +23,7 @@ import { useHandy } from './useHandy'
 import { useTCode } from './useTCode'
 
 let latency: Ref<number> | null = null
+let headphones: Ref<number> | null = null
 
 /**
  * What the device follows: the <video>, or the clock of a video playing in
@@ -48,6 +49,33 @@ export function syncedVideo(): MediaClock | null {
 export function useDeviceLatency(): Ref<number> {
   latency ??= useLocalStorage<number>(KEYS.deviceLatency.key, 0)
   return latency
+}
+
+/**
+ * Headphone delay in ms (lib/latency.ts): sound that reaches wireless
+ * headphones late, which every device waits for, the Handy, toys, e-stim and
+ * device players over the OFS server included. Kept apart from the device
+ * latency, which the calibration sets: the two are different delays, and
+ * changing headphones shouldn't mean calibrating again.
+ */
+export function useHeadphoneDelay(): Ref<number> {
+  headphones ??= useLocalStorage<number>(KEYS.headphoneDelay.key, 0)
+  return headphones
+}
+
+/**
+ * How far ahead of the video's clock the devices read their scripts, ms of
+ * wall-clock time: the device latency less the headphone delay
+ * (lib/latency.ts scriptLead). Read it here rather than adding the two
+ * yourself, so each is applied once.
+ */
+export function deviceLeadMs(): number {
+  return scriptLead(useDeviceLatency().value, useHeadphoneDelay().value)
+}
+
+/** The headphone delay alone, ms: for the Handy and stim tracks, which don't take the device latency. */
+export function headphoneDelayMs(): number {
+  return clampHeadphoneDelay(useHeadphoneDelay().value)
 }
 
 /**
@@ -80,7 +108,6 @@ const STILL_MS = 60
 export function useVideoSync() {
   const control = useSessionControlStore()
   const scriptStore = useScriptStore()
-  const latencyMs = useDeviceLatency()
   const motion = useMotionStore()
   const { sendPosition, homeAllAxes } = useTCode()
   const bp = useButtplug()
@@ -154,9 +181,14 @@ export function useVideoSync() {
     }
   }
 
-  /** Device latency in video milliseconds at this playback rate. */
+  /** Device latency less the headphone delay, in video milliseconds at this playback rate. */
   function leadMs(speed: number) {
-    return clampLatency(latencyMs.value) * (speed || 1)
+    return deviceLeadMs() * (speed || 1)
+  }
+
+  /** The headphone delay in video milliseconds at this playback rate. */
+  function waitMs(speed: number) {
+    return headphoneDelayMs() * (speed || 1)
   }
 
   function attach(el: MediaClock) {
@@ -184,7 +216,7 @@ export function useVideoSync() {
     syncing.value = false
     // A stim track stops with the video, without waiting for the clock to go stale.
     if (videoEl)
-      estimClock(videoEl.currentTime * 1000, videoEl.playbackRate, false)
+      estimClock(videoEl.currentTime * 1000 - waitMs(videoEl.playbackRate), videoEl.playbackRate, false)
     prevStrokePos = null
     prevTs = 0
     prevVideoMs = -1
@@ -300,8 +332,9 @@ export function useVideoSync() {
     // Positions come off a steadied clock: currentTime itself moves in uneven
     // steps, which would put a wobble into every stroke (lib/steadyClock).
     const timeMs = clock.read(rawMs, now, speed, !hold && !videoEl.paused && !videoEl.seeking)
-    // A stim track keeps to the video's own time (useEstim).
-    estimClock(rawMs, speed, !hold && !videoEl.paused && !videoEl.seeking)
+    // A stim track keeps to the video's own time (useEstim), as it is heard:
+    // late by the headphone delay, like the sound.
+    estimClock(rawMs - waitMs(speed), speed, !hold && !videoEl.paused && !videoEl.seeking)
     const dtSec = prevTs ? Math.min(0.1, (now - prevTs) / 1000) : 0
     prevTs = now
     let strokePos: number | null = null
@@ -324,10 +357,10 @@ export function useVideoSync() {
         strokePos = pos
         // The Handy plays the script itself: it is only told where the video
         // is and how deep an edge is. Buffering stops it, and its own offset
-        // stands in for the device latency.
+        // stands in for the device latency; the headphone delay still holds it back.
         handy.follow({
           playing: !videoEl.paused && !videoEl.seeking && videoEl.readyState >= 3,
-          at: timeMs + (offsetMs ?? 0),
+          at: timeMs + (offsetMs ?? 0) - waitMs(speed),
           rate: speed,
           // Edges only: the Handy moves between points at its own pace, so a
           // resume needs no soft start, and under Whole script any hold stops it.

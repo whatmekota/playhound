@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampLatency, estimateLatency, LATENCY_LIMIT_MS, matchTaps, median, rateConfidence, robustOffset } from '../src/lib/latency'
+import { clampHeadphoneDelay, clampLatency, estimateLatency, HEADPHONE_DELAY_MAX_MS, LATENCY_LIMIT_MS, matchTaps, median, rateConfidence, robustOffset, scriptLead } from '../src/lib/latency'
 
 /** Turns every `gap` ms from `start`. */
 function turns(n: number, gap = 667, start = 1000) {
@@ -25,6 +25,25 @@ describe('clampLatency', () => {
     expect(clampLatency(5000)).toBe(LATENCY_LIMIT_MS)
     expect(clampLatency(-5000)).toBe(-LATENCY_LIMIT_MS)
     expect(clampLatency(Number.NaN)).toBe(0)
+  })
+})
+
+describe('headphone delay', () => {
+  it('is never negative and has a ceiling', () => {
+    expect(clampHeadphoneDelay(212.6)).toBe(213)
+    expect(clampHeadphoneDelay(-40)).toBe(0)
+    expect(clampHeadphoneDelay(5000)).toBe(HEADPHONE_DELAY_MAX_MS)
+    expect(clampHeadphoneDelay(Number.NaN)).toBe(0)
+  })
+
+  it('holds the device back by itself, on top of the device latency', () => {
+    // A device 60 ms late, wireless headphones 200 ms late: read the script 140 ms behind the picture.
+    expect(scriptLead(60, 200)).toBe(-140)
+    expect(scriptLead(60, 0)).toBe(60)
+    expect(scriptLead(0, 250)).toBe(-250)
+    // Each is clamped on its own, so a bad value in one can't swallow the other.
+    expect(scriptLead(5000, -50)).toBe(LATENCY_LIMIT_MS)
+    expect(scriptLead(Number.NaN, 180)).toBe(-180)
   })
 })
 

@@ -3,6 +3,7 @@ import type { LibraryPlay } from '~/components/library/useLibraryQuery'
 import type { ThemeId } from '~/stores/themeStore'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
+import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
 import { useLibraryPlay } from '~/components/library/useLibraryQuery'
 import { useShowAutoTags } from '~/components/library/useLibraryTags'
 import SubtitleText from '~/components/player/SubtitleText.vue'
@@ -526,6 +527,11 @@ function runSetup() {
                 <UiField label="A video played from the library" hint="The rest of the list can line up behind it in the queue, or it plays on its own and what you queued yourself stays. Play all, Shuffle and a selection always line up their list.">
                   <UiSegmented v-model="libraryPlay" :options="LIBRARY_PLAY_OPTIONS" size="xs" />
                 </UiField>
+              </div>
+
+              <div class="px-4 py-3 card flex flex-col gap-3">
+                <span class="text-[13px] text-fg font-medium">Sound</span>
+                <HeadphoneDelayControl />
               </div>
 
               <div class="px-4 py-3 card flex flex-col gap-3">
