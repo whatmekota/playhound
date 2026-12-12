@@ -270,12 +270,13 @@ function fmtDay(ts: number, long = false) {
       </UiButton>
     </header>
 
-    <div v-if="achievements.statsTab === 'achievements'" class="scroll-y flex-1">
+    <!-- Never sideways: on a phone a page wider than the screen slides under the finger (the layout below keeps to the width; this keeps it so) -->
+    <div v-if="achievements.statsTab === 'achievements'" class="scroll-y flex-1 overflow-x-hidden">
       <div class="mx-auto px-6 pb-[240px] pt-5 max-w-[1120px] animate-rise">
         <AchievementsGallery :facts="achFacts" />
       </div>
     </div>
-    <div v-else class="scroll-y flex-1">
+    <div v-else class="scroll-y flex-1 overflow-x-hidden">
       <UiEmpty
         v-if="!hasAny"
         size="lg"

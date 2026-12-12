@@ -1566,7 +1566,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 @click="toggleStar"
               />
               <!-- Menus open over <body>, which fullscreen does not show. -->
-              <NowPlayingActions v-if="playback.currentEntry && !player.isFullscreen" v-model:busy="menusBusy" :entry="playback.currentEntry" />
+              <NowPlayingActions v-if="!player.isFullscreen" v-model:busy="menusBusy" :entry="playback.currentEntry" />
               <!-- The Android WebView has no window to pop out into. -->
               <UiIconButton
                 v-if="!isAndroidApp"

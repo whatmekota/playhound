@@ -19,8 +19,11 @@ import { toast } from './useToast'
  * Connecting needs a click (the browser's device chooser, or the desktop
  * app's own); after that a dropped link is retried on its own with a growing
  * pause, since straps and watches drop out whenever you turn away from the
- * computer. Nothing here asks for anything at startup: with no monitor, or no
- * Web Bluetooth at all, it simply stays idle.
+ * computer, and the monitor used last is reconnected at startup where the
+ * browser allows it. "Reconnect on its own" off (Device → Heart rate), it
+ * does neither: a drop leaves it lost until you press Try again or Connect.
+ * Nothing here asks for anything at startup: with no monitor, or no Web
+ * Bluetooth at all, it simply stays idle.
  *
  * What it gives the rest of the app, all module-level so any component can
  * import it without mounting this again:
@@ -107,6 +110,8 @@ interface SavedDevice { id: string, name: string }
 let guardSettings: Ref<HeartGuardSettings> = ref({ ...DEFAULT_GUARD })
 let restSettings: Ref<HeartRestSettings> = ref({ ...DEFAULT_REST })
 let savedDevice: Ref<SavedDevice | null> = ref(null)
+/** Reconnect without being asked: the monitor used last at startup, and after a drop. On unless switched off. */
+let autoReconnect: Ref<boolean> = ref(true)
 
 // ─── Readings for plugins, and heart rate a plugin supplies ─────────────────
 
@@ -229,8 +234,22 @@ function onDisconnected() {
     state.status = supported ? 'idle' : 'unsupported'
     return
   }
+  // Left to the user: it stays lost until Try again or Connect.
+  if (!autoReconnect.value) {
+    state.status = 'lost'
+    return
+  }
   state.status = 'reconnecting'
   scheduleRetry()
+}
+
+/** Stop a retry loop that is waiting: the monitor stays lost until asked for again. */
+function stopRetrying() {
+  if (retryTimer !== null)
+    clearTimeout(retryTimer)
+  retryTimer = null
+  if (state.status === 'reconnecting')
+    state.status = 'lost'
 }
 
 function scheduleRetry() {
@@ -245,7 +264,7 @@ function scheduleRetry() {
   retries++
   retryTimer = setTimeout(() => {
     retryTimer = null
-    if (!device || userClosed)
+    if (!device || userClosed || !autoReconnect.value)
       return
     attach(device).catch(() => scheduleRetry())
   }, delay)
@@ -387,7 +406,7 @@ function clearTimeline() {
  */
 async function restore() {
   const saved = savedDevice.value
-  if (!supported || !saved || typeof navigator.bluetooth.getDevices !== 'function')
+  if (!autoReconnect.value || !supported || !saved || typeof navigator.bluetooth.getDevices !== 'function')
     return
   try {
     const list = await navigator.bluetooth.getDevices()
@@ -424,6 +443,18 @@ function setup() {
   watch(restSettings, () => applyResting(state.bpm), { deep: true, immediate: true })
   savedDevice = useLocalStorage<SavedDevice | null>(KEYS.heartDevice.key, null, {
     serializer: { read: v => (v ? JSON.parse(v) : null), write: v => JSON.stringify(v) },
+  })
+  autoReconnect = useLocalStorage(KEYS.heartAutoReconnect.key, true)
+  // Switched off while it is retrying: it stops. Back on while a dropped monitor is lost: it starts again.
+  watch(autoReconnect, (on) => {
+    if (!on)
+      return stopRetrying()
+    if (device && !userClosed && state.status === 'lost' && !device.gatt?.connected) {
+      retries = 0
+      state.error = null
+      state.status = 'reconnecting'
+      scheduleRetry()
+    }
   })
 
   remember = (d) => {
@@ -500,6 +531,7 @@ export function useHeartRate() {
     guard: guardSettings,
     rest: restSettings,
     savedDevice,
+    autoReconnect,
     connect,
     reconnect,
     disconnect,

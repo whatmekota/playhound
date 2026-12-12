@@ -331,7 +331,8 @@ const heartDetail = computed(() => {
     case 'reconnecting':
       return `Lost ${heart.deviceName ?? 'the monitor'}, trying again…`
     case 'lost':
-      return `${heart.deviceName ?? 'The monitor'} stopped answering`
+      // Off, a drop is left to the user: it isn't retried, so it hasn't "stopped answering" yet.
+      return hr.autoReconnect.value ? `${heart.deviceName ?? 'The monitor'} stopped answering` : `Lost ${heart.deviceName ?? 'the monitor'}`
     default:
       return hr.savedDevice.value ? `Last used: ${hr.savedDevice.value.name}` : 'Strap, arm band or a watch that broadcasts heart rate'
   }
@@ -368,6 +369,8 @@ const spark = computed(() => {
 const beatStyle = computed(() =>
   heart.status === 'connected' && heart.bpm ? { animationDuration: `${(60 / heart.bpm).toFixed(3)}s` } : undefined)
 
+/** Reconnect without being asked, at startup and after a drop. */
+const heartAuto = hr.autoReconnect
 const guard = hr.guard
 const stats = useStatsStore()
 /** Edges this session, for a guard that fires sooner after each. */
@@ -1425,6 +1428,15 @@ const logOpen = ref(false)
         <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
         <span class="min-w-0">{{ heart.error }}</span>
       </div>
+
+      <UiSwitch
+        v-if="hr.supported"
+        v-model="heartAuto"
+        size="sm"
+        tone="danger"
+        label="Reconnect on its own"
+        :hint="heartAuto ? 'At startup, and when it drops out' : 'Only when you press Connect or Try again'"
+      />
 
       <div class="flex flex-col gap-2">
         <div class="flex gap-2 items-center">

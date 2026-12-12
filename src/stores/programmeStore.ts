@@ -1163,6 +1163,9 @@ export const useProgrammeStore = defineStore('programme', () => {
       halt('Programme stopped by panic')
   })
 
+  // The player cleared by hand: nothing is to start playing again by itself.
+  watch(() => playback.clearSeq, () => halt('Programme stopped: the player was cleared'))
+
   session.on('sessionStart', () => halt('Programme ended — a session was started in Binaural'))
   session.on('sessionStop', () => {
     if (!selfStoppingSession)

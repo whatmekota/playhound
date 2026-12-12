@@ -212,7 +212,10 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 - **Body in the loop.** A Bluetooth heart-rate monitor can call an edge for you
   when your rate climbs fast, or steer the intensity knob from your arousal:
   down as it rises (Calm me down) or up with it (Push me), a few percent a
-  second, giving way to edges, plugins and your own hand. Vibrators get a strength worked out from the
+  second, giving way to edges, plugins and your own hand. A monitor that drops
+  out reconnects on its own, and at startup where the app can; switch off
+  **Reconnect on its own** (Device → Heart rate) and it waits for **Connect**
+  or **Try again** instead. Vibrators get a strength worked out from the
   script, the music or the session; from a script, it follows how fast it
   moves and swells with every stroke, so even a steady pattern is felt.
 - **Rules.** Automation without writing a plugin: "heart rate over 130 during
@@ -536,7 +539,10 @@ then:
   `Name.roll.funscript`. Nothing is overwritten: a name that is taken gets
   ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
 
-Anywhere else, **Ctrl+K → Play a link…** takes any link you paste.
+Anywhere else, **Ctrl+K → Play a link…** takes any link you paste. A link
+(and a post's video played without its scripts) starts with no script: the
+last video's are unloaded, so the Music source strokes to it as to any video
+without one.
 
 | Host                                                   | Tried and working | How                                                                                                                                             |
 | ------------------------------------------------------ | :---------------: | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -632,8 +638,12 @@ it full screen on your second display, and it needs no relay or setup.
   to suit the moment (and, if you switch it on, leans towards videos you
   finish to). Audio files with a script are listed with an **Audio**
   badge and chip, and their embedded cover (or a picture of the script) as the
-  thumbnail. The buttons at the top of the player pick what plays on the stage
-  with them: **Slideshow**, **Media wall**, **Hypno** or **Cover**.
+  thumbnail. Opening the video that's already playing, from the library, a
+  playlist, Continue or **Ctrl+K**, leaves it playing where it is.
+  **… → Clear the player** over the video (or in **Ctrl+K**) stops it and
+  unloads it with its scripts and the queue, as when the app starts. The buttons
+  at the top of the player pick what plays on the stage with them:
+  **Slideshow**, **Media wall**, **Hypno** or **Cover**.
 - **Organizer:** rename a video and all its scripts and subtitles together,
   keeping the axis suffixes and language tags.
 - **EroScripts:** browse Free Scripts, play a post's video with its scripts,

@@ -108,6 +108,7 @@ export const KEYS = {
   handyProtocol: def('ph:handy.protocol', 'setting', 'Handy streaming or whole-script mode'),
   handyLink: def('ph:handy.link', 'setting', 'Handy over WiFi or Bluetooth'),
   heartDevice: def('ph:heart.device', 'setting', 'Heart-rate monitor'),
+  heartAutoReconnect: def('ph:heart.autoReconnect', 'setting', 'Heart-rate monitor: reconnect on its own, at startup and after it drops out'),
   heartGuard: def('ph:heart.guard', 'setting', 'Heart-rate guard'),
   heartRest: def('ph:heart.rest', 'setting', 'Resting heart rate: measured, or set by hand'),
   heartSteer: def('ph:heart.steer', 'setting', 'Heart rate steers intensity: the mode and its ranges'),
