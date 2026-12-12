@@ -18,7 +18,6 @@ import { useAndroidBack } from '~/lib/android/back'
 import { offeredHere } from '~/lib/android/features'
 import { plural } from '~/lib/entryInfo'
 import { isAndroidApp } from '~/lib/platform'
-import { MOODS } from '~/lib/sessionMoods'
 import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { ALL_VIEWS } from '~/lib/views'
@@ -255,14 +254,14 @@ const commands = computed<Item[]>(() => {
         moodSaid()
       },
     },
-    // Each mood by name; only when searching, so the empty list stays short.
-    ...MOODS.map<Item>(m => ({
+    // Each mood by name, the user's own too; only when searching, so the empty list stays short.
+    ...mood.all.value.map<Item>(m => ({
       id: `cmd:mood-${m.id}`,
       kind: 'command',
       label: `Let playhound move it: ${m.label}`,
       hint: m.hint,
       icon: m.icon,
-      keywords: 'mood auto generate session device move stroke without no script',
+      keywords: `mood auto generate session device move stroke without no script${m.custom ? ' my own custom' : ''}`,
       on: mood.running.value && mood.moodId.value === m.id,
       meta: mood.running.value && mood.moodId.value === m.id ? 'On' : undefined,
       run: () => {

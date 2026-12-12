@@ -3,6 +3,7 @@ import type { LinkPreset } from '~/lib/axisLink'
 import type { MotionSourceId, StrokeShape } from '~/stores/motionStore'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import AxisTraces from '~/components/inspectors/AxisTraces.vue'
+import MoodEditor from '~/components/inspectors/MoodEditor.vue'
 import PluginMotionNotice from '~/components/inspectors/PluginMotionNotice.vue'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
@@ -15,7 +16,7 @@ import { clearTapTempo, scaleTapTempo, tapState, tapTempo, useVideoBeat } from '
 import { activeLinks, BUILTIN_LINK_PRESETS, LINK_DELAY_MAX, LINK_SOURCES, LINKABLE_AXES, sameLinks } from '~/lib/axisLink'
 import { synthTargets } from '~/lib/axisSynth'
 import { paceStrokesPerBeat } from '~/lib/musicMotion'
-import { MOODS, MOVE_TEXT } from '~/lib/sessionMoods'
+import { MAX_CUSTOM_MOODS, MOVE_TEXT } from '~/lib/sessionMoods'
 import { formatTime } from '~/lib/time'
 import { traceSampleTime } from '~/lib/traceSample'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
@@ -53,6 +54,29 @@ function startOrStop() {
   }
   mood.toggle()
 }
+// Your own moods: made from scratch or as a copy, changed in place (MoodEditor).
+// The editor shows for the picked mood while it is one of the user's.
+const editingMood = ref(false)
+const moodEditorOpen = computed(() => editingMood.value && !!mood.mood.value.custom)
+const moodsFull = computed(() => mood.custom.value.length >= MAX_CUSTOM_MOODS)
+function newMood(from?: string) {
+  if (mood.createMood(from))
+    editingMood.value = true
+  else
+    toast.warn(`Up to ${MAX_CUSTOM_MOODS} moods of your own`, { detail: 'Delete one to make another.', key: 'mood-edit' })
+}
+function deleteMood() {
+  const r = mood.removeMood(mood.moodId.value)
+  editingMood.value = false
+  if (!r)
+    return
+  toast(`Deleted "${r.mood.label}"`, {
+    icon: 'i-carbon-trash-can',
+    key: 'mood-edit',
+    action: { label: 'Undo', run: () => mood.restoreMood(r) },
+  })
+}
+
 const PHASE_WORDS: Record<string, string> = { entry: 'warming up', build: 'building', peak: 'at the peak', descent: 'winding down' }
 const moodLine = computed(() => {
   if (!mood.running.value)
@@ -513,23 +537,51 @@ const PAD_MAP = [
       </div>
       <div class="gap-1 grid grid-cols-5" role="radiogroup" aria-label="Mood">
         <button
-          v-for="m in MOODS"
+          v-for="m in mood.all.value"
           :key="m.id"
-          v-tip="m.hint"
+          v-tip="m.custom ? `${m.label}: ${m.hint}` : m.hint"
           type="button"
           role="radio"
           :aria-checked="mood.moodId.value === m.id"
-          class="focusable rounded-[var(--radius-md)] flex flex-col gap-1 h-14 ring-1 transition-colors items-center justify-center"
+          class="px-1 focusable rounded-[var(--radius-md)] flex flex-col gap-1 h-14 min-w-0 ring-1 transition-colors items-center justify-center"
           :class="mood.moodId.value === m.id ? 'bg-accent-soft ring-accent/40 text-accent-300' : 'ring-edge text-fg-muted hover:text-fg hover:bg-fg/5'"
           @click="mood.moodId.value = m.id"
         >
           <span :class="m.icon" class="text-[16px]" />
-          <span class="text-[10.5px] font-medium">{{ m.label }}</span>
+          <span class="text-[10.5px] font-medium max-w-full truncate">{{ m.label }}</span>
+        </button>
+        <button
+          v-tip="moodsFull ? `Up to ${MAX_CUSTOM_MOODS} moods of your own` : 'Make your own mood, from scratch'"
+          type="button"
+          class="text-fg-faint focusable border border-edge-strong rounded-[var(--radius-md)] border-dashed flex flex-col gap-1 h-14 transition-colors items-center justify-center hover:text-fg hover:bg-fg/5"
+          :class="moodsFull ? 'opacity-45' : ''"
+          @click="newMood()"
+        >
+          <span class="i-carbon-add text-[16px]" />
+          <span class="text-[10.5px] font-medium">New</span>
         </button>
       </div>
-      <p class="hint">
-        {{ mood.mood.value.hint }}. Plays along with anything, or nothing: a video with no script, a web page. A loaded script still leads while its video plays.
-      </p>
+      <div class="flex gap-2 items-start">
+        <p class="hint flex-1">
+          {{ mood.mood.value.hint }}. Plays along with anything, or nothing: a video with no script, a web page. A loaded script still leads while its video plays.
+        </p>
+        <div v-if="!moodEditorOpen" class="flex shrink-0 gap-0.5 items-center">
+          <UiIconButton
+            v-if="mood.mood.value.custom"
+            icon="i-carbon-edit"
+            label="Change this mood"
+            size="xs"
+            @click="editingMood = true"
+          />
+          <UiIconButton
+            icon="i-carbon-copy"
+            :label="mood.mood.value.custom ? 'Copy this mood' : 'Copy this mood to change it: the presets stay as they are'"
+            size="xs"
+            @click="newMood(mood.moodId.value)"
+          />
+        </div>
+      </div>
+      <MoodEditor v-if="moodEditorOpen" :id="mood.moodId.value" @done="editingMood = false" @remove="deleteMood" />
     </section>
 
     <!-- ─── Hero: source + live trace ─────────────────────────────────────── -->

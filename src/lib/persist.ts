@@ -69,6 +69,7 @@ export const KEYS = {
   slideshowSetups: def('ph:slideshow.setups', 'data', 'Saved slideshows'),
   programmes: def('ph:programmes', 'data', 'Session programmes'),
   scriptPatterns: def('ph:editor.patterns', 'data', 'Script editor patterns'),
+  motionMoods: def('ph:motion.moods', 'data', 'Moods you made for "Let playhound move it"'),
 
   // ── Settings ───────────────────────────────────────────────────────────
   theme: def('ph:theme', 'setting', 'Theme'),

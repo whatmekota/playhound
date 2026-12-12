@@ -29,7 +29,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useBinauralBeats } from './useBinauralBeats'
 import { useButtplug } from './useButtplug'
 import { useHandy } from './useHandy'
-import { moodDoing, sessionMood } from './useSessionMood'
+import { moodDoing, sessionMood, sessionStyle } from './useSessionMood'
 import { addAxisListener, axisPosition, useTCode } from './useTCode'
 import { getBeatGrid, hasFreeTapTempo, isBeatReady, isPageBeatReady } from './useVideoBeat'
 import { useDeviceLatency } from './useVideoSync'
@@ -439,7 +439,7 @@ export function useMotionEngine() {
     const divisor = motion.source === 'music' ? musicDivisor(rateFactor) : 1
 
     moodNow = motion.source === 'session'
-      ? mood.step(sessionMood.value, dt, { intensity: audio.intensity.value, phase: audio.phase.value, minSpm: motion.minSpm, maxSpm: motion.sessionMaxSpm, minDepth: motion.minDepth, maxDepth: motion.maxDepth, center: motion.center })
+      ? mood.step(sessionMood.value, dt, { intensity: audio.intensity.value, phase: audio.phase.value, minSpm: motion.minSpm, maxSpm: motion.sessionMaxSpm, minDepth: motion.minDepth, maxDepth: motion.maxDepth, center: motion.center }, sessionStyle.value)
       : null
     moodDoing.value = moodNow?.doing ?? null
 

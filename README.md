@@ -37,7 +37,7 @@ with no install, or get [the app for Windows, macOS, Linux or Android](https://g
   and VacuPump (experimental), and an on-screen 3D OSR when nothing is plugged in
 - **No script? It follows the music**, or writes a real `.funscript` from the
   soundtrack. Or tap the beat yourself, or let it move on its own in a mood
-  (Relaxed, Playful, Intense or Tease) while you watch anything
+  (Relaxed, Playful, Intense, Tease or one you make) while you watch anything
 - **A built-in EroScripts browser:** search and filter the forum, like and
   bookmark posts, play a post's video with its scripts straight from the
   thread, or download both under one name
@@ -167,6 +167,19 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   up to six hours works; other formats up to an hour and 1.5 GB. If it hears the beat wrong,
   tap it in with **T**, even with no video at all: tap along to anything and
   the device follows.
+- **No script at all? Let playhound move it.** The first card in **Motion**
+  moves the device on its own in a mood, along with anything or nothing: a
+  video with no script, a web page. Balanced is steady strokes that follow the
+  session; Relaxed, Playful, Intense and Tease each have a style of their own.
+  Or make your own: **New** starts from scratch, the copy button next to a
+  mood starts from that one. Its sliders set the slowest and fastest, the
+  shallowest and deepest, how soon it climbs, how long a move lasts and how
+  much the next one changes, which stroke shapes it uses, how often it pauses,
+  teases at the tip or bursts, and whether it builds up and then backs right
+  off. Changes are saved and felt as you make them. Every mood works inside
+  your own Session mapping, under the speed ceiling and the intensity knob;
+  the presets stay as they are, and deleting the mood that is moving the
+  device hands it to Balanced (Undo brings it back).
 - **Stays in control.** **E** edges: everything backs off for a while and eases
   back in. Settings → Edges sets how fast, how far (down to a full stop) and
   for how long, with presets, or turns edges off. An intensity knob scales
