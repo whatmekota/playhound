@@ -2,7 +2,7 @@
 import type { Backup, RestoreResult, StorageInventory } from '~/lib/backup'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { toast } from '~/composables/useToast'
-import { countTagged, createBackup, inventory, restoreBackup, saveBackup } from '~/lib/backup'
+import { createBackup, inventory, restoreBackup, saveBackup, summarize } from '~/lib/backup'
 import { onAndroid } from '~/lib/browserApi'
 
 const inv = ref<StorageInventory | null>(null)
@@ -30,6 +30,9 @@ const IDB_LABEL: Record<string, string> = {
   playlists: 'Playlists',
   vidmeta: 'Video notes & tags',
   summaries: 'Script summaries',
+  topics: 'EroScripts topics',
+  thumbs: 'Previews picked from a picture',
+  plugins: 'Plugin settings & data',
 }
 
 const found = computed(() => {
@@ -83,9 +86,7 @@ const pendingSummary = computed(() => {
   if (!b)
     return null
   return {
-    keys: Object.keys(b.local ?? {}).length,
-    records: Object.values(b.idb ?? {}).reduce((s, r) => s + (r?.length ?? 0), 0),
-    tagged: countTagged(b.idb?.vidmeta),
+    ...summarize(b),
     when: b._exportedAt ? new Date(b._exportedAt).toLocaleString() : 'unknown',
     from: b._origin ?? 'unknown',
     sameOrigin: b._origin === origin,
@@ -142,6 +143,15 @@ function reload() {
   location.reload()
 }
 
+/** Plugins to get again after a restore: from the store, or from their zip. */
+const toGet = computed(() => {
+  const list = result.value?.pluginsToGet ?? []
+  return {
+    store: list.filter(p => p.source).map(p => p.name),
+    zip: list.filter(p => !p.source).map(p => p.name),
+  }
+})
+
 function fmtBytes(n: number) {
   if (n >= 1024 * 1024)
     return `${(n / 1024 / 1024).toFixed(1)} MB`
@@ -188,6 +198,17 @@ function fmtBytes(n: number) {
           <span v-if="!inv" class="skeleton rounded h-3 w-10" />
           <UiBadge v-else-if="inv.tagged" tone="ok" size="xs" dot>
             {{ inv.tagged.toLocaleString() }} {{ inv.tagged === 1 ? 'video' : 'videos' }}
+          </UiBadge>
+          <UiBadge v-else size="xs">
+            none
+          </UiBadge>
+        </li>
+        <li class="text-[12.5px] flex gap-2 h-7 items-center">
+          <span :class="inv?.plugins ? 'text-fg-muted' : 'text-fg-faint'" class="i-carbon-application text-[14px] shrink-0" />
+          <span :class="inv?.plugins ? 'text-fg' : 'text-fg-faint'" class="flex-1">Plugin settings & data</span>
+          <span v-if="!inv" class="skeleton rounded h-3 w-10" />
+          <UiBadge v-else-if="inv.plugins" tone="ok" size="xs" dot>
+            {{ inv.plugins }} {{ inv.plugins === 1 ? 'plugin' : 'plugins' }}
           </UiBadge>
           <UiBadge v-else size="xs">
             none
@@ -241,8 +262,11 @@ function fmtBytes(n: number) {
     <!-- Back up / restore -->
     <UiSection title="Back up" icon="i-carbon-data-backup">
       <p class="hint">
-        One file with settings, playlists, bookmarks, stats, tags, video notes and script patterns. Keep a copy before
-        changing ports or browsers.
+        One file with settings, playlists, bookmarks, clips, stats, tags, video notes, script patterns, and your
+        plugins' settings and data. Keep a copy before changing ports or browsers.
+      </p>
+      <p class="hint">
+        It holds your keys and sign-ins too (Handy, EroScripts, plugins), so keep it to yourself.
       </p>
       <div class="gap-2 grid grid-cols-2">
         <UiButton variant="primary" icon="i-carbon-download" :loading="exporting" :disabled="!hasData" @click="doExport">
@@ -266,6 +290,16 @@ function fmtBytes(n: number) {
             <span class="i-carbon-checkmark-filled" />
             Restored {{ result.localKeys }} settings and {{ result.idbRecords }} records
           </p>
+          <p v-if="result.plugins" class="hint">
+            With the settings and data of {{ result.plugins }} {{ result.plugins === 1 ? 'plugin' : 'plugins' }}.
+          </p>
+          <p v-if="toGet.store.length" class="hint">
+            Get {{ toGet.store.join(', ') }} again from Settings → Plugins after the reload: {{ toGet.store.length === 1 ? 'its' : 'their' }}
+            settings and data are back already.
+          </p>
+          <p v-if="toGet.zip.length" class="hint">
+            {{ toGet.zip.join(', ') }} came from a zip: install {{ toGet.zip.length === 1 ? 'it' : 'them' }} the same way again.
+          </p>
           <p v-if="result.skipped.length" class="hint">
             Skipped: {{ result.skipped.join(', ') }}
           </p>
@@ -283,7 +317,12 @@ function fmtBytes(n: number) {
       <p class="hint">
         Saved folder permissions cannot move between addresses, and browsers drop them between
         sessions — if the library is empty but the numbers above are not zero, re-pick the folder
-        rather than restoring anything. Thumbnails are a cache and regenerate on their own.
+        rather than restoring anything. Thumbnails are a cache and regenerate on their own (a preview
+        you picked comes back with the backup).
+      </p>
+      <p class="hint">
+        Plugins themselves aren't in the file, only their settings and data: get them again from
+        Settings → Plugins and they pick up where they were. The app lock's PIN stays out too.
       </p>
     </UiSection>
 
@@ -297,11 +336,12 @@ function fmtBytes(n: number) {
       :persistent="restoring"
     >
       <div v-if="pendingSummary" class="flex flex-col gap-4">
-        <div class="p-3 well gap-3 grid grid-cols-3">
+        <div class="p-3 well gap-3 grid grid-cols-2">
           <UiStat label="Settings" :value="pendingSummary.keys" size="sm" />
           <UiStat label="Records" :value="pendingSummary.records" size="sm" />
           <UiStat label="Tagged videos" :value="pendingSummary.tagged" size="sm" />
-          <div class="flex flex-col gap-0.5 col-span-3">
+          <UiStat label="Plugins with data" :value="pendingSummary.plugins" size="sm" />
+          <div class="flex flex-col gap-0.5 col-span-2">
             <span class="eyebrow">Exported</span>
             <span class="text-[12.5px] text-fg">{{ pendingSummary.when }}</span>
             <span class="text-[11.5px] text-fg-muted font-mono flex flex-wrap gap-2 break-all items-center">

@@ -11,8 +11,9 @@ import type { TopicRecord } from './topicIndex'
  *   "soundtracks" — key: name|size|mtime, value: SoundtrackRecord (beat analyses; a cache)
  *   "chapters"  — key: script name|size|mtime, value: ChapterIndexRecord (per-video chapters; a cache)
  *   "plugins"   — key: pkg:<id> | settings:<id> | data:<id>:<key>; installed plugins, their settings
- *                 and their own data. Kept out of backups: settings may hold API keys.
- *                 Also fp:<name>|<size>|<mtime>: video fingerprints for plugins (a cache).
+ *                 and their own data. Settings and data go in a backup (see lib/backup), the
+ *                 packages don't: they come again from their source. Also fp:<name>|<size>|<mtime>:
+ *                 video fingerprints for plugins, and store:*, the plugin store's cache.
  *   "topics"    — key: forum topic id, value: TopicRecord (what the EroScripts lists showed, plus the user's hidden and seen marks)
  */
 
@@ -92,6 +93,19 @@ function tx(store: string, mode: IDBTransactionMode) {
   return db!.transaction(store, mode).objectStore(store)
 }
 
+/** Write several records in one transaction. */
+async function putMany(store: string, records: readonly [string, unknown][]): Promise<void> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const tr = db!.transaction(store, 'readwrite')
+    for (const [k, v] of records)
+      tr.objectStore(store).put(v, k)
+    tr.oncomplete = () => resolve()
+    tr.onerror = () => reject(tr.error ?? new Error(`IndexedDB write failed: ${store}`))
+    tr.onabort = () => reject(tr.error ?? new Error(`IndexedDB write failed: ${store}`))
+  })
+}
+
 export async function idbGet<T>(store: string, key: string): Promise<T | undefined> {
   await openDB()
   return new Promise((resolve, reject) => {
@@ -123,7 +137,18 @@ export const thumbDb = {
   get: (key: string) => idbGet<string>('thumbs', key),
   set: (key: string, dataUrl: string) => idbSet('thumbs', key, dataUrl),
   del: (key: string) => idbDel('thumbs', key),
+  /** Several at once, in one transaction (a restore). */
+  putMany: (records: readonly [string, string][]) => putMany('thumbs', records),
 }
+
+/**
+ * A preview picked by hand is marked in `meta` under this prefix and the
+ * video's name: the second it was taken at, or PICKED_IMAGE for a picture
+ * from a file (lib/thumbs). Such a picture has no other copy than the
+ * thumbnail cache, so a backup carries it (lib/backup).
+ */
+export const PICKED_THUMB_PREFIX = 'thumbAt:'
+export const PICKED_IMAGE = -1
 
 export const metaDb = {
   get: <T>(key: string) => idbGet<T>('meta', key),
@@ -191,6 +216,14 @@ export interface VideoMeta {
   rating?: number
   /** How its scripts play here (range, invert, speed cap, smoothing, offset), by channel. */
   scriptTweaks?: SavedTweaks
+  /**
+   * The take picked in the Scripts panel to play as its main script: what
+   * the take's name adds to the video's (lib/scriptTakes takeIdOf, " (soft)";
+   * '' for the take named like the video). Absent: the usual one.
+   */
+  mainTake?: string
+  /** Names given to its takes in the Scripts panel, by the same id. The files keep theirs. */
+  takeNames?: Record<string, string>
 }
 
 /**
@@ -473,7 +506,11 @@ export const topicDb = {
   },
 }
 
-/** Installed plugins, their settings and their data (see src/plugins). Not backed up. */
+/**
+ * Installed plugins, their settings and their data (see src/plugins). A
+ * backup takes the settings and the data (`entries`, `putMany`), not the
+ * packages.
+ */
 export const pluginDb = {
   get: <T>(key: string) => idbGet<T>('plugins', key),
   set: (key: string, value: unknown) => idbSet('plugins', key, value),
@@ -495,4 +532,22 @@ export const pluginDb = {
       req.onerror = () => reject(req.error)
     })
   },
+  /** Every record whose key starts with `prefix`, as [key, value]. */
+  async entries(prefix: string): Promise<[string, unknown][]> {
+    await openDB()
+    return new Promise((resolve, reject) => {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uFFFF`)
+      const store = db!.transaction('plugins', 'readonly').objectStore('plugins')
+      const keysReq = store.getAllKeys(range)
+      const valsReq = store.getAll(range)
+      valsReq.onsuccess = () => {
+        const keys = keysReq.result ?? []
+        const vals = valsReq.result ?? []
+        resolve(keys.map((k, i) => [String(k), vals[i]]))
+      }
+      valsReq.onerror = () => reject(valsReq.error)
+    })
+  },
+  /** Several at once, in one transaction (a restore). */
+  putMany: (records: readonly [string, unknown][]) => putMany('plugins', records),
 }

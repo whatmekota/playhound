@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MenuItem } from '~/components/ui/menu'
 import type { ScriptFile } from '~/stores/scriptStore'
-import { computed, ref, toRaw } from 'vue'
+import { computed, nextTick, ref, toRaw } from 'vue'
 import { deleteScriptsFor } from '~/components/library/scriptDelete'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
@@ -13,6 +13,7 @@ import { AXIS_PRIORITY } from '~/lib/axisMap'
 import { openScriptFiles, splitPickedScripts } from '~/lib/browserApi'
 import { isAndroidApp, isTouchOnly } from '~/lib/platform'
 import { meanSpeedToIntensity } from '~/lib/scriptIntensity'
+import { cleanTakeName, takeNameOf as fileTakeName, MAX_TAKE_NAME, takeLabel } from '~/lib/scriptTakes'
 import { describeTweaks } from '~/lib/scriptTweaks'
 import { formatTime } from '~/lib/time'
 import { scriptTakesOf } from '~/stores/libraryFiles'
@@ -78,8 +79,11 @@ const groups = computed<AxisGroup[]>(() => {
     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
     .map(([channel, files]) => ({
       channel,
-      // The primary take first, then alternates by name.
-      files: [...files].sort((a, b) => Number(a.isAlt) - Number(b.isAlt) || a.filename.localeCompare(b.filename, undefined, { numeric: true })),
+      // The main take first (the one picked, or the usual one), then alternates by name.
+      files: [...files].sort((a, b) =>
+        Number(!scripts.isMainTake(a)) - Number(!scripts.isMainTake(b))
+        || Number(a.isAlt) - Number(b.isAlt)
+        || a.filename.localeCompare(b.filename, undefined, { numeric: true })),
       label: files.find(f => !f.isAlt)?.label ?? files[0].label,
       active: files.find(f => f.enabled) ?? null,
     }))
@@ -210,7 +214,24 @@ const ctx = ref<{ x: number, y: number, items: MenuItem[] } | null>(null)
 const takes = computed(() => scriptTakesOf(playback.currentEntry))
 const takeFor = (s: ScriptFile) => (s.file ? takes.value.find(t => t.files.includes(s.file!)) ?? null : null)
 
-const takeName = (s: ScriptFile) => (s.isAlt ? (s.altName || 'Alternate') : 'Main')
+/**
+ * What a take is called here: "Main" or "Main · soft" for the video's main
+ * take, else its name ("alt 2", "Original" for the one named like the
+ * video); a name given to it in this panel stands in for the file's.
+ */
+function takeName(s: ScriptFile): string {
+  const id = scripts.takeIdOfScript(s)
+  const base = scripts.tweakVideo?.replace(/\.[^.]+$/, '').toLowerCase() ?? ''
+  const fromFile = id !== null ? fileTakeName(s.filename, base) : s.altName
+  return takeLabel({ main: scripts.isMainTake(s), name: fromFile, id }, scripts.takeNameOf(s))
+}
+
+/** The take's own name, without "Main": the given one, else the file's. */
+function plainName(s: ScriptFile): string {
+  const id = scripts.takeIdOfScript(s)
+  const base = scripts.tweakVideo?.replace(/\.[^.]+$/, '').toLowerCase() ?? ''
+  return scripts.takeNameOf(s) || (id !== null ? fileTakeName(s.filename, base) : s.altName)
+}
 
 /** Why this take can't be deleted from here; null when it can. */
 function deleteBlock(s: ScriptFile): string | null {
@@ -235,17 +256,73 @@ function askDelete(s: ScriptFile) {
     deleteScriptsFor.value = { entry, keys: [take.key] }
 }
 
-function openTakeMenu(e: MouseEvent, s: ScriptFile) {
+/** A take's actions: on right-click, and behind its … button. */
+function takeMenu(s: ScriptFile): MenuItem[] {
   const block = s.file ? deleteBlock(s) : 'Not a file: made here or by a plugin'
-  ctx.value = {
-    x: e.clientX,
-    y: e.clientY,
-    items: [
-      { label: 'Play this take', icon: 'i-carbon-play-filled-alt', disabled: s.enabled, run: () => pick(s) },
-      { separator: true },
-      { label: `Delete ${takeName(s)}…`, icon: 'i-carbon-trash-can', danger: true, disabled: !!block, hint: block ?? 'With its own axis files; the files are listed first', run: () => askDelete(s) },
-    ],
-  }
+  const own = scripts.takeIdOfScript(s) !== null
+  const main = scripts.isMainTake(s)
+  const notOwn = 'Only for the video\'s own scripts, found next to it'
+  return [
+    { label: 'Play this take', icon: 'i-carbon-play-filled-alt', disabled: s.enabled, run: () => pick(s) },
+    { label: 'Make it the main take', icon: 'i-carbon-star', disabled: !own || main, hint: !own ? notOwn : main ? 'It is the main take' : 'It plays whenever this video opens', run: () => void makeMain(s) },
+    { label: 'Rename…', icon: 'i-carbon-text-annotation-toggle', disabled: !own, hint: own ? 'Only what playhound shows: the file keeps its name' : notOwn, run: () => askRename(s) },
+    { separator: true },
+    { label: `Delete ${takeName(s)}…`, icon: 'i-carbon-trash-can', danger: true, disabled: !!block, hint: block ?? 'With its own axis files; the files are listed first', run: () => askDelete(s) },
+  ]
+}
+
+function openTakeMenu(e: MouseEvent, s: ScriptFile) {
+  ctx.value = { x: e.clientX, y: e.clientY, items: takeMenu(s) }
+}
+
+// ─── The main take, and names for takes ──────────────────────────────────────
+// Kept in the video's saved info (stores/scriptStore): the picked take plays
+// whenever the video opens, and a name shows instead of the file's. No file
+// is renamed.
+async function makeMain(s: ScriptFile) {
+  const name = plainName(s)
+  await scripts.setMainTake(s)
+  toast.success(name ? `“${name}” is the main take now` : 'The original take is the main one again', {
+    detail: 'It plays whenever this video opens',
+    icon: 'i-carbon-star',
+    key: 'main-take',
+  })
+}
+
+const renaming = ref<ScriptFile | null>(null)
+const renameText = ref('')
+const renameInput = ref<{ focus: () => void, select: () => void } | null>(null)
+const renameOpen = computed({
+  get: () => !!renaming.value,
+  set: (v) => {
+    if (!v)
+      renaming.value = null
+  },
+})
+/** What shows when the name is left empty: the name from the file. */
+const renameFallback = computed(() => {
+  const s = renaming.value
+  if (!s)
+    return ''
+  const base = scripts.tweakVideo?.replace(/\.[^.]+$/, '').toLowerCase() ?? ''
+  return fileTakeName(s.filename, base) || (scripts.takeIdOfScript(s) === '' ? 'Original' : 'Alternate')
+})
+
+function askRename(s: ScriptFile) {
+  renaming.value = s
+  renameText.value = scripts.takeNameOf(s)
+  void nextTick(() => {
+    renameInput.value?.focus()
+    renameInput.value?.select()
+  })
+}
+
+async function saveRename() {
+  const s = renaming.value
+  if (!s)
+    return
+  renaming.value = null
+  await scripts.setTakeName(s, renameText.value)
 }
 
 // ─── Offsets ──────────────────────────────────────────────────────────────────
@@ -469,7 +546,24 @@ const tuning = ref<string | null>(null)
               <span class="flex-1 truncate">{{ takeName(f) }}</span>
               <span v-tip="f.filename" class="text-[10.5px] text-fg-faint num">{{ formatTime(f.parsed.duration / 1000) }}</span>
             </button>
-            <!-- A phone has no hover: there the button stays. -->
+            <!-- A phone has no hover: there the buttons stay. -->
+            <UiPopover placement="bottom" align="end" flush>
+              <template #trigger="{ toggle, open }">
+                <UiIconButton
+                  icon="i-carbon-overflow-menu-horizontal"
+                  label="More"
+                  size="xs"
+                  :active="open"
+                  :class="touch || open ? '' : 'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'"
+                  @click="toggle"
+                />
+              </template>
+              <template #default="{ close }">
+                <div class="p-1">
+                  <UiMenu :items="takeMenu(f)" @done="close" />
+                </div>
+              </template>
+            </UiPopover>
             <UiIconButton
               v-if="deletable(f)"
               icon="i-carbon-trash-can"
@@ -518,5 +612,31 @@ const tuning = ref<string | null>(null)
     </UiSection>
 
     <UiContextMenu v-model="ctx" />
+
+    <UiModal
+      v-model:open="renameOpen"
+      title="Rename the take"
+      :subtitle="renaming?.filename"
+      icon="i-carbon-text-annotation-toggle"
+      width="400px"
+    >
+      <div class="flex flex-col gap-2.5">
+        <UiInput ref="renameInput" v-model="renameText" size="md" :placeholder="renameFallback" @enter="saveRename" />
+        <p v-if="cleanTakeName(renameText).length >= MAX_TAKE_NAME" class="hint text-warn">
+          Names stop at {{ MAX_TAKE_NAME }} characters.
+        </p>
+        <p class="hint">
+          Only what playhound shows for this video: the file keeps its name. Leave it empty for “{{ renameFallback }}”.
+        </p>
+      </div>
+      <template #footer>
+        <UiButton variant="ghost" @click="renameOpen = false">
+          Cancel
+        </UiButton>
+        <UiButton variant="primary" icon="i-carbon-checkmark" @click="saveRename">
+          Save
+        </UiButton>
+      </template>
+    </UiModal>
   </UiPanel>
 </template>

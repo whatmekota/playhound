@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TakeChoice } from '~/lib/scriptTakes'
 import type { PlannedTake } from '~/stores/libraryFiles'
 import { computed, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
@@ -7,8 +8,9 @@ import UiModal from '~/components/ui/UiModal.vue'
 import { toast } from '~/composables/useToast'
 import { formatSize, plural } from '~/lib/entryInfo'
 import { deletesToBin } from '~/lib/fsDelete'
+import { videoMetaDb } from '~/lib/idb'
 import { isAndroidApp } from '~/lib/platform'
-import { takeLabel } from '~/lib/scriptTakes'
+import { readTakeChoice, takeLabel, withMainTake } from '~/lib/scriptTakes'
 import { deleteScripts, mainTakeAfter, scriptTakesOf } from '~/stores/libraryFiles'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -30,12 +32,30 @@ const busy = ref(false)
 const picked = ref<Set<string>>(new Set())
 
 const entry = computed(() => deleteScriptsFor.value?.entry ?? null)
+
+/**
+ * The video's take choice (the main take picked in the Scripts panel, names
+ * given there), so takes are called here what they are called there. The
+ * playing video's is the script store's; another's is read from its info.
+ */
+const savedChoice = ref<TakeChoice>({ mainTake: null, names: {} })
+const playingThis = computed(() => !!entry.value && scripts.tweakVideo === entry.value.name && playback.currentEntry?.name === entry.value.name)
+const choice = computed(() => (playingThis.value ? scripts.takeChoice : savedChoice.value))
+const nameOf = (t: Pick<PlannedTake, 'id'>) => choice.value.names[t.id]
+
 // Those that can't go (another video's too) at the end.
-const takes = computed<PlannedTake[]>(() => scriptTakesOf(entry.value).sort((a, b) => Number(!a.own.length) - Number(!b.own.length)))
+const takes = computed<PlannedTake[]>(() => withMainTake(scriptTakesOf(entry.value), choice.value.mainTake).sort((a, b) => Number(!a.own.length) - Number(!b.own.length)))
 
 watch(deleteScriptsFor, (d) => {
   if (d)
     picked.value = new Set(d.keys.filter(k => takes.value.some(t => t.key === k && t.own.length)))
+  savedChoice.value = { mainTake: null, names: {} }
+  if (d && !playingThis.value) {
+    void videoMetaDb.get(d.entry.name).then((m) => {
+      if (deleteScriptsFor.value === d)
+        savedChoice.value = readTakeChoice(m)
+    }).catch(() => {})
+  }
 })
 
 const open = computed({
@@ -76,7 +96,7 @@ const after = computed(() => {
     return 'The video stays in the library with no scripts.'
   const next = mainTakeAfter(e, files.value)
   return next
-    ? `“${takeLabel({ main: false, name: next.name })}” plays as the main script after this.`
+    ? `“${takeLabel({ main: false, name: next.name, id: next.id }, nameOf(next))}” plays as the main script after this.`
     : 'No take is left to play as the main script: pick one in the Scripts panel to play it.'
 })
 
@@ -97,7 +117,7 @@ async function confirm() {
   if (!e || busy.value || !files.value.length)
     return
   busy.value = true
-  const names = chosen.value.map(t => takeLabel(t))
+  const names = chosen.value.map(t => takeLabel(t, nameOf(t)))
   const hadMain = chosen.value.some(t => t.main)
   try {
     const r = await deleteScripts(e, files.value)
@@ -109,7 +129,7 @@ async function confirm() {
       toast.success(`${r.toBin ? 'Moved to the Recycle Bin' : 'Deleted'}: ${plural(r.ok, 'file')}`, {
         icon: 'i-carbon-trash-can',
         key: 'delete-scripts',
-        detail: main ? `${names.join(', ')}. “${main.name || 'Main'}” is the main script now.` : names.join(', '),
+        detail: main ? `${names.join(', ')}. “${nameOf(main) || main.name || 'Main'}” is the main script now.` : names.join(', '),
       })
     }
     deleteScriptsFor.value = null
@@ -144,7 +164,7 @@ async function confirm() {
             </span>
             <span class="flex flex-1 flex-col gap-0.5 min-w-0">
               <span class="flex gap-2 items-center">
-                <span class="text-[13px] text-fg truncate">{{ takeLabel(t) }}</span>
+                <span class="text-[13px] text-fg truncate">{{ takeLabel(t, nameOf(t)) }}</span>
                 <UiBadge v-if="isOn(t)" size="xs" tone="accent">Playing</UiBadge>
               </span>
               <span v-for="f in t.own" :key="f.name" class="text-[12px] flex gap-2 min-w-0 items-center">

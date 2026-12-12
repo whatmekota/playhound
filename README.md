@@ -93,7 +93,12 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 ## Everything in detail
 
 - **Plays scripts properly.** Multi-axis funscripts (`.pitch`, `.roll`, `.twist`,
-  `.surge`, `.sway`, …) are matched to videos automatically. You get latency
+  `.surge`, `.sway`, …) are matched to videos automatically, and so are
+  alternate takes (`Clip (soft).funscript`, `Clip (alt 2).funscript`, each with
+  its own axes). The Scripts panel lists a video's takes: play another, make
+  one the video's main take (it plays whenever the video opens), give one a
+  name of your own (only in playhound; the file keeps its name), or delete one
+  with its axis files. You get latency
   calibration, a per-video script offset, A–B loops (kept as clips, played
   back to back from a clip list) and speed control, and a timeline that shows the script's intensity, chapters, bookmarks and your past
   edges and finishes. A one-axis script can still fill a multi-axis device:
@@ -582,6 +587,17 @@ it full screen on your second display, and it needs no relay or setup.
   holds their settings. The install screen lists what a plugin asks for;
   official plugins (by whatmekota) carry a check mark. A plugin still runs
   inside playhound, so install only ones you trust.
+- **Backup:** **Export** saves one file with everything you made and set:
+  settings, playlists, bookmarks, clips and clip lists, stats, achievements,
+  rules, saved EroScripts views and hide rules, tags, notes and ratings,
+  script tweaks and takes, previews you picked, and your plugins' settings and
+  data (phthreads' matches, your own sounds…). **Import** brings it back on
+  another address, browser or computer, merged with what's there or replacing
+  it. The file holds your keys and sign-ins too (Handy, EroScripts, plugins), so
+  keep it to yourself. Not in it: the app lock's PIN, folder permissions (pick
+  the folder again), caches that are made again (thumbnails, scrub previews),
+  and the plugins themselves: get them again from Settings → Plugins and their
+  settings and data are waiting for them.
 - **Library:** one folder or several (a collection split across drives),
   search (`tag:name`, `creator:name` and `type:audio` too), filter chips, tags and
   creators, rename or delete a video (its scripts and subtitles go with it),
