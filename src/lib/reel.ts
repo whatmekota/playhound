@@ -25,16 +25,33 @@
  * between the shortest and the longest and a random stretch of its chapter,
  * the arc and its breaks left out. The variety rules still hold.
  *
+ * **Your own clips** (`withOwnClips`): the A–B loops saved in Clips go into
+ * the pool as chapters of their videos, rated from the script's speed curve
+ * over just their stretch, as the index rates a chapter. Instead of the
+ * chapters, or as well as them (then a chapter mostly covered by one of
+ * your clips gives way to it). One of yours plays as saved: never stretched
+ * to the shortest length, its ends moved only a little onto a stroke
+ * bottom, trimmed only when longer than the slot; and it wins a near tie.
+ *
  * Pure and deterministic for a given seed, so it can be tested and replanned
  * freely (an edge, a skip, "keep this longer" all just replan the rest).
  */
 import type { ChapterIndexRecord, IndexedChapter } from './chapterIndex'
+import type { ClipSource } from './programme'
 import { CURVE_MS } from './chapterIndex'
 import { meanSpeedToIntensity } from './scriptIntensity'
 
+/** A stretch the reel may play: a chapter from the index, or one of the user's own clips (`mine`). */
+export interface ReelChapter extends Omit<IndexedChapter, 'source'> {
+  source: IndexedChapter['source'] | 'mine'
+  /** What "no clip twice" compares, for one of the user's clips: by its own id rather than its place in the video. */
+  key?: string
+}
+
 /** One video the reel may draw from: an index record plus who made it. */
-export interface ReelSource extends Pick<ChapterIndexRecord, 'durationMs' | 'chapters' | 'cuts' | 'curve' | 'tags'> {
+export interface ReelSource extends Pick<ChapterIndexRecord, 'durationMs' | 'cuts' | 'curve' | 'tags'> {
   video: string
+  chapters: ReelChapter[]
   creator: string | null
 }
 
@@ -44,10 +61,10 @@ export interface ReelClip {
   video: string
   /** Index of the chapter in its source. */
   chapter: number
-  /** `${video}#${chapter}`: what "no clip twice" compares. */
+  /** `${video}#${chapter}`, or for one of the user's clips `${video}~${clip id}`: what "no clip twice" compares. */
   key: string
   name: string
-  source: 'auto' | 'author'
+  source: ReelChapter['source']
   /** Video seconds. */
   start: number
   end: number
@@ -110,6 +127,8 @@ const SNAP_FORWARD = 6
 const END_GUARD_MS = 1500
 /** How many candidates get the (costlier) window search after a rough sort. */
 const SHORTLIST = 40
+/** How far either end of one of the user's clips may move to land on a stroke bottom, ms. */
+const OWN_SNAP = 1500
 
 // ─── Small helpers ────────────────────────────────────────────────────────────
 
@@ -167,8 +186,8 @@ export function snapCut(cuts: number[], ms: number, back = SNAP_BACK * 1000, for
   return best
 }
 
-/** Mean intensity of a source between two video times, from its speed curve. */
-export function windowIntensity(src: Pick<ReelSource, 'curve'>, startMs: number, endMs: number): number {
+/** Mean movement per second of a source between two video times, from its speed curve: a chapter's `speed`. */
+export function windowSpeed(src: Pick<ReelSource, 'curve'>, startMs: number, endMs: number): number {
   const c = src.curve
   if (!c.length || endMs <= startMs)
     return 0
@@ -184,7 +203,12 @@ export function windowIntensity(src: Pick<ReelSource, 'curve'>, startMs: number,
       w += e - s
     }
   }
-  return w ? meanSpeedToIntensity(sum / w) : 0
+  return w ? sum / w : 0
+}
+
+/** Mean intensity of a source between two video times, from its speed curve. */
+export function windowIntensity(src: Pick<ReelSource, 'curve'>, startMs: number, endMs: number): number {
+  return endMs > startMs && src.curve.length ? meanSpeedToIntensity(windowSpeed(src, startMs, endMs)) : 0
 }
 
 /** Mean of `f` over [a, b], by a few samples; plenty for a smooth arc. */
@@ -213,7 +237,7 @@ interface Window {
  */
 export function chooseWindow(
   src: ReelSource,
-  ch: IndexedChapter,
+  ch: ReelChapter,
   capMs: number,
   minMs: number,
   target: number,
@@ -222,6 +246,7 @@ export function chooseWindow(
   random?: () => number,
 ): Window | null {
   const limit = Math.max(0, src.durationMs - END_GUARD_MS)
+  const own = ch.source === 'mine'
   let a = ch.start
   let b = Math.min(ch.end, limit)
   const lenMs = Math.min(capMs, Math.max(minMs, trimMs))
@@ -246,15 +271,16 @@ export function chooseWindow(
     a = bestA
     b = a + lenMs
   }
-  else if (b - a < minMs) {
+  else if (b - a < minMs && !own) {
     b = Math.min(limit, a + minMs)
     if (b - a < minMs)
       a = Math.max(0, b - minMs)
   }
   // Snap the start back towards the chapter's own boundary rather than past it,
-  // and keep whatever we snap to inside the video.
-  const sa = a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
-  let sb = snapCut(src.cuts, b)
+  // and keep whatever we snap to inside the video. One of the user's clips
+  // keeps close to where they put A and B.
+  const sa = own ? snapCut(src.cuts, a, OWN_SNAP, OWN_SNAP) : a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
+  let sb = own ? snapCut(src.cuts, b, OWN_SNAP, OWN_SNAP) : snapCut(src.cuts, b)
   if (sb > limit)
     sb = snapCut(src.cuts, limit, SNAP_BACK * 1000 * 2, 0)
   if (sb > limit)
@@ -269,7 +295,7 @@ export function chooseWindow(
 interface Candidate {
   src: ReelSource
   ci: number
-  ch: IndexedChapter
+  ch: ReelChapter
   key: string
 }
 
@@ -280,7 +306,7 @@ export function candidates(pool: ReelSource[], minSec = DEFAULT_MIN_SEC): Candid
     src.chapters.forEach((ch, ci) => {
       if (ch.kind === 'break' || ch.end - ch.start < minSec * 500)
         return
-      out.push({ src, ci, ch, key: `${src.video}#${ci}` })
+      out.push({ src, ci, ch, key: ch.key ?? `${src.video}#${ci}` })
     })
   }
   return out
@@ -290,6 +316,114 @@ export function candidates(pool: ReelSource[], minSec = DEFAULT_MIN_SEC): Candid
 export function poolSize(pool: ReelSource[], minSec = DEFAULT_MIN_SEC): { chapters: number, videos: number } {
   const c = candidates(pool, minSec)
   return { chapters: c.length, videos: new Set(c.map(x => x.src.video)).size }
+}
+
+// ─── The user's own clips ─────────────────────────────────────────────────────
+
+/** One of the user's saved clips (lib/clips), as the reel needs it. */
+export interface OwnClip {
+  id: string
+  /** The video's file name, the library's key for it. */
+  videoName: string
+  /** Video seconds. */
+  start: number
+  end: number
+  label: string
+}
+
+/** How many of the user's clips a reel can play, and why the rest can't. */
+export interface OwnClipUse {
+  usable: number
+  /** Their video isn't in the library, or has no script (read by the index yet) to rate them from. */
+  noVideo: number
+  /** Shorter than half the shortest clip, or (nearly) nothing of it is inside its video. */
+  short: number
+}
+
+/** Share of a chapter one of the user's clips must cover for the chapter to give way to it (`both`). */
+const COVERED = 0.5
+
+/**
+ * The pool a reel draws from, for where its clips come from: the index's
+ * chapters as they are; the user's clips instead, each a chapter of its
+ * video (videos without one drop out); or both, the user's clips added and
+ * any chapter mostly covered by one of them left out, so a stretch doesn't
+ * play twice. A clip is rated as the index rates a chapter, from the
+ * script's speed curve over its stretch, and keyed by its own id, so the
+ * reel's "no clip twice" holds through edits and replans. Clips whose video
+ * isn't in `pool` (not in the library, no script, not indexed yet) and
+ * stubs are left out and counted.
+ */
+export function withOwnClips(pool: ReelSource[], clips: readonly OwnClip[], from: ClipSource, minSec = DEFAULT_MIN_SEC): { pool: ReelSource[], own: OwnClipUse } {
+  const own: OwnClipUse = { usable: 0, noVideo: 0, short: 0 }
+  const byVideo = new Map(pool.map(s => [s.video, s]))
+  const mine = new Map<string, ReelChapter[]>()
+  for (const c of clips) {
+    const src = byVideo.get(c.videoName)
+    if (!src) {
+      own.noVideo++
+      continue
+    }
+    const start = Math.max(0, Math.round(Math.min(c.start, c.end) * 1000))
+    const end = Math.min(src.durationMs, Math.round(Math.max(c.start, c.end) * 1000))
+    if (!(end - start >= minSec * 500)) {
+      own.short++
+      continue
+    }
+    const speed = windowSpeed(src, start, end)
+    // Rate and kind from the chapters it overlaps, the most of it; never a break, it was picked.
+    let spm = 0
+    let span = 0
+    let kind: ReelChapter['kind'] = 'medium'
+    let most = 0
+    for (const ch of src.chapters) {
+      const o = Math.min(end, ch.end) - Math.max(start, ch.start)
+      if (o <= 0)
+        continue
+      spm += ch.spm * o
+      span += o
+      if (o > most) {
+        most = o
+        kind = ch.kind === 'break' ? 'slow' : ch.kind
+      }
+    }
+    const list = mine.get(src.video) ?? []
+    list.push({
+      start,
+      end,
+      intensity: meanSpeedToIntensity(speed),
+      speed,
+      spm: span ? Math.round(spm / span) : 0,
+      kind,
+      name: c.label,
+      source: 'mine',
+      key: `${src.video}~${c.id}`,
+    })
+    mine.set(src.video, list)
+    own.usable++
+  }
+  if (from === 'chapters')
+    return { pool, own }
+  const out: ReelSource[] = []
+  for (const src of pool) {
+    const ours = mine.get(src.video) ?? []
+    if (from === 'mine') {
+      if (ours.length)
+        out.push({ ...src, chapters: ours.sort((a, b) => a.start - b.start) })
+      continue
+    }
+    if (!ours.length) {
+      out.push(src)
+      continue
+    }
+    // The chapters keep the keys their places gave them, so adding a clip
+    // doesn't make one already played look new.
+    const kept = src.chapters
+      .map((ch, ci) => ({ ...ch, key: ch.key ?? `${src.video}#${ci}` }))
+      .filter(ch => !ours.some(o => Math.min(o.end, ch.end) - Math.max(o.start, ch.start) >= (ch.end - ch.start) * COVERED))
+    out.push({ ...src, chapters: [...kept, ...ours].sort((a, b) => a.start - b.start) })
+  }
+  return { pool: out, own }
 }
 
 let clipSeq = 0
@@ -438,8 +572,11 @@ function choose(all: Candidate[], x: ChooseCtx): { c: Candidate, w: Window } | n
       score += (shared / Math.max(lastTags.size, c.src.tags.length)) * 0.03
     }
     // Someone who watched the video drew these; a speed curve guessed the others.
+    // The user's own picks count for a little more again.
     if (c.ch.source === 'author')
       score -= 0.02
+    else if (c.ch.source === 'mine')
+      score -= 0.03
     score += x.random() * 0.04
     if (score < bestScore) {
       bestScore = score

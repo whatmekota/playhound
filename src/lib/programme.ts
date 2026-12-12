@@ -38,6 +38,12 @@ export type VideoSwitch = 'ended' | 'phase' | 'interval'
 /** How the reel picks its clips: the ones that fit the arc, or any, shuffled (lib/reel). */
 export type ClipOrder = 'arc' | 'shuffle'
 
+/**
+ * Where the reel's clips come from: the chapters the index finds in every
+ * script, the user's own clips (A–B loops saved in Clips), or both.
+ */
+export type ClipSource = 'chapters' | 'mine' | 'both'
+
 export interface Programme {
   id: string
   name: string
@@ -53,6 +59,8 @@ export interface Programme {
   clipSec: [number, number]
   /** How the reel picks: clips that fit the arc, or any, shuffled, each a random length. */
   order: ClipOrder
+  /** What the reel picks from: chapters, the user's own clips, or both. */
+  clips: ClipSource
   /** When whole videos change. */
   video: VideoSwitch
   /** Minutes between changes when `video` is 'interval'. */
@@ -543,6 +551,7 @@ export const TEMPLATES: Programme[] = [
     builtin: true,
     reel: true,
     order: 'arc',
+    clips: 'chapters',
     clipSec: [DEFAULT_CLIP_SEC[0], DEFAULT_CLIP_SEC[1]],
     video: 'ended',
     everyMin: 5,
@@ -560,6 +569,7 @@ export const TEMPLATES: Programme[] = [
     builtin: true,
     reel: true,
     order: 'arc',
+    clips: 'chapters',
     clipSec: [DEFAULT_CLIP_SEC[0], DEFAULT_CLIP_SEC[1]],
     video: 'ended',
     everyMin: 8,
@@ -577,6 +587,7 @@ export const TEMPLATES: Programme[] = [
     builtin: true,
     reel: true,
     order: 'arc',
+    clips: 'chapters',
     clipSec: [DEFAULT_CLIP_SEC[0], DEFAULT_CLIP_SEC[1]],
     video: 'phase',
     everyMin: 8,
@@ -595,6 +606,7 @@ export const TEMPLATES: Programme[] = [
     builtin: true,
     reel: true,
     order: 'shuffle',
+    clips: 'chapters',
     clipSec: [30, 120],
     video: 'ended',
     everyMin: 5,
@@ -675,6 +687,8 @@ export function normaliseProgramme(raw: unknown): Programme | null {
     reel: r.reel !== false,
     clipSec: [Math.min(lo, hi), Math.max(lo, hi)],
     order: r.order === 'shuffle' ? 'shuffle' : 'arc',
+    // Saved before clips could come from anywhere else: chapters, as they did.
+    clips: r.clips === 'mine' || r.clips === 'both' ? r.clips : 'chapters',
     video: SWITCHES.has(r.video as VideoSwitch) ? r.video as VideoSwitch : 'ended',
     everyMin: clamp(Math.round(num(r.everyMin, 8)), 1, 60),
     tone: r.tone === true,

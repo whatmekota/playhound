@@ -17,6 +17,13 @@
  * more, the wind-down calms). Balanced is no mood at all: the plain mapping
  * the session source has always had.
  *
+ * The presets are fixed. People make their own too (a copy of a preset, or
+ * from scratch): a custom mood is a name, an icon and a MoodStyle, kept
+ * under KEYS.motionMoods and cleaned on every load (`cleanCustomMoods`), so
+ * a hand-edited or half-written one can only ever be a mood within the
+ * limits below, never a broken one. Anything that names a mood by id and
+ * finds no such mood (one deleted since) gets the plain mapping, Balanced.
+ *
  * Pure, with randomness handed in, so it can be tested without a clock.
  * What it gives are targets only: the motion engine still ramps toward
  * them, applies the intensity knob and edges, caps the speed at the
@@ -25,7 +32,10 @@
 import type { StrokeShape } from './motionMath'
 import { clamp, lerp } from './motionMath'
 
-export type MoodId = 'balanced' | 'relaxed' | 'playful' | 'intense' | 'tease'
+/** The moods that come with playhound. */
+export type PresetMoodId = 'balanced' | 'relaxed' | 'playful' | 'intense' | 'tease'
+/** A preset's id, or one of the user's own moods (`my-…`). */
+export type MoodId = PresetMoodId | (string & {})
 
 export interface Mood {
   id: MoodId
@@ -33,9 +43,11 @@ export interface Mood {
   /** One short line for the picker. */
   hint: string
   icon: string
+  /** One the user made: it can be changed and deleted. */
+  custom?: boolean
 }
 
-export const MOODS: Mood[] = [
+export const MOODS: (Mood & { id: PresetMoodId })[] = [
   { id: 'balanced', label: 'Balanced', hint: 'Steady strokes that follow the session, as before', icon: 'i-carbon-time-plot' },
   { id: 'relaxed', label: 'Relaxed', hint: 'Slow and deep, with long easy changes', icon: 'i-carbon-moon' },
   { id: 'playful', label: 'Playful', hint: 'Keeps changing it up: quick, slow, shallow, deep, little pauses', icon: 'i-carbon-face-wink' },
@@ -43,8 +55,7 @@ export const MOODS: Mood[] = [
   { id: 'tease', label: 'Tease', hint: 'Builds you up, then backs right off. Over and over', icon: 'i-carbon-hourglass' },
 ]
 
-export const isMoodId = (v: unknown): v is MoodId => MOODS.some(m => m.id === v)
-export const moodById = (id: MoodId): Mood => MOODS.find(m => m.id === id) ?? MOODS[0]
+export const isPresetMood = (v: unknown): v is PresetMoodId => MOODS.some(m => m.id === v)
 
 /** How a mood moves. Shares are of the user's own slowest–fastest and shallowest–deepest. */
 export interface MoodStyle {
@@ -76,7 +87,7 @@ export interface MoodStyle {
   build?: [number, number]
 }
 
-export const MOOD_STYLES: Record<Exclude<MoodId, 'balanced'>, MoodStyle> = {
+export const MOOD_STYLES: Record<Exclude<PresetMoodId, 'balanced'>, MoodStyle> = {
   relaxed: {
     speed: [0.02, 0.42],
     depth: [0.5, 1],
@@ -142,6 +153,255 @@ export const MOOD_STYLES: Record<Exclude<MoodId, 'balanced'>, MoodStyle> = {
     burst: 0,
     build: [45, 100],
   },
+}
+
+// ─── The user's own moods ─────────────────────────────────────────────────────
+
+/** A mood the user made: a name, an icon for the card, and how it moves. */
+export interface CustomMood {
+  id: string
+  label: string
+  icon: string
+  style: MoodStyle
+}
+
+export const MAX_CUSTOM_MOODS = 30
+export const MOOD_NAME_MAX = 24
+
+/** Icons a custom mood can wear on the card (none of the presets' own). */
+export const CUSTOM_MOOD_ICONS = [
+  'i-carbon-favorite',
+  'i-carbon-star',
+  'i-carbon-lightning',
+  'i-carbon-rocket',
+  'i-carbon-sun',
+  'i-carbon-snowflake',
+  'i-carbon-rain-drop',
+  'i-carbon-music',
+  'i-carbon-mountain',
+  'i-carbon-sprout',
+] as const
+
+/**
+ * What a custom mood may hold, beyond the speed and depth bands (shares,
+ * 0–1). The editor's sliders keep to these and so does every load, so even a
+ * hand-edited mood moves like one the editor could have made. None of it
+ * can reach past the user's own limits anyway: speeds and depths are shares
+ * of the session mapping, and the motion engine still caps the speed and
+ * applies the intensity knob after.
+ */
+export const MOOD_LIMITS = {
+  curve: [0.5, 2],
+  swing: [0, 0.5],
+  wander: [0, 0.3],
+  weight: [0, 5],
+  every: [2, 120],
+  glide: [0, 10],
+  sway: [0, 0.25],
+  swayPeriod: [2, 40],
+  chance: [0, 0.5],
+  pauseSec: [1, 30],
+  build: [20, 300],
+} as const satisfies Record<string, readonly [number, number]>
+
+/**
+ * Where a mood made from scratch starts: Balanced written out as a mood, the
+ * session's intensity straight onto the whole band, one steady move after
+ * another, nothing thrown in. Copying Balanced gives the same.
+ */
+export const PLAIN_STYLE: MoodStyle = {
+  speed: [0, 1],
+  depth: [0, 1],
+  curve: 1,
+  swing: 0,
+  wander: 0,
+  shapes: { sine: 1 },
+  every: [15, 30],
+  glide: 2,
+  sway: 0,
+  swayPeriod: [6, 12],
+  pause: 0,
+  pauseSec: [2, 5],
+  tease: 0,
+  burst: 0,
+}
+
+/** The stroke shapes a mood can pick from, in the Motion panel's order. */
+export const MOOD_SHAPES: StrokeShape[] = ['sine', 'ease', 'pulse', 'saw', 'sharp']
+
+/** How a build goes when it is switched on in the editor: Tease's. */
+export const DEFAULT_BUILD: [number, number] = [45, 100]
+
+/** How a mood moves: a preset's style, or null for Balanced and for an id no preset has. */
+export function presetStyle(id: MoodId): MoodStyle | null {
+  return (MOOD_STYLES as Record<string, MoodStyle>)[id] ?? null
+}
+
+/**
+ * How the mood with this id moves: one of the user's, else a preset's. Null
+ * means the plain mapping, for Balanced and for a mood that is gone (deleted,
+ * or never on this device).
+ */
+export function styleOf(id: MoodId, custom: readonly CustomMood[]): MoodStyle | null {
+  return custom.find(m => m.id === id)?.style ?? presetStyle(id)
+}
+
+/** A custom mood as the picker shows it, its line written from what it does. */
+export function customAsMood(m: CustomMood): Mood {
+  return { id: m.id, label: m.label, icon: m.icon, hint: describeMood(m.style), custom: true }
+}
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function within(v: unknown, [lo, hi]: readonly [number, number], fallback: number): number {
+  return clamp(finite(v) ? v : fallback, lo, hi)
+}
+
+/** A [low, high] pair inside `limits`, in order. */
+function range(v: unknown, limits: readonly [number, number], fallback: readonly [number, number]): [number, number] {
+  const pair = Array.isArray(v) ? v : []
+  const a = within(pair[0], limits, fallback[0])
+  const b = within(pair[1], limits, fallback[1])
+  return [Math.min(a, b), Math.max(a, b)]
+}
+
+/**
+ * Whatever storage holds, as a style that can be trusted: every number
+ * finite and inside MOOD_LIMITS, bands in order, at least one stroke shape.
+ * Missing parts come from `base`.
+ */
+export function cleanMoodStyle(raw: unknown, base: MoodStyle = PLAIN_STYLE): MoodStyle {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const shapesRaw = (r.shapes && typeof r.shapes === 'object' ? r.shapes : base.shapes) as Record<string, unknown>
+  const shapes: MoodStyle['shapes'] = {}
+  for (const shape of MOOD_SHAPES) {
+    const w = within(shapesRaw[shape], MOOD_LIMITS.weight, 0)
+    if (w > 0)
+      shapes[shape] = w
+  }
+  if (!Object.keys(shapes).length)
+    shapes.sine = 1
+  const style: MoodStyle = {
+    speed: range(r.speed, [0, 1], base.speed),
+    depth: range(r.depth, [0, 1], base.depth),
+    curve: within(r.curve, MOOD_LIMITS.curve, base.curve),
+    swing: within(r.swing, MOOD_LIMITS.swing, base.swing),
+    wander: within(r.wander, MOOD_LIMITS.wander, base.wander),
+    shapes,
+    every: range(r.every, MOOD_LIMITS.every, base.every),
+    glide: within(r.glide, MOOD_LIMITS.glide, base.glide),
+    sway: within(r.sway, MOOD_LIMITS.sway, base.sway),
+    swayPeriod: range(r.swayPeriod, MOOD_LIMITS.swayPeriod, base.swayPeriod),
+    pause: within(r.pause, MOOD_LIMITS.chance, base.pause),
+    pauseSec: range(r.pauseSec, MOOD_LIMITS.pauseSec, base.pauseSec),
+    tease: within(r.tease, MOOD_LIMITS.chance, base.tease),
+    burst: within(r.burst, MOOD_LIMITS.chance, base.burst),
+  }
+  if (Array.isArray(r.build))
+    style.build = range(r.build, MOOD_LIMITS.build, DEFAULT_BUILD)
+  return style
+}
+
+/** A name for the card: one line, not too long, never empty. */
+export function cleanMoodName(v: unknown): string {
+  const name = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MOOD_NAME_MAX).trim() : ''
+  return name || 'My mood'
+}
+
+/**
+ * The user's moods as storage (or a backup) gives them back: broken entries
+ * dropped, ids unique and never a preset's, names and icons tidied, every
+ * style cleaned. Only these ever reach the motion engine.
+ */
+export function cleanCustomMoods(raw: unknown): CustomMood[] {
+  const out: CustomMood[] = []
+  const ids = new Set<string>()
+  for (const m of Array.isArray(raw) ? raw : []) {
+    if (out.length >= MAX_CUSTOM_MOODS)
+      break
+    if (!m || typeof m !== 'object')
+      continue
+    const r = m as Record<string, unknown>
+    if (typeof r.id !== 'string' || !r.id || r.id.length > 64 || isPresetMood(r.id) || ids.has(r.id))
+      continue
+    ids.add(r.id)
+    out.push({
+      id: r.id,
+      label: cleanMoodName(r.label),
+      icon: (CUSTOM_MOOD_ICONS as readonly string[]).includes(r.icon as string) ? r.icon as string : CUSTOM_MOOD_ICONS[0],
+      style: cleanMoodStyle(r.style),
+    })
+  }
+  return out
+}
+
+/** `base`, or `base 2`, `base 3`… whichever no mood is called yet. */
+export function uniqueMoodName(base: string, taken: readonly string[]): string {
+  const lower = new Set(taken.map(t => t.toLowerCase()))
+  const name = cleanMoodName(base)
+  if (!lower.has(name.toLowerCase()))
+    return name
+  for (let n = 2; ; n++) {
+    const tail = ` ${n}`
+    const next = `${name.slice(0, MOOD_NAME_MAX - tail.length).trim()}${tail}`
+    if (!lower.has(next.toLowerCase()))
+      return next
+  }
+}
+
+let idSeq = 0
+/**
+ * A new mood of the user's: a copy of `from` (a preset or one of theirs),
+ * or from scratch (null, or Balanced, which has no style of its own: it
+ * starts as PLAIN_STYLE). `taken` is every mood's name, so the new one's
+ * differs.
+ */
+export function newCustomMood(from: { label: string, icon: string, style: MoodStyle | null, custom?: boolean } | null, taken: readonly string[]): CustomMood {
+  idSeq = (idSeq + 1) % 1e6
+  const base = from?.custom ? from.label : from?.style ? `My ${from.label.toLowerCase()}` : 'My mood'
+  const icon = from?.custom && (CUSTOM_MOOD_ICONS as readonly string[]).includes(from.icon)
+    ? from.icon
+    : CUSTOM_MOOD_ICONS[(taken.length + idSeq) % CUSTOM_MOOD_ICONS.length]
+  return {
+    id: `my-${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    label: uniqueMoodName(base, taken),
+    icon,
+    // Cleaning builds fresh arrays, so the copy shares nothing with what it came from.
+    style: cleanMoodStyle(from?.style ?? PLAIN_STYLE),
+  }
+}
+
+const mid = ([lo, hi]: readonly [number, number]) => (lo + hi) / 2
+
+function joinWords(words: string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+}
+
+/** One short line on what a style does, in the presets' words, for a custom mood on the card. */
+export function describeMood(s: MoodStyle): string {
+  const speed = mid(s.speed) < 0.3 ? 'slow' : mid(s.speed) < 0.55 ? 'mid-speed' : 'fast'
+  const depth = mid(s.depth) < 0.4 ? 'shallow' : mid(s.depth) < 0.7 ? 'mid-depth' : 'deep'
+  // A wide band in both is the session's own climb, slow and shallow to fast and deep.
+  const wide = s.speed[1] - s.speed[0] >= 0.7 && s.depth[1] - s.depth[0] >= 0.7
+  const what = wide ? 'following the session' : `${speed} and ${depth}`
+  const parts: string[] = []
+  if (s.curve < 0.85)
+    parts.push('climbing early')
+  else if (s.curve > 1.15)
+    parts.push('slow to climb')
+  const every = mid(s.every)
+  const steady = s.swing <= 0.03 && s.sway <= 0.02 && s.wander <= 0.02
+  if (s.swing >= 0.25 || (every <= 10 && s.swing > 0.05))
+    parts.push('keeps changing it up')
+  else if (!steady && every >= 25)
+    parts.push('long easy changes')
+  const extras = [s.pause >= 0.03 && 'pauses', s.tease >= 0.03 && 'teases at the tip', s.burst >= 0.03 && 'bursts'].filter((w): w is string => !!w)
+  if (extras.length)
+    parts.push(`with ${joinWords(extras)}`)
+  if (s.build)
+    parts.push('builds you up, then backs right off')
+  const lead = steady ? `Steady strokes, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}`
+  return [lead, ...parts].join(', ')
 }
 
 /**
@@ -383,18 +643,30 @@ export function createMoodGenerator(rand: () => number = Math.random) {
   }
 
   return {
-    /** This frame's targets for a mood; null for Balanced, which is the plain mapping. */
-    step(mood: MoodId, dt: number, input: MoodInput): MoodFrame | null {
-      if (mood === 'balanced') {
+    /**
+     * This frame's targets for a mood; null for Balanced, which is the plain
+     * mapping. `style` is how the mood moves: a preset's own unless given
+     * (one of the user's, see `styleOf`); null is the plain mapping too.
+     * It is read afresh each frame, so a mood changed while it runs (the
+     * editor's sliders) is felt straight away.
+     */
+    step(mood: MoodId, dt: number, input: MoodInput, style: MoodStyle | null = presetStyle(mood)): MoodFrame | null {
+      if (!style) {
         lastMood = mood
         return null
       }
-      const style = MOOD_STYLES[mood]
       t += Math.max(0, dt)
       // A new mood takes over at once, gliding in from wherever things are.
       if (mood !== lastMood) {
         lastMood = mood
         move = null
+        startBuild(style)
+      }
+      // Building switched off while the mood runs, and on again: the first climb starts then.
+      else if (!style.build) {
+        buildLen = 0
+      }
+      else if (buildLen === 0) {
         startBuild(style)
       }
       if (!move || t >= move.end) {

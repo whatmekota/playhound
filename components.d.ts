@@ -76,6 +76,7 @@ declare module 'vue' {
     MediaWallView: typeof import('./src/components/views/MediaWallView.vue')['default']
     MobileNav: typeof import('./src/components/shell/MobileNav.vue')['default']
     MobileSheet: typeof import('./src/components/shell/MobileSheet.vue')['default']
+    MoodEditor: typeof import('./src/components/inspectors/MoodEditor.vue')['default']
     MotionInspector: typeof import('./src/components/inspectors/MotionInspector.vue')['default']
     MusicScriptCard: typeof import('./src/components/player/MusicScriptCard.vue')['default']
     NewPlaylistModal: typeof import('./src/components/library/NewPlaylistModal.vue')['default']
