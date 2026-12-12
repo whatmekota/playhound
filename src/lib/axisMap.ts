@@ -25,10 +25,19 @@ export const AXIS_MAP: Record<string, AxisDef> = {
   r1: { channel: 'R1', label: 'Roll', defaultPos: 0.5, isLinear: false },
   pitch: { channel: 'R2', label: 'Pitch', defaultPos: 0.5, isLinear: false },
   r2: { channel: 'R2', label: 'Pitch', defaultPos: 0.5, isLinear: false },
-  // Vibration axes
+  // Vibration axes. A toy with two motors (the Lovense Edge 2, Dolce,
+  // Gemini) comes with a script per motor, "video.vibe1" and "video.vibe2":
+  // the first is the usual vibe script, the second goes to V1, which the
+  // toy's second motor follows (useVibeSync).
   vib: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
+  vibe: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
   vibrate: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
   v0: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
+  vib1: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
+  vibe1: { channel: 'V0', label: 'Vibrate', defaultPos: 0.0, isLinear: false },
+  vib2: { channel: 'V1', label: 'Vibrate 2', defaultPos: 0.0, isLinear: false },
+  vibe2: { channel: 'V1', label: 'Vibrate 2', defaultPos: 0.0, isLinear: false },
+  v1: { channel: 'V1', label: 'Vibrate 2', defaultPos: 0.0, isLinear: false },
   suck: { channel: 'A0', label: 'Suction', defaultPos: 0.0, isLinear: false },
   a0: { channel: 'A0', label: 'Suction', defaultPos: 0.0, isLinear: false },
   pump: { channel: 'A1', label: 'Pump', defaultPos: 0.0, isLinear: false },
@@ -71,8 +80,11 @@ export function knownAxis(suffix: string): AxisDef | undefined {
 /** One of restim's script names (ESTIM_AXIS_MAP). */
 export const isEstimAxisName = (name: string) => Object.hasOwn(ESTIM_AXIS_MAP, name.toLowerCase())
 
+/** A vibe script's channel: V0, or V1 for a toy's second motor. */
+export const isVibeChannel = (channel: string) => channel === 'V0' || channel === 'V1'
+
 // Priority order for display
-export const AXIS_PRIORITY = ['L0', 'L1', 'L2', 'R0', 'R1', 'R2', 'V0', 'A0', 'A1', 'EV', 'EA', 'EB', 'EG', 'EF', 'EP', 'EW', 'ER', 'EI']
+export const AXIS_PRIORITY = ['L0', 'L1', 'L2', 'R0', 'R1', 'R2', 'V0', 'V1', 'A0', 'A1', 'EV', 'EA', 'EB', 'EG', 'EF', 'EP', 'EW', 'ER', 'EI']
 
 /**
  * Given a filename suffix (the part between the base name and .funscript),

@@ -56,6 +56,25 @@ describe('restim\'s scripts', () => {
   })
 })
 
+describe('vibe scripts for a toy with two motors', () => {
+  const PAIR = ['Clip.funscript', 'Clip.vibe1.funscript', 'Clip.vibe2.funscript']
+
+  it('are the main take\'s axes, the first on V0 and the second on V1', () => {
+    expect(matchScripts('Clip.mp4', scriptMapOf(files(PAIR))).every(m => !m.isAlt)).toBe(true)
+    expect(takesOf('Clip.mp4', PAIR)).toEqual([['main', PAIR]])
+    expect(channelOfName('Clip.vibe1.funscript')).toBe('V0')
+    expect(channelOfName('Clip.vibe2.funscript')).toBe('V1')
+    expect(channelOfName('Clip.vib2.funscript')).toBe('V1')
+  })
+
+  it('parse onto their channels, the short names and the TCode ones too', () => {
+    const channel = (name: string) => parseFunscriptContent('{"actions":[{"at":0,"pos":0}]}', name, 'Clip.mp4').axes[0].channel
+    expect(['Clip.vib.funscript', 'Clip.vibe.funscript', 'Clip.vib1.funscript', 'Clip.vibe1.funscript', 'Clip.V0.funscript'].map(channel)).toEqual(['V0', 'V0', 'V0', 'V0', 'V0'])
+    expect(['Clip.vib2.funscript', 'Clip.vibe2.funscript', 'Clip.V1.funscript'].map(channel)).toEqual(['V1', 'V1', 'V1'])
+    expect(parseFunscriptContent('{"actions":[{"at":0,"pos":0}]}', 'Clip.vibe2.funscript', 'Clip.mp4').axes[0].label).toBe('Vibrate 2')
+  })
+})
+
 describe('script takes', () => {
   it('puts each take together with its own axes, and nothing of another take', () => {
     expect(takesOf('Clip.mp4', SET)).toEqual([

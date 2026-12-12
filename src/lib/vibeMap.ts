@@ -79,6 +79,60 @@ export function knownSource(source: unknown): VibeSource | null {
   return VIBE_SOURCES.some(s => s.value === source) ? source as VibeSource : null
 }
 
+/** The sources that read the script, and so follow a video's own vibe script when it has one. */
+export const isScriptSource = (source: VibeSource) => source === 'script-speed' || source === 'script-position'
+
+/**
+ * Which of a video's vibe scripts a motor follows: the usual one (V0:
+ * ".vib", ".vibe1"), or the second (V1: ".vibe2"), made for a toy's second
+ * vibrator.
+ */
+export type VibeChannel = 'V0' | 'V1'
+
+/**
+ * The vibe script a motor on `channel` follows: its own, else the other
+ * one, so a lone ".vibe2" still plays on a toy with one motor.
+ */
+export function pickVibeScript<T>(channel: VibeChannel, scripts: Partial<Record<VibeChannel, T | null>>): T | null {
+  return scripts[channel] ?? scripts[channel === 'V0' ? 'V1' : 'V0'] ?? null
+}
+
+/** One motor of a toy and what it follows: its source and, for a script source, which vibe script. */
+export interface MotorPlan {
+  feature: number
+  source: VibeSource
+  vibe: VibeChannel
+}
+
+/**
+ * What each of a toy's motors follows, or [] when the whole toy can take
+ * one strength: every motor on the toy's own source, the same script.
+ *
+ * A motor follows the source picked for it (`motors`), else the toy's. A
+ * video with two vibe scripts (".vibe1" and ".vibe2", made for a toy with
+ * two vibrators, like the Lovense Edge 2) splits a toy by itself: its
+ * second vibration motor follows the second script, every other motor the
+ * first, so both play as written with nothing to set. Rotation and
+ * oscillation stay on the first: a second vibe script is written for a
+ * second vibrator. With one vibe script, or a toy with one vibrator, every
+ * motor follows the first, as before.
+ *
+ * `motors` in feature order (motorsOf), with their kind.
+ */
+export function planMotors(motors: readonly { feature: number, kind: string }[], cfg: Pick<VibeSettings, 'source' | 'motors'>, twoScripts: boolean): MotorPlan[] {
+  if (motors.length < 2)
+    return []
+  let vibrators = 0
+  const plan = motors.map((m) => {
+    const source = knownSource(cfg.motors?.[String(m.feature)]) ?? cfg.source
+    const second = m.kind === 'vibrate' && ++vibrators === 2
+    const vibe: VibeChannel = twoScripts && second ? 'V1' : 'V0'
+    return { feature: m.feature, source, vibe }
+  })
+  // The second script only splits the toy for a motor that reads the script.
+  return plan.some(p => p.source !== cfg.source || (p.vibe === 'V1' && isScriptSource(p.source))) ? plan : []
+}
+
 /** Below this the source is "nothing happening" and the toy goes fully quiet, not to `min`. */
 export const VIBE_DEADZONE = 0.03
 

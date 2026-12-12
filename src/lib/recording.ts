@@ -315,6 +315,7 @@ const SUFFIX: Record<string, string> = {
   R1: 'roll',
   R2: 'pitch',
   V0: 'vib',
+  V1: 'vib2',
   A0: 'suck',
   A1: 'pump',
 }

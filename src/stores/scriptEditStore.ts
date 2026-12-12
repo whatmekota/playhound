@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, toRaw, watch } from 'vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { toast } from '~/composables/useToast'
+import { isVibeChannel } from '~/lib/axisMap'
 import { fileHandleOf } from '~/lib/browserApi'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { stringifyFunscript, writeAxes } from '~/lib/funscriptWrite'
@@ -331,7 +332,7 @@ export const useScriptEditStore = defineStore('scriptEdit', () => {
   // ─── A vibe track ───────────────────────────────────────────────────────
   /** The stroke script, to make a vibe track from. */
   const strokeScript = computed(() => editable.value.find(s => s.channel === 'L0') ?? null)
-  const hasVibe = computed(() => editable.value.some(s => s.channel === 'V0'))
+  const hasVibe = computed(() => editable.value.some(s => isVibeChannel(s.channel)))
 
   /**
    * A vibe script (.vib) made from the stroke script, as a toy on Script

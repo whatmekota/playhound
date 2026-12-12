@@ -6,6 +6,8 @@ import {
   localSpeed,
   mapVibe,
   musicLevel,
+  pickVibeScript,
+  planMotors,
   quantize,
   scriptFastSpeed,
   scriptSpeedLevel,
@@ -193,6 +195,47 @@ describe('sources', () => {
     expect(axisOfSource('script-speed')).toBeNull()
     expect(knownSource('axis-R2')).toBe('axis-R2')
     expect(knownSource('from-the-future')).toBeNull()
+  })
+})
+
+describe('which motor follows what', () => {
+  const edge = [{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'vibrate' }]
+  const toy = { source: 'script-speed' as const }
+
+  it('gives a two-vibrator toy\'s second motor the second vibe script, with nothing set', () => {
+    expect(planMotors(edge, toy, true)).toEqual([
+      { feature: 0, source: 'script-speed', vibe: 'V0' },
+      { feature: 1, source: 'script-speed', vibe: 'V1' },
+    ])
+    expect(planMotors(edge, { source: 'script-position' }, true).map(p => p.vibe)).toEqual(['V0', 'V1'])
+  })
+
+  it('keeps the whole toy on one strength with one vibe script, one motor, or a source that is not the script', () => {
+    expect(planMotors(edge, toy, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }], toy, true)).toEqual([])
+    expect(planMotors(edge, { source: 'music' }, true)).toEqual([])
+  })
+
+  it('leaves rotation on the first script: the second is for a second vibrator', () => {
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'rotate' }], toy, true)).toEqual([])
+    const lapis = [{ feature: 0, kind: 'rotate' }, { feature: 1, kind: 'vibrate' }, { feature: 2, kind: 'vibrate' }, { feature: 3, kind: 'vibrate' }]
+    expect(planMotors(lapis, toy, true).map(p => p.vibe)).toEqual(['V0', 'V0', 'V1', 'V0'])
+  })
+
+  it('lets a motor\'s own source win, and still splits by source with one script', () => {
+    const twist = { source: 'script-speed' as const, motors: { 1: 'axis-R0' as const } }
+    expect(planMotors(edge, twist, false).map(p => p.source)).toEqual(['script-speed', 'axis-R0'])
+    expect(planMotors(edge, twist, true).map(p => [p.source, p.vibe])).toEqual([['script-speed', 'V0'], ['axis-R0', 'V1']])
+    // A source saved by a later version is the toy's.
+    expect(planMotors(edge, { source: 'music', motors: { 0: 'from-the-future' as any } }, false)).toEqual([])
+  })
+
+  it('plays a motor\'s own vibe script, else the other one', () => {
+    expect(pickVibeScript('V1', { V0: 'first', V1: 'second' })).toBe('second')
+    expect(pickVibeScript('V0', { V0: 'first', V1: 'second' })).toBe('first')
+    expect(pickVibeScript('V0', { V0: null, V1: 'second' })).toBe('second')
+    expect(pickVibeScript('V1', { V0: 'first', V1: null })).toBe('first')
+    expect(pickVibeScript('V0', {})).toBeNull()
   })
 })
 

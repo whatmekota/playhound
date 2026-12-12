@@ -1,10 +1,10 @@
 import type { ButtplugClientDevice } from 'buttplug'
 import type { ToyMotor } from './useButtplug'
-import type { SendGate, VibeSettings, VibeSource } from '~/lib/vibeMap'
+import type { SendGate, VibeChannel, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import { computed, effectScope, ref, watch } from 'vue'
 import { interpolatePosition } from '~/lib/funscriptParser'
 import { clampLatency } from '~/lib/latency'
-import { axisOfSource, DEFAULT_VIBE, knownSource, localSpeed, mapVibe, musicLevel, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
+import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
@@ -28,9 +28,11 @@ import { useDeviceLatency } from './useVideoSync'
  * that one takes the script's positions, these take how hard.
  *
  * A video's own vibe script (.vib, channel V0) wins over the stroke script
- * for the script sources. Each toy can lead by its own timing, for the lag
- * of its Bluetooth link, and a toy with several motors can give each its own
- * source (another axis's position, say: rotation from the twist script).
+ * for the script sources; with a second one (.vibe2, V1) a toy's second
+ * vibrator follows that (planMotors). Each toy can lead by its own timing,
+ * for the lag of its Bluetooth link, and a toy with several motors can give
+ * each its own source (another axis's position, say: rotation from the
+ * twist script).
  *
  * Mounted once by the shell; loops only while Intiface is connected, output
  * is on and at least one toy can take a strength.
@@ -99,8 +101,16 @@ function setup() {
     return t * 1000
   }
 
-  /** The video's own vibe script (.vib, V0), which the script sources follow when there is one. */
-  const vibScript = computed(() => scripts.activeScripts.find(s => s.channel === 'V0' && s.parsed.actions.length) ?? null)
+  /**
+   * The video's own vibe scripts, which the script sources follow when there
+   * are any: V0 (.vib, .vibe1) and V1 (.vibe2, for a toy's second vibrator).
+   */
+  const vibScripts = computed(() => {
+    const own = (ch: VibeChannel) => scripts.activeScripts.find(s => s.channel === ch && s.parsed.actions.length) ?? null
+    return { V0: own('V0'), V1: own('V1') }
+  })
+  const anyVibScript = computed(() => !!(vibScripts.value.V0 || vibScripts.value.V1))
+  const twoVibScripts = computed(() => !!(vibScripts.value.V0 && vibScripts.value.V1))
 
   /** A script's time at the playhead, with its offset, the latency the OSR gets and the toy's own lead. */
   function scriptTimeMs(s: { offsetMs?: number, parsed: { actions: unknown[] } } | null, leadMs: number): number | null {
@@ -113,9 +123,10 @@ function setup() {
   /**
    * One source's level, 0–1, or null when it has stopped (paused, nothing
    * loaded, session off) — null snaps the toy off rather than easing down.
-   * `leadMs` reads a script that much ahead (the toy's timing).
+   * `leadMs` reads a script that much ahead (the toy's timing); `vibe` is
+   * the vibe script a script source reads when the video has its own.
    */
-  function sample(source: VibeSource, leadMs = 0): number | null {
+  function sample(source: VibeSource, leadMs = 0, vibe: VibeChannel = 'V0'): number | null {
     const axis = axisOfSource(source)
     if (axis) {
       // What the axis is sent (script, linked, filled or generated), while anything moves.
@@ -130,7 +141,7 @@ function setup() {
         if (!player.isPlaying)
           return null
         // Written for vibrators: it says exactly how hard, so it wins.
-        const vib = vibScript.value
+        const vib = pickVibeScript(vibe, vibScripts.value)
         if (vib) {
           const tv = scriptTimeMs(vib, leadMs)
           return tv === null ? null : interpolatePosition(vib.parsed.actions, tv)
@@ -162,6 +173,8 @@ function setup() {
 
   /** Per toy (its index) or per motor (`${index}:${feature}`): the smoothed level and what was last sent. */
   const state = new Map<number | string, { smooth: number, gate: SendGate }>()
+  /** Toys whose motors each went their own way at the last tick, by index. */
+  const split = new Set<number>()
   let timer: ReturnType<typeof setInterval> | null = null
   let lastTick = 0
 
@@ -181,16 +194,30 @@ function setup() {
     void bp.sendStrength(d, v).catch(() => {})
   }
 
-  /** A toy's motors with the source each follows, or none when they all follow the toy's. */
-  function ownMotors(d: ButtplugClientDevice, cfg: VibeSettings): { motor: ToyMotor, source: VibeSource }[] {
-    const picked = cfg.motors
-    if (!picked || !Object.keys(picked).length)
+  /** A toy's motors with what each follows (planMotors), or none when the whole toy takes one strength. */
+  function ownMotors(d: ButtplugClientDevice, cfg: VibeSettings): { motor: ToyMotor, source: VibeSource, vibe: VibeChannel }[] {
+    // Nothing that could split it: not worth reading its motors every tick.
+    if (!twoVibScripts.value && !Object.keys(cfg.motors ?? {}).length)
       return []
     const motors = bp.motorsOf(d)
-    if (motors.length < 2)
-      return []
-    const out = motors.map(m => ({ motor: m, source: knownSource(picked[String(m.feature)]) ?? cfg.source }))
-    return out.some(m => m.source !== cfg.source) ? out : []
+    return planMotors(motors, cfg, twoVibScripts.value).map((p, i) => ({ motor: motors[i], source: p.source, vibe: p.vibe }))
+  }
+
+  /**
+   * From one strength for the toy to one per motor, or back: what was last
+   * sent no longer says where the motors are, so the next level goes at once.
+   */
+  function markSplit(index: number, on: boolean) {
+    if (on === split.has(index))
+      return
+    for (const k of [...state.keys()]) {
+      if (k === index || String(k).startsWith(`${index}:`))
+        state.delete(k)
+    }
+    if (on)
+      split.add(index)
+    else
+      split.delete(index)
   }
 
   function tick() {
@@ -200,22 +227,22 @@ function setup() {
     // The knob and an edge; what an edge does to vibration is a setting (Settings → Edges).
     const intensity = session.vibeIntensity
     const cache = new Map<string, number | null>()
-    const sampled = (source: VibeSource, lead: number) => {
-      const key = `${source}|${lead}`
+    const sampled = (source: VibeSource, lead: number, vibe: VibeChannel = 'V0') => {
+      const key = `${source}|${lead}|${vibe}`
       if (!cache.has(key))
-        cache.set(key, sample(source, lead))
+        cache.set(key, sample(source, lead, vibe))
       return cache.get(key) ?? null
     }
 
     /** One source through the toy's lead, stroke pulse, range and smoothing: what to send. */
-    const level = (key: number | string, source: VibeSource, cfg: VibeSettings) => {
+    const level = (key: number | string, source: VibeSource, cfg: VibeSettings, vibe: VibeChannel = 'V0') => {
       const st = stateOf(key)
       const lead = Math.max(0, Math.min(VIBE_LEAD_MAX, cfg.leadMs ?? 0))
-      let v: number | null = safety.panicked ? null : sampled(source, lead)
+      let v: number | null = safety.panicked ? null : sampled(source, lead, vibe)
       // Script speed with each stroke felt: the level dips toward the top of
       // every stroke. It has to fall within a stroke, so it eases off quicker.
       // (Not with a vibe script: that already says how hard.)
-      const pulse = source === 'script-speed' && !vibScript.value ? (cfg.pulse ?? DEFAULT_VIBE.pulse ?? 0) : 0
+      const pulse = source === 'script-speed' && !anyVibScript.value ? (cfg.pulse ?? DEFAULT_VIBE.pulse ?? 0) : 0
       if (v !== null && pulse > 0) {
         const pos = sampled('script-position', lead)
         if (pos !== null)
@@ -237,16 +264,17 @@ function setup() {
         continue
       const cfg = bp.vibeFor(d)
       const motors = ownMotors(d, cfg)
+      markSplit(d.index, motors.length > 0)
       if (!motors.length) {
         const { st, out } = level(d.index, cfg.source, cfg)
         if (shouldSend(st.gate, out, now))
           send(d, out, now)
         continue
       }
-      // Each motor its own source; the toy's meter shows the strongest.
+      // Each motor its own source (or vibe script); the toy's meter shows the strongest.
       let top = 0
-      for (const { motor, source } of motors) {
-        const { st, out } = level(`${d.index}:${motor.feature}`, source, cfg)
+      for (const { motor, source, vibe } of motors) {
+        const { st, out } = level(`${d.index}:${motor.feature}`, source, cfg, vibe)
         top = Math.max(top, out)
         if (shouldSend(st.gate, out, now)) {
           st.gate = { value: out, at: now }
@@ -284,6 +312,7 @@ function setup() {
     if (running.value && bp.connected.value)
       stopToys()
     state.clear()
+    split.clear()
     running.value = false
   }
 
@@ -375,6 +404,10 @@ function setup() {
     for (const k of state.keys()) {
       if (!ids.includes(typeof k === 'number' ? k : Number(String(k).split(':')[0])))
         state.delete(k)
+    }
+    for (const i of split) {
+      if (!ids.includes(i))
+        split.delete(i)
     }
     if (lineUpToy.value !== null && !ids.includes(lineUpToy.value))
       stopLineUpImpl()

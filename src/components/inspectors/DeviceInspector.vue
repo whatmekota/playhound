@@ -24,13 +24,14 @@ import { useTCodeNet } from '~/composables/useTCodeNet'
 import { toast } from '~/composables/useToast'
 import { useVibeSync } from '~/composables/useVibeSync'
 import { useDeviceLatency } from '~/composables/useVideoSync'
+import { isVibeChannel } from '~/lib/axisMap'
 import { webSerial } from '~/lib/browserApi'
 import { HANDY_OTA_URL } from '~/lib/handy'
 import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/lib/heartRate'
 import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, steerTarget } from '~/lib/heartSteer'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
-import { DEFAULT_VIBE, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
+import { DEFAULT_VIBE, isScriptSource, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -275,8 +276,12 @@ function setMotorSource(d: ButtplugClientDevice, feature: number, v: string) {
 }
 const motorLevel = (d: ButtplugClientDevice, feature: number) => bp.motorLevels[`${d.index}:${feature}`] ?? levelOf(d)
 /** A source that reads the script: these follow a video's own vibe script when it has one. */
-const followsScript = (d: ButtplugClientDevice) => bp.vibeFor(d).source === 'script-speed' || bp.vibeFor(d).source === 'script-position'
-const hasVibScript = computed(() => scripts.activeScripts.some(s => s.channel === 'V0' && s.parsed.actions.length > 0))
+const followsScript = (d: ButtplugClientDevice) => isScriptSource(bp.vibeFor(d).source)
+/** The video's own vibe scripts playing: V0, and V1 for a toy's second vibrator. */
+const vibChannels = computed(() => new Set(scripts.activeScripts.filter(s => isVibeChannel(s.channel) && s.parsed.actions.length > 0).map(s => s.channel)))
+const hasVibScript = computed(() => vibChannels.value.size > 0)
+/** Two vibe scripts and a toy with two vibrators: each vibrator plays one (planMotors). */
+const playsBothVibes = (d: ButtplugClientDevice) => vibChannels.value.size > 1 && bp.motorsOf(d).filter(m => m.kind === 'vibrate').length > 1
 /** Strength floors and ceilings keep a sliver apart, like axis ranges. */
 function setVibeMin(d: ButtplugClientDevice, v: number) {
   setVibe(d, { min: Math.min(v, bp.vibeFor(d).max - MIN_SPAN) })
@@ -916,7 +921,7 @@ const logOpen = ref(false)
                           />
                           <p v-if="followsScript(d) && hasVibScript" class="hint flex gap-1.5 items-start">
                             <span class="i-carbon-information text-[13px] mt-px shrink-0" />
-                            This video has its own vibe script, so the toy follows that.
+                            {{ playsBothVibes(d) ? 'This video has a vibe script for each motor, so Vibration 1 follows the first and Vibration 2 the second.' : 'This video has its own vibe script, so the toy follows that.' }}
                           </p>
                           <UiSlider
                             v-if="bp.vibeFor(d).source === 'script-speed' && !hasVibScript"
@@ -1185,7 +1190,7 @@ const logOpen = ref(false)
                 class="text-[10.5px] font-medium font-mono rounded-[var(--radius-xs)] center shrink-0 h-5 w-7 transition-colors"
                 :class="axis.enabled ? 'bg-accent-soft text-accent-300' : 'bg-fg/6 text-fg-faint'"
               >{{ axis.channel }}</span>
-              <span class="text-[12.5px] text-left shrink-0 w-[3.6rem] truncate" :class="axis.enabled ? 'text-fg' : 'text-fg-muted'">
+              <span class="text-[12.5px] text-left shrink-0 w-[4.25rem] truncate" :class="axis.enabled ? 'text-fg' : 'text-fg-muted'">
                 {{ axis.label }}
               </span>
               <!-- Track: the shaded band is the allowed range, the tick is where the axis was last sent -->

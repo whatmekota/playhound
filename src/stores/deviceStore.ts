@@ -44,6 +44,8 @@ const DEFAULT_AXIS_CONFIGS: Record<string, AxisConfig> = {
   R1: { channel: 'R1', label: 'Roll', enabled: false, min: 0.1, max: 0.9, invert: false, defaultPos: 0.5 },
   R2: { channel: 'R2', label: 'Pitch', enabled: false, min: 0.1, max: 0.9, invert: false, defaultPos: 0.5 },
   V0: { channel: 'V0', label: 'Vibrate', enabled: false, min: 0.0, max: 1.0, invert: false, defaultPos: 0.0 },
+  // A second vibrator (a ".vibe2" script); TCode names its vibration channels V0–V9.
+  V1: { channel: 'V1', label: 'Vibrate 2', enabled: false, min: 0.0, max: 1.0, invert: false, defaultPos: 0.0 },
   A0: { channel: 'A0', label: 'Suction', enabled: false, min: 0.0, max: 0.8, invert: false, defaultPos: 0.0 },
   A1: { channel: 'A1', label: 'Pump', enabled: false, min: 0.0, max: 0.8, invert: false, defaultPos: 0.0 },
 }
@@ -62,6 +64,7 @@ const BUILTIN_PRESETS: DevicePreset[] = [
       { channel: 'R1', enabled: false, min: 0.10, max: 0.90, invert: false, defaultPos: 0.5 },
       { channel: 'R2', enabled: false, min: 0.10, max: 0.90, invert: false, defaultPos: 0.5 },
       { channel: 'V0', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
+      { channel: 'V1', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
       { channel: 'A0', enabled: false, min: 0.00, max: 0.80, invert: false, defaultPos: 0.0 },
       { channel: 'A1', enabled: false, min: 0.00, max: 0.80, invert: false, defaultPos: 0.0 },
     ],
@@ -78,6 +81,7 @@ const BUILTIN_PRESETS: DevicePreset[] = [
       { channel: 'R1', enabled: false, min: 0.15, max: 0.85, invert: false, defaultPos: 0.5 },
       { channel: 'R2', enabled: false, min: 0.15, max: 0.85, invert: false, defaultPos: 0.5 },
       { channel: 'V0', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
+      { channel: 'V1', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
       { channel: 'A0', enabled: false, min: 0.00, max: 0.80, invert: false, defaultPos: 0.0 },
       { channel: 'A1', enabled: false, min: 0.00, max: 0.80, invert: false, defaultPos: 0.0 },
     ],
@@ -94,6 +98,7 @@ const BUILTIN_PRESETS: DevicePreset[] = [
       { channel: 'R1', enabled: false, min: 0.20, max: 0.80, invert: false, defaultPos: 0.5 },
       { channel: 'R2', enabled: false, min: 0.20, max: 0.80, invert: false, defaultPos: 0.5 },
       { channel: 'V0', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
+      { channel: 'V1', enabled: false, min: 0.00, max: 1.00, invert: false, defaultPos: 0.0 },
       { channel: 'A0', enabled: false, min: 0.00, max: 0.60, invert: false, defaultPos: 0.0 },
       { channel: 'A1', enabled: false, min: 0.00, max: 0.60, invert: false, defaultPos: 0.0 },
     ],
