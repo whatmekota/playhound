@@ -1,9 +1,12 @@
 import type { FunscriptAction, ParsedAxis } from '~/lib/funscriptParser'
+import type { VideoMeta } from '~/lib/idb'
+import type { TakeChoice } from '~/lib/scriptTakes'
 import type { SavedTweaks, ScriptTweaks } from '~/lib/scriptTweaks'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, toRaw, watch } from 'vue'
 import { isEstimChannel } from '~/lib/axisMap'
 import { videoMetaDb } from '~/lib/idb'
+import { activeMainTake, cleanTakeName, playMainTake, readTakeChoice, takeIdOf, withTakeChoice } from '~/lib/scriptTakes'
 import { applyTweaks, DEFAULT_TWEAKS, isDefaultTweaks, normaliseTweaks, repeats, shapeIsIdentity } from '~/lib/scriptTweaks'
 import { usePlayerStore } from '~/stores/playerStore'
 
@@ -72,6 +75,13 @@ export const useScriptStore = defineStore('script', () => {
   const tweakVideo = ref<string | null>(null)
   /** This video's tweaks, by channel. Channels with nothing set are absent. */
   const tweaks = ref<Record<string, ScriptTweaks>>({})
+  /**
+   * The video's take choice (lib/scriptTakes): the take picked as its main
+   * one, and names given to takes. Only what the Scripts panel shows and
+   * which take plays when the video opens; the files are never renamed.
+   * Read with the tweaks (useTweaksFor), from the same saved info.
+   */
+  const takeChoice = ref<TakeChoice>({ mainTake: null, names: {} })
 
   function tweaksFor(channel: string): ScriptTweaks {
     return tweaks.value[channel] ?? { ...DEFAULT_TWEAKS }
@@ -179,6 +189,24 @@ export const useScriptStore = defineStore('script', () => {
    */
   const awaitingLength = computed(() => !videoMs.value && scripts.value.some(s => repeats(tweaks.value[s.channel])))
 
+  /**
+   * Writes to a video's saved info, one after another: each reads what is
+   * there and changes its own part, so the tweaks and the takes never write
+   * over each other's.
+   */
+  let metaWrites: Promise<void> = Promise.resolve()
+  function saveMeta(video: string, change: (stored: VideoMeta) => VideoMeta, what: string): Promise<void> {
+    metaWrites = metaWrites.then(async () => {
+      try {
+        await videoMetaDb.set(video, change((await videoMetaDb.get(video)) ?? {}))
+      }
+      catch (err) {
+        console.warn(`Could not save ${what}`, err)
+      }
+    })
+    return metaWrites
+  }
+
   // One pending write per video: switching videos must not drop the last one's.
   const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Write this video's tweaks into its saved info, a moment after the last change. */
@@ -192,18 +220,14 @@ export const useScriptStore = defineStore('script', () => {
         snapshot[ch] = { ...t }
     }
     clearTimeout(saveTimers.get(video))
-    saveTimers.set(video, setTimeout(async () => {
+    saveTimers.set(video, setTimeout(() => {
       saveTimers.delete(video)
-      try {
-        const stored = (await videoMetaDb.get(video)) ?? {}
+      void saveMeta(video, (stored) => {
         const next = { ...stored, scriptTweaks: Object.keys(snapshot).length ? snapshot : undefined }
         if (!next.scriptTweaks)
           delete next.scriptTweaks
-        await videoMetaDb.set(video, next)
-      }
-      catch (err) {
-        console.warn('Could not save script tweaks', err)
-      }
+        return next
+      }, 'script tweaks')
     }, 300))
   }
 
@@ -230,17 +254,20 @@ export const useScriptStore = defineStore('script', () => {
   }
 
   /**
-   * Switch to the tweaks saved for `video`, before its scripts are set, so
-   * they play tweaked from the first moment (the Handy uploads once, not
-   * twice). Scripts already loaded are re-applied unless `reapply` is false
-   * (they are the last video's, about to be replaced).
+   * Switch to what is saved for `video` (its tweaks, and which take is its
+   * main one), before its scripts are set, so they play as they should from
+   * the first moment (the Handy uploads once, not twice). Scripts already
+   * loaded are re-applied unless `reapply` is false (they are the last
+   * video's, about to be replaced).
    */
   async function useTweaksFor(video: string | null, reapply = true) {
     tweakVideo.value = video
     let loaded: Record<string, ScriptTweaks> = {}
+    let choice: TakeChoice = { mainTake: null, names: {} }
     if (video) {
       try {
-        const saved = (await videoMetaDb.get(video))?.scriptTweaks
+        const meta = await videoMetaDb.get(video)
+        const saved = meta?.scriptTweaks
         if (saved && typeof saved === 'object') {
           for (const [ch, t] of Object.entries(saved)) {
             const n = normaliseTweaks(t, ch)
@@ -248,6 +275,7 @@ export const useScriptStore = defineStore('script', () => {
               loaded[ch] = n
           }
         }
+        choice = readTakeChoice(meta)
       }
       catch {
         loaded = {}
@@ -257,8 +285,82 @@ export const useScriptStore = defineStore('script', () => {
     if (tweakVideo.value !== video)
       return
     tweaks.value = loaded
+    takeChoice.value = choice
     if (reapply)
       scripts.value.forEach(applyTo)
+  }
+
+  // ─── Takes ──────────────────────────────────────────────────────────────
+  /**
+   * The take a loaded script belongs to (takeIdOf), for one of the video's
+   * own scripts: found next to it, not loaded by hand, a plugin's or
+   * generated. Null otherwise: no choice is kept for it.
+   */
+  function takeIdOfScript(s: ScriptFile): string | null {
+    return autoDetected.value && s.file && tweakVideo.value ? takeIdOf(s.filename, tweakVideo.value) : null
+  }
+
+  /** The picked main take, while one of the loaded scripts is of it; null for the usual one. */
+  const mainTakeNow = computed(() =>
+    autoDetected.value && tweakVideo.value ? activeMainTake(scripts.value.filter(s => s.file), tweakVideo.value, takeChoice.value.mainTake) : null)
+
+  /**
+   * Whether a script is of the video's main take: the picked one, or with
+   * none picked, a script the library paired as main.
+   */
+  function isMainTake(s: ScriptFile): boolean {
+    return mainTakeNow.value === null ? !s.isAlt : takeIdOfScript(s) === mainTakeNow.value
+  }
+
+  /** The name given to a script's take here, or '' for none. */
+  function takeNameOf(s: ScriptFile): string {
+    const id = takeIdOfScript(s)
+    return id === null ? '' : takeChoice.value.names[id] ?? ''
+  }
+
+  function saveTakeChoice() {
+    const video = tweakVideo.value
+    if (!video)
+      return Promise.resolve()
+    const choice: TakeChoice = { mainTake: takeChoice.value.mainTake, names: { ...takeChoice.value.names } }
+    return saveMeta(video, stored => withTakeChoice(stored, choice), 'the main take')
+  }
+
+  /**
+   * Make `s`'s take the video's main take: it plays now, on every axis it
+   * has, and again whenever the video opens. The usual one (the take the
+   * library pairs as main) is kept as no choice at all. Axes it has no
+   * script for play what they would on opening; the rest are left as they are.
+   */
+  function setMainTake(s: ScriptFile): Promise<void> {
+    const video = tweakVideo.value
+    const id = takeIdOfScript(s)
+    if (!video || id === null)
+      return Promise.resolve()
+    const take = scripts.value.filter(x => takeIdOfScript(x) === id)
+    const before = mainTakeNow.value
+    const channels = new Set(take.map(x => x.channel))
+    if (before !== null) {
+      for (const x of scripts.value) {
+        if (takeIdOfScript(x) === before)
+          channels.add(x.channel)
+      }
+    }
+    takeChoice.value = { ...takeChoice.value, mainTake: take.every(x => !x.isAlt) ? null : id }
+    playMainTake(scripts.value.filter(x => x.file), video, takeChoice.value.mainTake ?? id, channels)
+    channels.forEach(refollow)
+    return saveTakeChoice()
+  }
+
+  /** Give `s`'s take a name of its own for this video; '' goes back to the name from its file. */
+  function setTakeName(s: ScriptFile, name: string): Promise<void> {
+    const id = takeIdOfScript(s)
+    if (id === null)
+      return Promise.resolve()
+    const { [id]: _was, ...names } = takeChoice.value.names
+    const clean = cleanTakeName(name)
+    takeChoice.value = { ...takeChoice.value, names: clean ? { ...names, [id]: clean } : names }
+    return saveTakeChoice()
   }
 
   // Offsets are changed in several places (the dock, the Scripts inspector)
@@ -297,7 +399,10 @@ export const useScriptStore = defineStore('script', () => {
     autoDetected.value = false
   }
 
+  /** A video's own scripts, found next to it: its picked main take plays (useTweaksFor read which). */
   function setAutoDetected(newScripts: ScriptFile[]) {
+    if (tweakVideo.value && takeChoice.value.mainTake !== null)
+      playMainTake(newScripts.filter(s => s.file), tweakVideo.value, takeChoice.value.mainTake)
     scripts.value = prepare(newScripts)
     autoDetected.value = true
   }
@@ -325,7 +430,8 @@ export const useScriptStore = defineStore('script', () => {
    * playing on. What is left is main or alternate as `matches` (the video's
    * scripts as the library pairs them now) says, so a take standing in for a
    * deleted main one is the main one here too; and an axis that was on and
-   * lost its take plays the main take left for it, else the first by name.
+   * lost its take plays the picked main take's script for it, else the main
+   * take left for it, else the first by name.
    */
   function dropFiles(gone: ReadonlySet<File>, matches: readonly { file: File, isAlt: boolean, altName: string }[]) {
     const isGone = (s: ScriptFile) => !!s.file && gone.has(s.file)
@@ -345,7 +451,10 @@ export const useScriptStore = defineStore('script', () => {
       const takes = kept.filter(s => s.channel === ch)
       if (takes.some(s => s.enabled))
         continue
-      const next = takes.find(s => !s.isAlt) ?? [...takes].sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true }))[0]
+      const picked = mainTakeNow.value
+      const next = (picked !== null ? takes.find(s => takeIdOfScript(s) === picked) : undefined)
+        ?? takes.find(s => !s.isAlt)
+        ?? [...takes].sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true }))[0]
       if (next)
         next.enabled = true
     }
@@ -376,5 +485,12 @@ export const useScriptStore = defineStore('script', () => {
     toggleScript,
     clearScripts,
     dropFiles,
+    takeChoice,
+    mainTakeNow,
+    takeIdOfScript,
+    isMainTake,
+    takeNameOf,
+    setMainTake,
+    setTakeName,
   }
 })

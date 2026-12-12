@@ -216,6 +216,14 @@ export interface VideoMeta {
   rating?: number
   /** How its scripts play here (range, invert, speed cap, smoothing, offset), by channel. */
   scriptTweaks?: SavedTweaks
+  /**
+   * The take picked in the Scripts panel to play as its main script: what
+   * the take's name adds to the video's (lib/scriptTakes takeIdOf, " (soft)";
+   * '' for the take named like the video). Absent: the usual one.
+   */
+  mainTake?: string
+  /** Names given to its takes in the Scripts panel, by the same id. The files keep theirs. */
+  takeNames?: Record<string, string>
 }
 
 /**

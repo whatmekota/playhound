@@ -224,13 +224,16 @@ async function save() {
   if (!clean.artist)
     delete clean.artist
   try {
-    // Script tweaks live in the same record but are not edited here: keep
-    // whatever they are now, not what they were when the dialog opened.
+    // Script tweaks and the take choice live in the same record but are not
+    // edited here: keep whatever they are now, not what they were when the
+    // dialog opened (the Scripts panel may have changed them meanwhile).
     const now = await videoMetaDb.get(e.name).catch(() => undefined)
-    if (now?.scriptTweaks)
-      clean.scriptTweaks = now.scriptTweaks
-    else
-      delete clean.scriptTweaks
+    for (const k of ['scriptTweaks', 'mainTake', 'takeNames'] as const) {
+      if (now?.[k] !== undefined)
+        (clean as Record<string, unknown>)[k] = now[k]
+      else
+        delete clean[k]
+    }
     await videoMetaDb.set(e.name, clean)
     e.userMeta = clean
     toast.success('Info saved', { detail: e.basename, key: 'meta' })

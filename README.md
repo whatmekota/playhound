@@ -93,7 +93,12 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 ## Everything in detail
 
 - **Plays scripts properly.** Multi-axis funscripts (`.pitch`, `.roll`, `.twist`,
-  `.surge`, `.sway`, …) are matched to videos automatically. You get latency
+  `.surge`, `.sway`, …) are matched to videos automatically, and so are
+  alternate takes (`Clip (soft).funscript`, `Clip (alt 2).funscript`, each with
+  its own axes). The Scripts panel lists a video's takes: play another, make
+  one the video's main take (it plays whenever the video opens), give one a
+  name of your own (only in playhound; the file keeps its name), or delete one
+  with its axis files. You get latency
   calibration, a per-video script offset, A–B loops (kept as clips, played
   back to back from a clip list) and speed control, and a timeline that shows the script's intensity, chapters, bookmarks and your past
   edges and finishes. A one-axis script can still fill a multi-axis device:

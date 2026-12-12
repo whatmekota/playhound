@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isEstimChannel } from '../src/lib/axisMap'
 import { parseFunscriptContent } from '../src/lib/funscriptParser'
 import { matchScripts, scriptMapOf } from '../src/lib/mediaFiles'
-import { channelOfName, scriptTakes, takeKeyOf } from '../src/lib/scriptTakes'
+import { channelOfName, playMainTake, readTakeChoice, scriptTakes, takeIdOf, takeKeyOf, takeLabel, withMainTake, withTakeChoice } from '../src/lib/scriptTakes'
 
 vi.mock('~/lib/idb', () => ({ videoMetaDb: { get: async () => undefined, set: async () => {} } }))
 const { useScriptStore } = await import('../src/stores/scriptStore')
@@ -122,5 +122,56 @@ describe('dropping deleted scripts', () => {
     const now = store.scripts.find(s => s.filename === 'Clip (alt 2).funscript')!
     expect([now.enabled, now.isAlt]).toEqual([true, false])
     expect(store.scripts.find(s => s.filename === 'Clip (alt 3).funscript')?.enabled).toBe(false)
+  })
+})
+
+describe('picking a video\'s main take', () => {
+  it('names a take by what it adds to the video\'s name, so the choice holds through a rename', () => {
+    expect(takeIdOf('Clip (Soft).roll.funscript', 'Clip.mp4')).toBe(' (soft)')
+    expect(takeIdOf('Clip.funscript', 'Clip.mp4')).toBe('')
+    expect(takeIdOf('Clip.roll.funscript', 'Clip.mp4')).toBe('')
+    expect(takeIdOf('New name (soft).funscript', 'New name.mp4')).toBe(' (soft)')
+    expect(takeIdOf('Other.funscript', 'Clip.mp4')).toBeNull()
+    expect(scriptTakes('Clip.mp4', matchScripts('Clip.mp4', scriptMapOf(files(SET)))).map(t => t.id)).toEqual(['', ' (alt 2)', ' (alt 10)', ' (bounce)', '.recorded'])
+  })
+
+  const loaded = (filename: string, channel: string, isAlt: boolean) => ({ filename, channel, isAlt, enabled: !isAlt })
+
+  it('plays the picked take on the axes it has, and the main script on the rest', () => {
+    const list = [
+      loaded('Clip.funscript', 'L0', false),
+      loaded('Clip.roll.funscript', 'R1', false),
+      loaded('Clip (soft).funscript', 'L0', true),
+      loaded('Clip (soft).pitch.funscript', 'R2', true),
+      loaded('Clip (alt 2).funscript', 'L0', true),
+    ]
+    playMainTake(list, 'Clip.mp4', ' (soft)')
+    expect(list.filter(s => s.enabled).map(s => s.filename)).toEqual(['Clip.roll.funscript', 'Clip (soft).funscript', 'Clip (soft).pitch.funscript'])
+    // Back to the usual take: what opening the video always played.
+    playMainTake(list, 'Clip.mp4', null)
+    expect(list.filter(s => s.enabled).map(s => s.filename)).toEqual(['Clip.funscript', 'Clip.roll.funscript'])
+    // A take that's gone (deleted, renamed elsewhere) is no choice at all.
+    playMainTake(list, 'Clip.mp4', ' (gone)')
+    expect(list.filter(s => s.enabled).map(s => s.filename)).toEqual(['Clip.funscript', 'Clip.roll.funscript'])
+    // Only the axes asked for change.
+    list[1].enabled = false
+    playMainTake(list, 'Clip.mp4', ' (alt 2)', new Set(['L0']))
+    expect(list.filter(s => s.enabled).map(s => s.filename)).toEqual(['Clip (alt 2).funscript'])
+  })
+
+  it('calls the picked take Main, the one named like the video Original, and a given name over the file\'s', () => {
+    const takes = withMainTake(scriptTakes('Clip.mp4', matchScripts('Clip.mp4', scriptMapOf(files(['Clip.funscript', 'Clip (soft).funscript'])))), ' (soft)')
+    expect(takes.map(t => takeLabel(t))).toEqual(['Original', 'Main · soft'])
+    expect(takes.map(t => takeLabel(t, t.id === '' ? 'Hard' : undefined))).toEqual(['Hard', 'Main · soft'])
+    expect(withMainTake(takes, ' (gone)')).toBe(takes)
+    expect(takeLabel({ main: true, name: '', id: '' })).toBe('Main')
+    expect(takeLabel({ main: false, name: '', id: ' ()' })).toBe('Alternate')
+  })
+
+  it('reads only a sound choice from saved info, and keeps none when there is nothing to keep', () => {
+    expect(readTakeChoice({ mainTake: 3, takeNames: ['x'] })).toEqual({ mainTake: null, names: {} })
+    expect(readTakeChoice({ mainTake: ' (soft)', takeNames: { '': '  My   take ', ' (alt)': 5, ' (b)': '' } })).toEqual({ mainTake: ' (soft)', names: { '': 'My take' } })
+    expect(readTakeChoice({ takeNames: { '': 'x'.repeat(100) } }).names['']).toHaveLength(40)
+    expect(withTakeChoice({ tags: ['a'], mainTake: ' (soft)', takeNames: { '': 'Hard' } }, { mainTake: null, names: {} })).toEqual({ tags: ['a'] })
   })
 })

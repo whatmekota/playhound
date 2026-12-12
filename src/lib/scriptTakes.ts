@@ -5,6 +5,10 @@
  * by playhound names them, see postDownload.ts). Deleting a take from the
  * Scripts panel or the library deletes these files together.
  *
+ * Which take is the main one, and what each is called, can be changed for a
+ * video in the Scripts panel: kept in its saved info (VideoMeta.mainTake and
+ * takeNames, by takeIdOf), never by renaming files.
+ *
  * Vue-free so it is unit tested directly.
  */
 import type { ScriptMatch } from '~/stores/libraryStore'
@@ -50,9 +54,23 @@ export function takeNameOf(fileName: string, base: string): string {
   return takeStem(fileName, base).slice(base.length).replace(/^[\s\-_.(]+|[\s\-_.)]+$/g, '').trim()
 }
 
+/**
+ * A take as a video's saved info names it: what the take's name adds to the
+ * video's, lower-cased (" (soft)", " [pmv]"), '' for the take named like the
+ * video. Not the whole name, so a choice holds through a rename of the video
+ * (its scripts keep what they add). Null for a script not named after it.
+ */
+export function takeIdOf(fileName: string, videoName: string): string | null {
+  const base = videoName.replace(/\.[^.]+$/, '').toLowerCase()
+  const key = takeKeyOf(fileName, base)
+  return key.startsWith(base) ? key.slice(base.length) : null
+}
+
 export interface ScriptTake {
   /** See takeKeyOf. */
   key: string
+  /** See takeIdOf. */
+  id: string
   /** "alt 2", "bounce"; '' for a take named like the video. */
   name: string
   /** The take that plays as the video's script: named like it, or one standing in (matchScripts). */
@@ -61,11 +79,103 @@ export interface ScriptTake {
   files: File[]
 }
 
-/** How a take is called in a list: "Main" (with its name when it stands in for one), or its name. */
-export function takeLabel(t: Pick<ScriptTake, 'main' | 'name'>): string {
+/**
+ * How a take is called in a list: "Main" (with its name when it has one:
+ * "Main · soft"), or its name. `given` is a name given to it in the Scripts
+ * panel, over the one from the file. The take named like the video is
+ * "Original" once another is the main one.
+ */
+export function takeLabel(t: Pick<ScriptTake, 'main' | 'name'> & { id?: string | null }, given?: string): string {
+  const name = given || t.name
   if (t.main)
-    return t.name ? `Main · ${t.name}` : 'Main'
-  return t.name || 'Alternate'
+    return name ? `Main · ${name}` : 'Main'
+  return name || (t.id === '' ? 'Original' : 'Alternate')
+}
+
+/** The longest name a take can be given. */
+export const MAX_TAKE_NAME = 40
+
+/** A name as typed, tidied: one line, single spaces, not too long. '' means none (the file's name shows). */
+export function cleanTakeName(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_TAKE_NAME).trim() : ''
+}
+
+/** What a video's saved info says about its takes. */
+export interface TakeChoice {
+  /** The take picked as the main one (a takeIdOf); null for the usual one. */
+  mainTake: string | null
+  /** Names given to takes, by takeIdOf. */
+  names: Record<string, string>
+}
+
+/** The take choice in a video's saved info, as far as it can be trusted (it may come from a backup). */
+export function readTakeChoice(meta: { mainTake?: unknown, takeNames?: unknown } | null | undefined): TakeChoice {
+  const mainTake = typeof meta?.mainTake === 'string' && meta.mainTake.length <= 200 ? meta.mainTake : null
+  const names: Record<string, string> = {}
+  const given = meta?.takeNames
+  if (given && typeof given === 'object' && !Array.isArray(given)) {
+    for (const [id, name] of Object.entries(given)) {
+      const clean = cleanTakeName(name)
+      if (clean && id.length <= 200)
+        names[id] = clean
+    }
+  }
+  return { mainTake, names }
+}
+
+/** Saved info with `choice` in it; the fields go when there is nothing to keep. */
+export function withTakeChoice<M extends { mainTake?: string, takeNames?: Record<string, string> }>(meta: M, choice: TakeChoice): M {
+  const next = { ...meta }
+  if (choice.mainTake === null)
+    delete next.mainTake
+  else
+    next.mainTake = choice.mainTake
+  if (Object.keys(choice.names).length)
+    next.takeNames = { ...choice.names }
+  else
+    delete next.takeNames
+  return next
+}
+
+/** Takes with a video's picked main take as the main one, where it is one of them; the order stays. */
+export function withMainTake<T extends Pick<ScriptTake, 'id' | 'main'>>(takes: T[], mainTake: string | null): T[] {
+  if (mainTake === null || !takes.some(t => t.id === mainTake))
+    return takes
+  return takes.map(t => ({ ...t, main: t.id === mainTake }))
+}
+
+/** A loaded script, as much as picking takes needs of it. */
+interface TakeScript {
+  filename: string
+  channel: string
+  enabled: boolean
+  isAlt: boolean
+}
+
+/** The main take that counts for these scripts: `mainTake` when one of them is of it, else null (the usual one). */
+export function activeMainTake(list: readonly TakeScript[], videoName: string, mainTake: string | null): string | null {
+  return mainTake !== null && list.some(s => takeIdOf(s.filename, videoName) === mainTake) ? mainTake : null
+}
+
+/**
+ * Switch on what plays on each of `channels` (every channel when absent) as
+ * the video opens: the main take's script where it has one for that axis,
+ * else the axis's main script as the library paired it, else nothing. With
+ * `mainTake` null, or of none of these scripts, that is what loading always
+ * played.
+ */
+export function playMainTake(list: readonly TakeScript[], videoName: string, mainTake: string | null, channels?: ReadonlySet<string>): void {
+  const chosen = activeMainTake(list, videoName, mainTake)
+  for (const ch of new Set(list.map(s => s.channel))) {
+    if (channels && !channels.has(ch))
+      continue
+    const here = list.filter(s => s.channel === ch)
+    const pick = (chosen !== null ? here.find(s => takeIdOf(s.filename, videoName) === chosen) : undefined)
+      ?? here.find(s => !s.isAlt)
+      ?? null
+    for (const s of here)
+      s.enabled = s === pick
+  }
 }
 
 /**
@@ -80,7 +190,7 @@ export function scriptTakes(videoName: string, matches: readonly ScriptMatch[]):
     const key = takeKeyOf(m.file.name, base)
     let take = byKey.get(key)
     if (!take) {
-      take = { key, name: takeNameOf(m.file.name, base), main: false, files: [] }
+      take = { key, id: key.startsWith(base) ? key.slice(base.length) : key, name: takeNameOf(m.file.name, base), main: false, files: [] }
       byKey.set(key, take)
     }
     take.files.push(m.file)

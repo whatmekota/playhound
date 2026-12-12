@@ -200,3 +200,72 @@ describe('script tweaks', () => {
     expect(analysisKey('a', 'L0', 3)).toBe(analysisKey('a', 'L0', 3, 0))
   })
 })
+
+describe('a video\'s main take and take names', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vidmeta.clear()
+  })
+
+  /** A script found next to clip.mp4. */
+  const own = (filename: string, channel: string, isAlt: boolean) =>
+    file(STROKES, { path: filename, filename, channel, isAlt, enabled: !isAlt, file: new File(['{}'], filename) })
+  const opened = () => [own('Clip.funscript', 'L0', false), own('Clip.roll.funscript', 'R1', false), own('Clip (soft).funscript', 'L0', true)]
+  const playing = (store: ReturnType<typeof useScriptStore>) => store.scripts.filter(s => s.enabled).map(s => s.filename)
+
+  it('plays the picked take whenever the video opens, and keeps the pick with its info', async () => {
+    vidmeta.set('Clip.mp4', { tags: ['pov'] })
+    let store = useScriptStore()
+    await store.useTweaksFor('Clip.mp4', false)
+    store.setAutoDetected(opened())
+    const soft = store.scripts.find(s => s.filename === 'Clip (soft).funscript')!
+    await store.setMainTake(soft)
+    expect(playing(store)).toEqual(['Clip.roll.funscript', 'Clip (soft).funscript'])
+    expect(store.isMainTake(soft)).toBe(true)
+    expect(store.isMainTake(store.scripts[0])).toBe(false)
+    expect(vidmeta.get('Clip.mp4')).toEqual({ tags: ['pov'], mainTake: ' (soft)' })
+
+    // Opened again later: the soft take plays from the start.
+    setActivePinia(createPinia())
+    store = useScriptStore()
+    await store.useTweaksFor('Clip.mp4', false)
+    store.setAutoDetected(opened())
+    expect(playing(store)).toEqual(['Clip.roll.funscript', 'Clip (soft).funscript'])
+
+    // The usual one picked again is no choice at all.
+    await store.setMainTake(store.scripts[0])
+    expect(playing(store)).toEqual(['Clip.funscript', 'Clip.roll.funscript'])
+    expect(vidmeta.get('Clip.mp4')).toEqual({ tags: ['pov'] })
+  })
+
+  it('names a take for this video only, beside its tweaks, and an empty name gives the file\'s back', async () => {
+    vi.useFakeTimers()
+    const store = useScriptStore()
+    await store.useTweaksFor('Clip.mp4', false)
+    store.setAutoDetected(opened())
+    const soft = store.scripts[2]
+    store.setTweaks('L0', { invert: true })
+    await store.setTakeName(soft, '  Gentle  ')
+    await vi.runAllTimersAsync()
+    expect(store.takeNameOf(soft)).toBe('Gentle')
+    expect(vidmeta.get('Clip.mp4').takeNames).toEqual({ ' (soft)': 'Gentle' })
+    expect(vidmeta.get('Clip.mp4').scriptTweaks.L0.invert).toBe(true)
+
+    await store.useTweaksFor('Other.mp4', false)
+    expect(store.takeChoice.names).toEqual({})
+    await store.useTweaksFor('Clip.mp4', false)
+    store.setAutoDetected(opened())
+    await store.setTakeName(store.scripts[2], '')
+    expect('takeNames' in vidmeta.get('Clip.mp4')).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('keeps no choice for scripts loaded by hand', async () => {
+    const store = useScriptStore()
+    await store.useTweaksFor('Clip.mp4', false)
+    store.setScripts(opened())
+    await store.setMainTake(store.scripts[2])
+    expect(store.takeIdOfScript(store.scripts[2])).toBeNull()
+    expect(vidmeta.has('Clip.mp4')).toBe(false)
+  })
+})
