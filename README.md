@@ -601,7 +601,9 @@ it full screen on your second display, and it needs no relay or setup.
   finish to). Audio files with a script are listed with an **Audio**
   badge and chip, and their embedded cover (or a picture of the script) as the
   thumbnail. Opening the video that's already playing, from the library, a
-  playlist, Continue or **Ctrl+K**, leaves it playing where it is. The buttons
+  playlist, Continue or **Ctrl+K**, leaves it playing where it is.
+  **… → Clear the player** over the video (or in **Ctrl+K**) stops it and
+  unloads it with its scripts and the queue, as when the app starts. The buttons
   at the top of the player pick what plays on the stage with them:
   **Slideshow**, **Media wall**, **Hypno** or **Cover**.
 - **Organizer:** rename a video and all its scripts and subtitles together,

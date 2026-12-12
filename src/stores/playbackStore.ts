@@ -539,16 +539,11 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   /**
-   * Let go of the video that plays, as its file is about to be renamed or
-   * deleted (a file in use may refuse both): stopped, nothing loaded, its
-   * scripts unloaded. Says where it was, for reopen(); null when no library
-   * video plays.
+   * Stop and unload everything that belongs to the video loaded now: the
+   * video itself, its scripts, subtitles, stim track and A–B loop. A load in
+   * flight is dropped too, so nothing it parks plays afterwards.
    */
-  function releaseCurrent(): ReleasedVideo | null {
-    const entry = currentEntry.value
-    if (!entry || external.value)
-      return null
-    const was = { entry, at: player.currentTime, playing: player.isPlaying }
+  function unloadVideo() {
     ++loadToken
     loading.value = false
     pendingPlay = false
@@ -564,7 +559,44 @@ export const usePlaybackStore = defineStore('playback', () => {
     stimTracks.clear()
     scripts.clearScripts()
     trackSeq.value++
+  }
+
+  /**
+   * Let go of the video that plays, as its file is about to be renamed or
+   * deleted (a file in use may refuse both): stopped, nothing loaded, its
+   * scripts unloaded. Says where it was, for reopen(); null when no library
+   * video plays.
+   */
+  function releaseCurrent(): ReleasedVideo | null {
+    const entry = currentEntry.value
+    if (!entry || external.value)
+      return null
+    const was = { entry, at: player.currentTime, playing: player.isPlaying }
+    unloadVideo()
     return was
+  }
+
+  /** Bumped each time the player is cleared by hand (clearPlayer), for whatever was choosing videos to stop. */
+  const clearSeq = ref(0)
+
+  /**
+   * Empty the player, as at startup: the video stops and is unloaded with
+   * its scripts, subtitles and stim track, a video followed in another app
+   * is let go, and the queue is emptied, so neither Next nor the next start
+   * brings it back. A programme or a run of clips choosing videos stops with
+   * it (they watch `clearSeq`). False if the user kept unsaved script edits.
+   */
+  async function clearPlayer(): Promise<boolean> {
+    if (!await mayLeave('Clear the player'))
+      return false
+    endExternal('stopped')
+    unloadVideo()
+    // The tweaks belong to the video that's gone.
+    void scripts.useTweaksFor(null, false)
+    takeover.value = null
+    queue.clear()
+    clearSeq.value++
+    return true
   }
 
   /** Open a video let go of by releaseCurrent() again, where it was (renamed: from its new file). */
@@ -914,6 +946,8 @@ export const usePlaybackStore = defineStore('playback', () => {
     playAt,
     isOpen,
     releaseCurrent,
+    clearPlayer,
+    clearSeq,
     reopen,
     forget,
     scriptFilesDeleted,

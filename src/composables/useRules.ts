@@ -226,7 +226,9 @@ function start() {
     })
 
     watch(() => playback.trackSeq, () => {
-      push({ kind: 'video-start', detail: videoName(), causedBy: causedBy() })
+      // A video unloaded (the player cleared, a file let go of to rename) starts nothing.
+      if (player.videoPath)
+        push({ kind: 'video-start', detail: videoName(), causedBy: causedBy() })
     })
 
     // A video that ran to its end: the playhead reached the duration while playing.

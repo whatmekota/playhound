@@ -2,7 +2,7 @@ import type { VideoEntry } from '../src/stores/libraryStore'
 import type { PlayerControls } from '../src/stores/playbackStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 // Script parsing and the director read files and IndexedDB; neither matters to
 // the navigation rules under test.
@@ -26,6 +26,8 @@ const { usePlaybackStore } = await import('../src/stores/playbackStore')
 const { usePlayerStore } = await import('../src/stores/playerStore')
 const { useQueueStore } = await import('../src/stores/queueStore')
 const { useLibraryStore } = await import('../src/stores/libraryStore')
+const { useScriptStore } = await import('../src/stores/scriptStore')
+const { setLeaveGuard } = await import('../src/lib/leaveGuard')
 
 function entry(name: string): VideoEntry {
   return {
@@ -241,6 +243,78 @@ describe('playbackStore', () => {
       await pb.next()
       expect(player.videoUrl).not.toBe(before)
       expect(player.videoUrl).not.toBe(url)
+    })
+  })
+
+  describe('clearing the player', () => {
+    /** Playing from the library, a while in, with a loop and a script. */
+    async function playing() {
+      const pb = usePlaybackStore()
+      const player = usePlayerStore()
+      await pb.play(LIB[1], LIB, 'Library')
+      player.videoDuration = 60
+      player.currentTime = 12
+      player.isPlaying = true
+      player.setLoopStart(5)
+      const parsed = { channel: 'L0', axisKey: 'default', label: 'Stroke', axisDef: { channel: 'L0', label: 'Stroke', defaultPos: 0.5, isLinear: true }, actions: [{ at: 0, pos: 0 }], filePath: 'b.funscript', duration: 0 }
+      useScriptStore().setAutoDetected([{ path: 'b.funscript', filename: 'b.funscript', channel: 'L0', axisKey: 'default', label: 'Stroke', enabled: true, isAlt: false, altName: '', offsetMs: 0, parsed }])
+      return { pb, player }
+    }
+
+    it('empties it as at startup: stopped, nothing loaded, nothing queued', async () => {
+      const { pb, player } = await playing()
+      expect(await pb.clearPlayer()).toBe(true)
+      expect(c.pause).toHaveBeenCalled()
+      expect(player.videoUrl).toBeFalsy()
+      expect(player.videoPath).toBeFalsy()
+      expect(player.isPlaying).toBe(false)
+      expect(player.loopStart).toBeNull()
+      expect(pb.currentEntry).toBeNull()
+      expect(pb.currentFile).toBeNull()
+      expect(useScriptStore().hasScripts).toBe(false)
+      expect(useQueueStore().length).toBe(0)
+      expect(pb.clearSeq).toBe(1)
+      // Neither Next nor the next start brings it back.
+      await nextTick()
+      expect(localStorage.getItem('ph:queue.session')).toBeNull()
+      expect(await pb.next()).toBe(false)
+      expect(player.videoUrl).toBeFalsy()
+    })
+
+    it('a video still opening does not start once it is cleared', async () => {
+      const pb = usePlaybackStore()
+      const opening = pb.play(LIB[0], LIB)
+      await Promise.resolve()
+      await pb.clearPlayer()
+      await opening
+      usePlayerStore().videoDuration = 30
+      await nextTick()
+      expect(c.play).not.toHaveBeenCalled()
+      expect(usePlayerStore().videoUrl).toBeFalsy()
+    })
+
+    it('lets go of a video followed in another app', async () => {
+      const pb = usePlaybackStore()
+      const session = await pb.playExternal({ owner: 'headset', label: 'Headset', entry: LIB[0] })
+      await pb.clearPlayer()
+      expect(session!.ended).toBe(true)
+      expect(pb.external).toBeNull()
+      expect(usePlayerStore().videoUrl).toBeFalsy()
+    })
+
+    it('keeps everything when the user stays with unsaved script edits', async () => {
+      const { pb, player } = await playing()
+      const url = player.videoUrl
+      const release = setLeaveGuard(() => false)
+      try {
+        expect(await pb.clearPlayer()).toBe(false)
+      }
+      finally {
+        release()
+      }
+      expect(player.videoUrl).toBe(url)
+      expect(useScriptStore().hasScripts).toBe(true)
+      expect(useQueueStore().length).toBe(3)
     })
   })
 })

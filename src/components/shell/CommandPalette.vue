@@ -206,6 +206,7 @@ const commands = computed<Item[]>(() => {
       void clipRun.start(l.clipIds, { label: l.name, listId: l.id })
     } })),
     queue.upcoming.length > 0 && { id: 'cmd:clear-next', kind: 'command', label: 'Clear up next', hint: `${queue.upcoming.length} queued`, icon: 'i-carbon-clean', keywords: 'queue empty', run: () => queue.clearUpcoming() },
+    (loaded || scripts.hasScripts) && { id: 'cmd:clear-player', kind: 'command', label: 'Clear the player', hint: 'Stop and unload the video, its scripts and the queue', icon: 'i-carbon-close-outline', keywords: 'close eject unload stop empty reset remove nothing', run: () => void playback.clearPlayer() },
     { id: 'cmd:open-folder', kind: 'command', label: has ? 'Switch folder…' : 'Open folder…', icon: 'i-carbon-folder-add', keywords: 'library directory open browse', run: () => void openFolder() },
     { id: 'cmd:open-file', kind: 'command', label: 'Open video or audio file…', icon: 'i-carbon-document-video', keywords: 'file open single audio mp3', run: () => emit('openFile') },
     library.needsReconnect && !!library.savedFolderName && { id: 'cmd:reconnect', kind: 'command', label: `Reconnect “${library.savedFolderName}”`, icon: 'i-carbon-connect', keywords: 'folder permission restore library', run: () => void library.reconnect() },
