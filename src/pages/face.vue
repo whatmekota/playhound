@@ -1,64 +1,26 @@
 <script setup lang="ts">
-import type { FaceScreenMsg } from '~/composables/useFaceScreen'
-import type { FaceMessage } from '~/lib/faceState'
 import { useEventListener, useIdle } from '@vueuse/core'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { onMounted, ref } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
-import { FACE_CHANNEL, faceScreenSettings, SCREEN_PING_MS } from '~/composables/useFaceScreen'
+import { faceScreenSettings, useFaceFeed } from '~/composables/useFaceScreen'
 import { KERFUS_COLORS } from '~/lib/kerfus'
 
 defineOptions({ name: 'FacePage' })
 
 /**
  * The face, full window, for a second monitor. Fed by the main window over a
- * BroadcastChannel (see useFaceScreen).
+ * BroadcastChannel (useFaceFeed in useFaceScreen, the same as the floating
+ * Kerfus over the app).
  *
  * Getting out has to be obvious on a screen with nothing else on it: moving
  * the mouse shows full-screen and close buttons, Esc leaves full screen and
  * then closes, and the Face panel can close it from the main window.
  */
 const cfg = faceScreenSettings()
-const msg = shallowRef<FaceMessage | null>(null)
-const edging = ref(false)
-const lastFrameAt = ref(0)
-const now = ref(performance.now())
-
-/** No frame for a few seconds: the main window is closed, or this one was opened on its own. */
-const connected = computed(() => lastFrameAt.value > 0 && now.value - lastFrameAt.value < 3000)
-
-let channel: BroadcastChannel | null = null
-let ping: ReturnType<typeof setInterval> | null = null
+const { msg, edging, connected, line, bye } = useFaceFeed({ onClose: close })
 
 onMounted(() => {
   document.title = 'playhound face'
-  channel = new BroadcastChannel(FACE_CHANNEL)
-  channel.onmessage = (e: MessageEvent<FaceScreenMsg>) => {
-    if (e.data?.type === 'close')
-      close()
-    if (e.data?.type === 'say')
-      say(e.data.text)
-    if (e.data?.type !== 'frame')
-      return
-    msg.value = e.data.msg
-    edging.value = e.data.edging
-    lastFrameAt.value = performance.now()
-  }
-  channel.postMessage({ type: 'hello' } satisfies FaceScreenMsg)
-  ping = setInterval(() => {
-    now.value = performance.now()
-    channel?.postMessage({ type: 'ping' } satisfies FaceScreenMsg)
-  }, SCREEN_PING_MS / 2)
-  addEventListener('pagehide', bye)
-})
-function bye() {
-  channel?.postMessage({ type: 'bye' } satisfies FaceScreenMsg)
-}
-onBeforeUnmount(() => {
-  bye()
-  if (ping)
-    clearInterval(ping)
-  channel?.close()
-  removeEventListener('pagehide', bye)
 })
 
 const fullscreen = ref(false)
@@ -90,18 +52,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 })
 
 const { idle } = useIdle(2500)
-
-/** A line sent by a rule, shown under the face for a few seconds. */
-const line = ref<string | null>(null)
-let lineTimer: ReturnType<typeof setTimeout> | null = null
-const LINE_MS = 6000
-function say(text: string) {
-  line.value = text
-  if (lineTimer)
-    clearTimeout(lineTimer)
-  lineTimer = setTimeout(() => (line.value = null), LINE_MS)
-}
-onBeforeUnmount(() => lineTimer && clearTimeout(lineTimer))
 </script>
 
 <template>

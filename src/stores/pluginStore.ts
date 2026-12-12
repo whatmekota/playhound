@@ -3,7 +3,7 @@ import type { HeldAxis } from '~/plugins/api13'
 import type { Access } from '~/plugins/manifest'
 import type { Chord } from '~/plugins/shortcuts'
 import type { SourceRelease } from '~/plugins/sources'
-import type { AxisControl, AxisTarget, DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MotionTakeOptions, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
+import type { AxisControl, AxisTarget, DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, FloatingDef, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MotionTakeOptions, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
 import type { ScriptFile } from '~/stores/scriptStore'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -36,10 +36,12 @@ import { createSteadyClock } from '~/lib/steadyClock'
 import { manualTags, normalizeTags } from '~/lib/tags'
 import { ensureMediaInfo, ensureThumb, loadUserMeta } from '~/lib/thumbs'
 import { inUserEvent } from '~/lib/userEvent'
+import { floatingPluginOf, pluginFloatingId } from '~/lib/views'
 import { analysisForPlugin, analysisFromPlugin, blobOf, readLibraryScripts, safeFileName, saveWithDialog } from '~/plugins/api4'
 import { libraryStrokeProfile, musicPlan } from '~/plugins/api5'
 import { clipListsForPlugin, clipsForPlugin } from '~/plugins/api9'
 import { applyAxisTarget, cleanAxisTarget, newAxisRun, parkAxisRun, PLUGIN_AXES, stillAxisRun } from '~/plugins/api13'
+import { floatingDef } from '~/plugins/api15'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
@@ -126,6 +128,8 @@ export interface PluginInfo {
   page: PageDef | null
   /** Its layer over the video. */
   overlay: OverlayDef | null
+  /** Its floating window (API 15), shown while open in the shell (ui.floating, `plugin:<id>`). */
+  floating?: FloatingDef | null
   /** Its commands in the palette. */
   commands: PluginCommand[]
   /** What it says about itself (ui.status, API 6). */
@@ -501,6 +505,15 @@ export const usePluginStore = defineStore('plugins', () => {
       if (p.enabled)
         await activate(p.manifest.id)
     }
+    // A plugin's window left open last time comes back with its plugin; one
+    // whose plugin is now off or gone is forgotten, rather than popping up
+    // when the plugin is next switched on.
+    const ui = useUiStore()
+    for (const fid of [...ui.floating]) {
+      const owner = floatingPluginOf(fid)
+      if (owner && !find(owner)?.enabled)
+        ui.closeFloating(fid)
+    }
     loaded.value = true
     void loadSourceCache().then(checkDaily).catch(() => {})
   }
@@ -520,6 +533,7 @@ export const usePluginStore = defineStore('plugins', () => {
       panel: null,
       page: null,
       overlay: null,
+      floating: null,
       commands: [],
       values,
       dev: null,
@@ -699,13 +713,16 @@ export const usePluginStore = defineStore('plugins', () => {
       p.panel = null
       p.page = null
       p.overlay = null
+      p.floating = null
       p.commands = []
       p.note = null
     }
-    // Its page can't stay on the stage without it.
+    // Its page can't stay on the stage without it, nor its window open.
     const ui = useUiStore()
     if (!opts.keepStage && ui.view === 'plugin' && ui.pluginView === id)
       ui.openView(ui.previousView === 'plugin' ? 'player' : ui.previousView)
+    if (!opts.keepStage)
+      ui.closeFloating(pluginFloatingId(id))
     if (!r)
       return
     running.delete(id)
@@ -1175,6 +1192,9 @@ export const usePluginStore = defineStore('plugins', () => {
     const anyDevice = useAnyDevice()
     const themeStore = useThemeStore()
     const self = () => find(id) ?? info
+    /** Its floating window's id in the shell, and whether that window is up. */
+    const fid = pluginFloatingId(id)
+    const floatingShown = () => !!self().floating && ui.isFloatingOpen(fid)
     const later = (fn: () => void) => {
       r.cleanups.push(fn)
       return () => {
@@ -2278,6 +2298,45 @@ export const usePluginStore = defineStore('plugins', () => {
               self().overlay = null
           })
         }),
+        // API 15. No permission: it's the plugin's own window, as its panel
+        // is, which the user opens, moves and closes.
+        floating(def: FloatingDef) {
+          if (!def || typeof def.mount !== 'function')
+            throw new TypeError('ui.floating takes { mount(el), title?, icon?, size?, aspect? }')
+          const mine = markRaw(floatingDef(def))
+          self().floating = mine
+          // Switching the plugin off takes it away (and closes it, in deactivate).
+          const unregister = later(() => {
+            if (self().floating === mine)
+              self().floating = null
+          })
+          // The plugin's own remover closes it too: there is nothing left to show.
+          return () => {
+            const was = self().floating === mine
+            unregister()
+            if (was)
+              ui.closeFloating(fid)
+          }
+        },
+        openFloating() {
+          if (self().floating)
+            ui.openFloating(fid)
+        },
+        closeFloating() {
+          ui.closeFloating(fid)
+        },
+        floatingOpen: () => floatingShown(),
+        onFloatingChange(fn) {
+          const stop = watch(floatingShown, (open) => {
+            try {
+              fn(open)
+            }
+            catch (err) {
+              console.error(`[plugin ${id}] onFloatingChange failed`, err)
+            }
+          })
+          return later(stop)
+        },
         openSettings() {
           focusSettings.value = id
           ui.settingsSection = 'plugins'
@@ -2669,7 +2728,7 @@ export const usePluginStore = defineStore('plugins', () => {
     const id = manifest.id
     deactivate(id)
     plugins.value = plugins.value.filter(p => p.manifest.id !== id)
-    plugins.value.push({ manifest, installedAt: 0, size: 0, source: null, enabled: true, status: 'on', error: null, fields: null, panel: null, page: null, overlay: null, commands: [], values: {}, dev: null })
+    plugins.value.push({ manifest, installedAt: 0, size: 0, source: null, enabled: true, status: 'on', error: null, fields: null, panel: null, page: null, overlay: null, floating: null, commands: [], values: {}, dev: null })
     const r: Running = { urls: [], cleanups: [], deactivate: null, settingsListeners: new Set() }
     running.set(id, r)
     return { ctx: makeContext(find(id)!, r, new Map()), stop: () => deactivate(id) }
@@ -2959,6 +3018,9 @@ export const usePluginStore = defineStore('plugins', () => {
   /** Plugins that are on and draw over the video. */
   const overlays = computed(() => plugins.value.filter(p => p.overlay && p.status === 'on'))
 
+  /** Plugins that are on and have a floating window (API 15), open or not. */
+  const floatings = computed(() => plugins.value.filter(p => p.floating && p.status === 'on'))
+
   /** Plugins that are on and have commands, with them. */
   const commandGroups = computed(() => plugins.value.filter(p => p.status === 'on' && p.commands.length))
 
@@ -2968,6 +3030,7 @@ export const usePluginStore = defineStore('plugins', () => {
     shownPanel,
     pages,
     overlays,
+    floatings,
     commandGroups,
     activePanel,
     focusSettings,

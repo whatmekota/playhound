@@ -5,6 +5,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch,
 import OsrEmulator from '~/components/device/OsrEmulator.vue'
 import ScriptEditor from '~/components/editor/ScriptEditor.vue'
 import UnsavedEditsModal from '~/components/editor/UnsavedEditsModal.vue'
+import KerfusWindow from '~/components/face/KerfusWindow.vue'
 import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
 import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
 import ConvertModal from '~/components/library/ConvertModal.vue'
@@ -17,6 +18,7 @@ import NowPlayingBar from '~/components/player/NowPlayingBar.vue'
 import PhoneControls from '~/components/player/PhoneControls.vue'
 import PopoutCard from '~/components/player/PopoutCard.vue'
 import VideoPlayer from '~/components/player/VideoPlayer.vue'
+import PluginFloatings from '~/components/plugins/PluginFloatings.vue'
 import PluginOverlays from '~/components/plugins/PluginOverlays.vue'
 import ShareCardModal from '~/components/share/ShareCardModal.vue'
 import AppNav from '~/components/shell/AppNav.vue'
@@ -692,6 +694,8 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 
     <!-- Floating windows over whichever view is open -->
     <OsrEmulator v-if="ui.isFloatingOpen('emulator')" />
+    <KerfusWindow v-if="ui.isFloatingOpen('kerfus')" />
+    <PluginFloatings />
 
     <!-- Drop target -->
     <Transition name="t-fade">

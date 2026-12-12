@@ -7,7 +7,7 @@ import { usePhonePanel } from '~/composables/usePhonePanel'
 import { downloads } from '~/composables/usePostDownload'
 import { offeredHere } from '~/lib/android/features'
 import { downloadsSummary, summaryShort, summaryText } from '~/lib/downloadJobs'
-import { INSPECTOR_GROUPS, VIEW_GROUPS } from '~/lib/views'
+import { INSPECTOR_GROUPS, isFloatingId, pluginFloatingId, VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -47,8 +47,8 @@ function go(id: ViewId) {
 
 function tool(id: InspectorId | FloatingId) {
   sheet.value = null
-  if (id === 'emulator') {
-    ui.toggleFloating('emulator')
+  if (isFloatingId(id)) {
+    ui.toggleFloating(id)
     return
   }
   if (ui.pinned && ui.pinned !== id)
@@ -127,7 +127,7 @@ const sheetOpen = computed({
           :key="t.id"
           type="button"
           class="mobile-tile"
-          :class="(t.id === 'emulator' ? ui.isFloatingOpen('emulator') : ui.inspector === t.id) ? 'text-accent-300 bg-accent-soft' : ''"
+          :class="(isFloatingId(t.id) ? ui.isFloatingOpen(t.id) : ui.inspector === t.id) ? 'text-accent-300 bg-accent-soft' : ''"
           @click="tool(t.id)"
         >
           <span :class="t.icon" class="text-[22px]" />
@@ -143,6 +143,19 @@ const sheetOpen = computed({
           <span v-if="p.panel?.icon" class="plugin-icon text-[22px]" v-html="p.panel.icon" />
           <span v-else class="i-carbon-application text-[22px]" />
           <span class="text-[11.5px] leading-tight">{{ p.panel?.title || p.manifest.name }}</span>
+        </button>
+        <!-- Plugins' floating windows (API 15), under each plugin's name -->
+        <button
+          v-for="p in pluginStore.floatings"
+          :key="`w:${p.manifest.id}`"
+          type="button"
+          class="mobile-tile"
+          :class="ui.isFloatingOpen(pluginFloatingId(p.manifest.id)) ? 'text-accent-300 bg-accent-soft' : ''"
+          @click="tool(pluginFloatingId(p.manifest.id))"
+        >
+          <span v-if="p.floating?.icon" class="plugin-icon text-[22px]" v-html="p.floating.icon" />
+          <span v-else class="i-carbon-application text-[22px]" />
+          <span class="text-[11.5px] leading-tight">{{ p.manifest.name }}</span>
         </button>
       </div>
     </template>

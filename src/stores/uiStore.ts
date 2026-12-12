@@ -10,7 +10,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { findView } from '~/lib/views'
+import { findView, isFloatingId } from '~/lib/views'
 
 /** What a share card is made of: the scripts loaded now, or a library video's. */
 export type ShareCardTarget = { kind: 'loaded' } | { kind: 'entry', entry: VideoEntry }
@@ -54,7 +54,13 @@ export const useUiStore = defineStore('ui', () => {
   const drawerWidth = ref(Math.max(DRAWER_MIN, Math.min(DRAWER_MAX, saved.drawerWidth ?? 340)))
   /** Pinned inspector's share of the drawer height, in percent. */
   const pinnedHeight = ref(Math.max(20, Math.min(80, saved.pinnedHeight ?? 45)))
-  const floating = ref<FloatingId[]>(Array.isArray(saved.floating) ? saved.floating.filter(f => f === 'emulator') : [])
+  /**
+   * Open floating windows: the emulator, Kerfus, plugins' (`plugin:<id>`). A
+   * plugin's stays listed while its plugin loads, and shows once the plugin
+   * has said what goes in it (pluginStore drops it when the plugin is
+   * switched off or removed).
+   */
+  const floating = ref<FloatingId[]>(Array.isArray(saved.floating) ? [...new Set(saved.floating.filter(isFloatingId))] : [])
   /** Left nav shows labels next to icons. */
   const navExpanded = ref(saved.navExpanded ?? false)
 
@@ -143,11 +149,26 @@ export const useUiStore = defineStore('ui', () => {
     return floating.value.includes(id)
   }
 
+  function openFloating(id: FloatingId) {
+    if (!floating.value.includes(id))
+      floating.value.push(id)
+  }
+
+  function closeFloating(id: FloatingId) {
+    const i = floating.value.indexOf(id)
+    if (i >= 0)
+      floating.value.splice(i, 1)
+  }
+
   /** Any registry id: views switch the stage, inspectors toggle, floating windows toggle. */
   function activate(id: ViewId | InspectorId | FloatingId) {
     const def = findView(id)
-    if (!def)
+    if (!def) {
+      // A plugin's window isn't in the registry; its id says what it is.
+      if (isFloatingId(id))
+        toggleFloating(id)
       return
+    }
     if (def.kind === 'view')
       openView(id as ViewId)
     else if (def.kind === 'inspector')
@@ -204,6 +225,8 @@ export const useUiStore = defineStore('ui', () => {
     togglePin,
     toggleFloating,
     isFloatingOpen,
+    openFloating,
+    closeFloating,
     activate,
   }
 })

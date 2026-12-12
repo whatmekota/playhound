@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { FloatingId, InspectorId } from '~/lib/views'
+import type { FloatingId, InspectorId, ViewDef } from '~/lib/views'
 import { computed } from 'vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { offeredHere } from '~/lib/android/features'
-import { INSPECTOR_GROUPS } from '~/lib/views'
+import { INSPECTOR_GROUPS, isFloatingId, pluginFloatingId } from '~/lib/views'
 import { useAudioStore } from '~/stores/audio'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -23,9 +23,29 @@ const hotkeys = useHotkeyStore()
 /** A plugin's own status (ui.status), as a dot on its button. */
 const NOTE_DOT = { ok: 'bg-ok', warn: 'bg-warn', error: 'bg-danger', busy: 'bg-accent', neutral: 'bg-fg-faint' } as const
 
-/** The built-in panels; plugins get a button each, below them (see the template). */
+type RailItem = ViewDef<InspectorId | FloatingId> & { svg?: string }
+
+/**
+ * Plugins' floating windows (API 15), as buttons after Kerfus, under each
+ * plugin's name and with its icon: the same place as playhound's own windows.
+ */
+const pluginWindows = computed<RailItem[]>(() => pluginStore.floatings.map(p => ({
+  id: pluginFloatingId(p.manifest.id),
+  kind: 'floating',
+  label: p.manifest.name,
+  icon: 'i-carbon-application',
+  hint: p.floating?.title || p.manifest.name,
+  svg: p.floating?.icon,
+})))
+
+/** The built-in panels; plugins' panels get a button each, below them (see the template). */
 const groups = computed(() => INSPECTOR_GROUPS
-  .map(g => ({ ...g, items: g.items.filter(i => i.id !== 'plugins' && offeredHere(i.id)) }))
+  .map(g => ({
+    ...g,
+    items: g.items
+      .filter(i => i.id !== 'plugins' && offeredHere(i.id))
+      .flatMap((i): RailItem[] => (i.id === 'kerfus' ? [i, ...pluginWindows.value] : [i])),
+  }))
   .filter(g => g.items.length))
 
 const showsPlugin = (id: string) => (ui.inspector === 'plugins' || ui.pinned === 'plugins') && pluginStore.shownPanel?.manifest.id === id
@@ -39,23 +59,23 @@ function openPlugin(id: string) {
 }
 
 function isOn(id: InspectorId | FloatingId) {
-  return id === 'emulator' ? ui.isFloatingOpen('emulator') : ui.inspector === id || ui.pinned === id
+  return isFloatingId(id) ? ui.isFloatingOpen(id) : ui.inspector === id || ui.pinned === id
 }
 
 function click(id: InspectorId | FloatingId) {
-  if (id === 'emulator')
-    ui.toggleFloating('emulator')
+  if (isFloatingId(id))
+    ui.toggleFloating(id)
   else
     ui.toggleInspector(id)
 }
 
 function pin(id: InspectorId | FloatingId) {
-  if (id !== 'emulator')
+  if (!isFloatingId(id))
     ui.togglePin(id)
 }
 
 /** Small live indicators on rail icons, so state is visible with the drawer shut. */
-const status = computed<Partial<Record<InspectorId | FloatingId, 'ok' | 'info' | 'accent' | null>>>(() => ({
+const status = computed<Partial<Record<string, 'ok' | 'info' | 'accent' | null>>>(() => ({
   device: anyDevice.value ? 'ok' : null,
   motion: motion.running ? 'ok' : null,
   binaural: audio.isPlaying.value ? 'info' : null,
@@ -87,7 +107,8 @@ const upcomingCount = computed(() => queue.upcoming.length)
         @click.middle.prevent="pin(item.id)"
         @auxclick.prevent
       >
-        <span :class="item.icon" class="text-[17px] transition-transform duration-200 group-active:scale-90" />
+        <span v-if="item.svg" class="plugin-icon text-[17px] transition-transform duration-200 group-active:scale-90" v-html="item.svg" />
+        <span v-else :class="item.icon" class="text-[17px] transition-transform duration-200 group-active:scale-90" />
         <!-- active edge marker -->
         <span
           class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-7px] absolute"

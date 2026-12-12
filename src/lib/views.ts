@@ -10,7 +10,8 @@ import type { HotkeyId } from './hotkeys'
  * - `inspector` — a tool panel in the drawer on the right (device, motion,
  *                 queue…). One active, plus optionally one pinned above it, so
  *                 a readout stays visible while you work in another.
- * - `floating`  — a draggable window over everything (the OSR emulator).
+ * - `floating`  — a draggable window over everything (the OSR emulator,
+ *                 Kerfus, a plugin's own window). Several can be open.
  *
  * Components are resolved in src/lib/viewComponents.ts so this file stays
  * importable from uno.config.ts (which safelists the icons).
@@ -29,7 +30,12 @@ export type InspectorId
     | 'binaural' | 'hypno' | 'director' | 'programme' | 'rules' | 'face'
     | 'backup' | 'plugins'
 
-export type FloatingId = 'emulator'
+/**
+ * A floating window: one of playhound's, or a plugin's own (`plugin:<id>`,
+ * from `ctx.ui.floating`), which the registry below doesn't list: each plugin
+ * with one gets its own entry next to these instead.
+ */
+export type FloatingId = 'emulator' | 'kerfus' | `plugin:${string}`
 
 export type AnyViewId = ViewId | InspectorId | FloatingId
 
@@ -112,6 +118,7 @@ export const INSPECTOR_GROUPS: ViewGroup<InspectorId | FloatingId>[] = [
       { id: 'device', kind: 'inspector', label: 'Device', icon: 'i-carbon-plug', hint: 'Serial / Intiface connection and axes', hotkey: 'device' },
       { id: 'motion', kind: 'inspector', label: 'Motion', icon: 'i-carbon-wave-height', hint: 'What drives the device: script, session, beat or manual' },
       { id: 'emulator', kind: 'floating', label: 'Emulator', icon: 'i-carbon-cube', hint: 'Floating OSR preview over any view' },
+      { id: 'kerfus', kind: 'floating', label: 'Kerfus', icon: 'i-carbon-bot', hint: 'The face, floating over any view' },
       { id: 'remote', kind: 'inspector', label: 'Remote', icon: 'i-carbon-mobile', hint: 'Control playback from your phone' },
       { id: 'headset', kind: 'inspector', label: 'Headset', icon: 'i-carbon-augmented-reality', hint: 'Watch in a VR headset; the device follows it' },
       { id: 'face', kind: 'inspector', label: 'Face', icon: 'i-carbon-face-wink', hint: 'The CYD face: what it shows and how it reacts' },
@@ -162,4 +169,25 @@ export function isViewId(id: string): id is ViewId {
 
 export function isInspectorId(id: string): id is InspectorId {
   return findView(id as AnyViewId)?.kind === 'inspector'
+}
+
+/** A plugin's floating window's id. */
+export function pluginFloatingId(pluginId: string): FloatingId {
+  return `plugin:${pluginId}`
+}
+
+/** Whose floating window this is, for a plugin's; null for playhound's own. */
+export function floatingPluginOf(id: string): string | null {
+  return id.startsWith('plugin:') && id.length > 7 ? id.slice(7) : null
+}
+
+/** Plugin ids as manifests have them (src/plugins/manifest.ts). */
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,47}$/
+
+/** A floating window's id: playhound's own, or a plugin's (whether or not that plugin is there now). */
+export function isFloatingId(id: unknown): id is FloatingId {
+  if (typeof id !== 'string')
+    return false
+  const plugin = floatingPluginOf(id)
+  return plugin !== null ? PLUGIN_ID.test(plugin) : findView(id as FloatingId)?.kind === 'floating'
 }

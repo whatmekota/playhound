@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TagCount } from '~/lib/tags'
-import type { AnyViewId } from '~/lib/views'
+import type { AnyViewId, FloatingId } from '~/lib/views'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { computed, nextTick, ref, watch } from 'vue'
 import { showInFolder } from '~/components/library/useEntryActions'
@@ -20,7 +20,7 @@ import { plural } from '~/lib/entryInfo'
 import { isAndroidApp } from '~/lib/platform'
 import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
-import { ALL_VIEWS } from '~/lib/views'
+import { ALL_VIEWS, pluginFloatingId } from '~/lib/views'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useClipStore } from '~/stores/clipStore'
@@ -320,6 +320,24 @@ const pluginPages = computed<Item[]>(() => pluginStore.pages.map((p) => {
   }
 }))
 
+/** Plugins' floating windows, with the emulator and Kerfus among the panels. */
+const pluginWindows = computed<Item[]>(() => pluginStore.floatings.map((p) => {
+  const fid = pluginFloatingId(p.manifest.id)
+  const open = ui.isFloatingOpen(fid)
+  return {
+    id: `window:${fid}`,
+    kind: 'panel',
+    label: p.manifest.name,
+    hint: p.floating?.title && p.floating.title !== p.manifest.name ? p.floating.title : 'A plugin\'s window',
+    icon: 'i-carbon-application',
+    svg: p.floating?.icon,
+    keywords: 'window floating plugin',
+    on: open,
+    meta: open ? 'Open' : 'Window',
+    run: () => ui.toggleFloating(fid),
+  }
+}))
+
 /** Plugins' commands, one group per plugin, titled with its name. */
 const pluginCommands = computed<{ id: string, title: string, items: Item[] }[]>(() => pluginStore.commandGroups.map(p => ({
   id: `plugin:${p.manifest.id}`,
@@ -342,7 +360,7 @@ const views = computed<Item[]>(() => ALL_VIEWS.filter(v => offeredHere(v.id)).ma
     ? ui.view === v.id
     : v.kind === 'inspector'
       ? ui.inspector === v.id || ui.pinned === v.id
-      : ui.isFloatingOpen(v.id as 'emulator')
+      : ui.isFloatingOpen(v.id as FloatingId)
   return {
     id: `view:${v.id}`,
     kind: v.kind === 'view' ? 'view' : 'panel',
@@ -513,7 +531,7 @@ const groups = computed<Group[]>(() => {
   const q = needle.value
   const s = scope.value
   const cmd = commands.value
-  const vw = [...views.value, ...pluginPages.value]
+  const vw = [...views.value, ...pluginPages.value, ...pluginWindows.value]
   const byPlugin = pluginCommands.value
 
   if (!q) {

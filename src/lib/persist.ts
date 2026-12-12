@@ -240,6 +240,7 @@ export const KEYS = {
   androidNotifyAsked: def('ph:android.notifyAsked', 'ui', 'Android app: notification permission asked once'),
   androidUpdates: def('ph:android.updates', 'setting', 'Android app: check for updates on its own, and when it last did'),
   emulatorPhone: def('ph:ui.emulator.phone', 'ui', 'Emulator on a phone: docked or floating, and where'),
+  floatingWindows: def('ph:ui.floating', 'ui', 'Floating windows (Kerfus, plugins\' own): where each was left, its size and look'),
 } as const satisfies Record<string, KeyDef>
 
 export const ALL_KEYS: KeyDef[] = Object.values(KEYS)
