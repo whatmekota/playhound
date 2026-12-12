@@ -47,6 +47,7 @@ const AXIS_TONE: Record<string, string> = {
   R1: 'var(--danger)',
   R2: 'var(--accent-light)',
   V0: 'var(--info)',
+  V1: 'var(--ok)',
   A0: 'var(--warn)',
   A1: 'var(--danger)',
 }

@@ -332,6 +332,12 @@ export function useButtplug() {
   async function sendStrength(device: ButtplugClientDevice, level: number) {
     const v = Math.max(0, Math.min(1, level))
     levels[device.index] = v
+    // Every motor is at this now: a meter of one (sendMotor's, from when they
+    // went their own ways) would show a level long gone.
+    for (const k of Object.keys(motorLevels)) {
+      if (k.startsWith(`${device.index}:`))
+        delete motorLevels[k]
+    }
     const o = outputsOf(device)
     const sends: Promise<void>[] = []
     if (o.vibrate)

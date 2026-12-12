@@ -37,7 +37,7 @@ export interface OfsSettings {
 }
 
 /** Funscript names by TCode channel, as device players match them (`video.twist.funscript`). */
-const AXIS_NAMES: Record<string, string> = { L0: '', L1: 'surge', L2: 'sway', R0: 'twist', R1: 'roll', R2: 'pitch', V0: 'vib', A0: 'suck', A1: 'pump' }
+const AXIS_NAMES: Record<string, string> = { L0: '', L1: 'surge', L2: 'sway', R0: 'twist', R1: 'roll', R2: 'pitch', V0: 'vib', V1: 'vib2', A0: 'suck', A1: 'pump' }
 export function ofsScriptName(base: string, channel: string): string {
   const axis = AXIS_NAMES[channel] ?? channel
   return `${base}${axis ? `.${axis}` : ''}.funscript`

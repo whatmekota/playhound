@@ -198,6 +198,7 @@ describe('file names', () => {
     expect(fileNameFor('clip', 'L0')).toBe('clip.funscript')
     expect(fileNameFor('clip', 'R0')).toBe('clip.twist.funscript')
     expect(fileNameFor('clip.recorded', 'V0')).toBe('clip.recorded.vib.funscript')
+    expect(fileNameFor('clip', 'V1')).toBe('clip.vib2.funscript')
   })
 
   it('suggests the video\'s own name when it would replace nothing', () => {

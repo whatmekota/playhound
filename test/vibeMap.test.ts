@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCurve,
   axisOfSource,
+  canInvert,
   knownSource,
   localSpeed,
   mapVibe,
   musicLevel,
+  orientLevel,
+  pickVibeScript,
+  planMotors,
   quantize,
   scriptFastSpeed,
   scriptSpeedLevel,
@@ -193,6 +197,78 @@ describe('sources', () => {
     expect(axisOfSource('script-speed')).toBeNull()
     expect(knownSource('axis-R2')).toBe('axis-R2')
     expect(knownSource('from-the-future')).toBeNull()
+  })
+})
+
+describe('strongest at the bottom', () => {
+  it('turns a position over: full at the bottom of the stroke, quiet at the top', () => {
+    expect(orientLevel(0, 'script-position', true)).toBe(1)
+    expect(orientLevel(1, 'script-position', true)).toBe(0)
+    expect(orientLevel(0.25, 'script-position', true)).toBeCloseTo(0.75)
+    expect(mapVibe(orientLevel(0.1, 'script-position', true), { min: 0.1, max: 1, curve: 'linear' })).toBeCloseTo(0.91)
+    // Quiet at the top, as the bottom is the right way up.
+    expect(mapVibe(orientLevel(1, 'script-position', true), { min: 0.1, max: 1, curve: 'linear' })).toBe(0)
+    expect(orientLevel(1.2, 'motion', true)).toBe(0)
+    expect(orientLevel(0.3, 'axis-R0', true)).toBeCloseTo(0.7)
+  })
+
+  it('leaves the level alone when off, which settings saved before it are', () => {
+    expect(orientLevel(0.3, 'script-position', false)).toBe(0.3)
+    expect(orientLevel(0.3, 'script-position', undefined)).toBe(0.3)
+  })
+
+  it('only turns over positions: speed, loudness and intensity would buzz hardest at rest', () => {
+    expect(['script-position', 'motion', 'axis-L1', 'axis-R2'].every(s => canInvert(s as any))).toBe(true)
+    expect(['script-speed', 'music', 'session', 'off'].some(s => canInvert(s as any))).toBe(false)
+    expect(orientLevel(0.8, 'script-speed', true)).toBe(0.8)
+    expect(orientLevel(0.8, 'music', true)).toBe(0.8)
+  })
+
+  it('plays a vibe script as written: it says how hard, not where', () => {
+    expect(orientLevel(0.8, 'script-position', true, true)).toBe(0.8)
+    // An axis is no script: it still turns over.
+    expect(orientLevel(0.8, 'axis-R0', true, true)).toBeCloseTo(0.2)
+  })
+})
+
+describe('which motor follows what', () => {
+  const edge = [{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'vibrate' }]
+  const toy = { source: 'script-speed' as const }
+
+  it('gives a two-vibrator toy\'s second motor the second vibe script, with nothing set', () => {
+    expect(planMotors(edge, toy, true)).toEqual([
+      { feature: 0, source: 'script-speed', vibe: 'V0' },
+      { feature: 1, source: 'script-speed', vibe: 'V1' },
+    ])
+    expect(planMotors(edge, { source: 'script-position' }, true).map(p => p.vibe)).toEqual(['V0', 'V1'])
+  })
+
+  it('keeps the whole toy on one strength with one vibe script, one motor, or a source that is not the script', () => {
+    expect(planMotors(edge, toy, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }], toy, true)).toEqual([])
+    expect(planMotors(edge, { source: 'music' }, true)).toEqual([])
+  })
+
+  it('leaves rotation on the first script: the second is for a second vibrator', () => {
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'rotate' }], toy, true)).toEqual([])
+    const lapis = [{ feature: 0, kind: 'rotate' }, { feature: 1, kind: 'vibrate' }, { feature: 2, kind: 'vibrate' }, { feature: 3, kind: 'vibrate' }]
+    expect(planMotors(lapis, toy, true).map(p => p.vibe)).toEqual(['V0', 'V0', 'V1', 'V0'])
+  })
+
+  it('lets a motor\'s own source win, and still splits by source with one script', () => {
+    const twist = { source: 'script-speed' as const, motors: { 1: 'axis-R0' as const } }
+    expect(planMotors(edge, twist, false).map(p => p.source)).toEqual(['script-speed', 'axis-R0'])
+    expect(planMotors(edge, twist, true).map(p => [p.source, p.vibe])).toEqual([['script-speed', 'V0'], ['axis-R0', 'V1']])
+    // A source saved by a later version is the toy's.
+    expect(planMotors(edge, { source: 'music', motors: { 0: 'from-the-future' as any } }, false)).toEqual([])
+  })
+
+  it('plays a motor\'s own vibe script, else the other one', () => {
+    expect(pickVibeScript('V1', { V0: 'first', V1: 'second' })).toBe('second')
+    expect(pickVibeScript('V0', { V0: 'first', V1: 'second' })).toBe('first')
+    expect(pickVibeScript('V0', { V0: null, V1: 'second' })).toBe('second')
+    expect(pickVibeScript('V1', { V0: 'first', V1: null })).toBe('first')
+    expect(pickVibeScript('V0', {})).toBeNull()
   })
 })
 
