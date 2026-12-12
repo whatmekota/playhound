@@ -60,7 +60,7 @@ function frames(n: number) {
 const activeScripts = await vi.hoisted(async () => (await import('vue')).reactive<object[]>([]))
 vi.mock('~/stores/scriptStore', () => ({ useScriptStore: () => ({ activeScripts }) }))
 vi.mock('~/composables/useBinauralBeats', () => ({ useBinauralBeats: () => ({ getPulseClock: () => null }) }))
-vi.mock('~/composables/useHandy', () => ({ useHandy: () => ({ connected: { value: false } }) }))
+vi.mock('~/composables/useHandy', () => ({ useHandy: () => ({ connected: { value: false }, followPath: () => {} }) }))
 vi.mock('~/composables/useButtplug', () => ({ useButtplug: () => ({ connected: { value: false } }) }))
 vi.mock('~/composables/useVideoBeat', () => ({
   getBeatGrid: () => null,
