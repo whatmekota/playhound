@@ -3,7 +3,6 @@ import type { ToyMotor } from './useButtplug'
 import type { SendGate, VibeChannel, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import { computed, effectScope, ref, watch } from 'vue'
 import { interpolatePosition } from '~/lib/funscriptParser'
-import { clampLatency } from '~/lib/latency'
 import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, orientLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
@@ -15,7 +14,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useButtplug } from './useButtplug'
 import { axisOutput, axisOutputAt } from './useTCode'
 import { getBeatGrid } from './useVideoBeat'
-import { useDeviceLatency } from './useVideoSync'
+import { deviceLeadMs } from './useVideoSync'
 
 /**
  * Drives Buttplug vibrators (and rotators, oscillators) from the session.
@@ -80,7 +79,6 @@ function setup() {
   const motion = useMotionStore()
   const safety = useSafetyStore()
   const session = useSessionControlStore()
-  const latencyMs = useDeviceLatency()
 
   const active = computed(() => bp.connected.value && bp.enabled.value && bp.strengthToys.value.length > 0)
 
@@ -112,12 +110,15 @@ function setup() {
   const anyVibScript = computed(() => !!(vibScripts.value.V0 || vibScripts.value.V1))
   const twoVibScripts = computed(() => !!(vibScripts.value.V0 && vibScripts.value.V1))
 
-  /** A script's time at the playhead, with its offset, the latency the OSR gets and the toy's own lead. */
+  /**
+   * A script's time at the playhead, with its offset, the lead the OSR gets
+   * (the device latency less the headphone delay) and the toy's own lead.
+   */
   function scriptTimeMs(s: { offsetMs?: number, parsed: { actions: unknown[] } } | null, leadMs: number): number | null {
     if (!s || !s.parsed.actions.length)
       return null
     const speed = video?.playbackRate || player.playbackSpeed || 1
-    return playheadMs() + (s.offsetMs ?? 0) + (clampLatency(latencyMs.value) + leadMs) * speed
+    return playheadMs() + (s.offsetMs ?? 0) + (deviceLeadMs() + leadMs) * speed
   }
 
   /**

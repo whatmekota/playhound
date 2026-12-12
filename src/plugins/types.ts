@@ -372,6 +372,8 @@ export interface MotionReadout {
    * this much ahead of the picture, so the device moves with it. Something
    * that should land with the picture (a sound) follows the video's clock,
    * not motion.axes, which runs this much early while a script plays.
+   * Less the headphone delay (2.4.6), which holds the device back for
+   * wireless headphones, so it can be negative: motion.axes then runs late.
    */
   latencyMs: number
   /**

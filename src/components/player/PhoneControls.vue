@@ -23,6 +23,7 @@ import { useSubtitleStore } from '~/stores/subtitleStore'
 import { useUiStore } from '~/stores/uiStore'
 import LoopControls from './LoopControls.vue'
 import ScriptOffsetControl from './ScriptOffsetControl.vue'
+import SoundControl from './SoundControl.vue'
 import SpeedControl from './SpeedControl.vue'
 import VrControls from './VrControls.vue'
 
@@ -263,6 +264,7 @@ function customize() {
         />
         <UiSlider v-model="volume" class="flex-1" label="Volume" :class="player.isMuted ? 'opacity-50' : ''" :format="v => `${Math.round(v * 100)}%`" />
       </section>
+      <SoundControl inline />
 
       <div class="divider-y" />
       <SpeedControl inline />

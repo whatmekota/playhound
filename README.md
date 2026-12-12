@@ -99,7 +99,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   one the video's main take (it plays whenever the video opens), give one a
   name of your own (only in playhound; the file keeps its name), or delete one
   with its axis files. You get latency
-  calibration, a per-video script offset, A–B loops (kept as clips, played
+  calibration, a headphone delay for wireless headphones (the device waits for
+  the late sound), a per-video script offset, A–B loops (kept as clips, played
   back to back from a clip list) and speed control, and a timeline that shows the script's intensity, chapters, bookmarks and your past
   edges and finishes. A one-axis script can still fill a multi-axis device:
   linked axes follow the stroke, or another axis, with their own delay, invert
@@ -149,6 +150,15 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   of the library. While a track plays, the stage shows your slideshow (it can
   turn on the track's own beat), your media wall (muted), the hypno overlay, or
   the track's cover, and its subtitles show as captions.
+- **Sound past 100%, and even loudness.** The **Sound** button beside the
+  volume boosts a quiet video up to 300% (remembered for that video, and shown
+  beside the volume while it's on), and **Even out loudness**
+  (there, or in Settings → Playback) brings every video to about the same
+  level: loud ones turned down, quiet ones up, slowly, so each keeps its own
+  ups and downs. A limiter stops a boost from crackling. Both work on local
+  files and on streams through playhound's own proxy; a video played
+  straight from another site, or in Firefox, plays as it is (the Sound
+  button says so). The headphone delay is there too.
 - **Pop-out player.** **O** puts the video in a small window that stays on
   top of other apps, with the device still in sync. In the desktop app it can
   be made see-through and let clicks pass to the window underneath, so it can
@@ -444,6 +454,18 @@ stroke stopped.
 
 **Latency calibration** lines the device up with the picture. A **per-video
 offset** fixes scripts that are a little early or late.
+
+**Headphone delay** is for wireless headphones, which play the sound late
+(Bluetooth: often 150–300 ms), so you feel a stroke before you hear it. Set it
+in Settings → Playback, the Device panel's **Latency** section or the
+**Sound** button beside the volume, and every device playing a script waits
+that long: USB and network TCode,
+Intiface strokers and toys, the Handy, e-stim (stim tracks too), the Coyote,
+Autoblow, and players connected over the OFS server. The device then moves
+with what you hear. The picture can't be held back, so it stays a little
+ahead of both, as it already was of the sound. It's kept apart from the
+device latency, so calibrating doesn't change it, and with speakers or wired
+headphones it stays off.
 
 ### Motion sources
 

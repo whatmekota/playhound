@@ -11,6 +11,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { addAxisListener } from './useTCode'
 import { toast } from './useToast'
+import { headphoneDelayMs } from './useVideoSync'
 
 /**
  * The OpenFunscripter WebSocket API, served for device players such as
@@ -173,8 +174,9 @@ export function startOfsServer() {
       if (now.has(name))
         continue // An alternate take on the same axis: the first one plays, as here.
       now.add(name)
-      // A positive offset plays the script earlier.
-      const offset = s.offsetMs ?? 0
+      // A positive offset plays the script earlier; the headphone delay
+      // holds it back, so the player's device moves with the sound.
+      const offset = (s.offsetMs ?? 0) - headphoneDelayMs()
       const actions = s.parsed.actions
         .map(a => ({ at: Math.round(a.at - offset), pos: toPos(a.pos) }))
         .filter(a => a.at >= 0)
@@ -186,7 +188,7 @@ export function startOfsServer() {
     }
     sent = now
   }
-  watch(() => scripts.activeScripts.map(s => [s.channel, s.parsed, s.offsetMs]), sendScripts)
+  watch(() => [scripts.activeScripts.map(s => [s.channel, s.parsed, s.offsetMs]), headphoneDelayMs()], sendScripts)
 
   const whileScripted = (fn: () => void) => () => serving.value && scripted.value && fn()
   watch(() => player.isPlaying, whileScripted(() => {

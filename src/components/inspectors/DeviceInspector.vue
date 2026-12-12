@@ -8,6 +8,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
+import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
 import OfsServerSection from '~/components/device/OfsServerSection.vue'
 import SerialLogViewer from '~/components/device/SerialLogViewer.vue'
@@ -23,7 +24,7 @@ import { axisOutput, useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
 import { toast } from '~/composables/useToast'
 import { useVibeSync } from '~/composables/useVibeSync'
-import { useDeviceLatency } from '~/composables/useVideoSync'
+import { headphoneDelayMs, useDeviceLatency } from '~/composables/useVideoSync'
 import { isVibeChannel } from '~/lib/axisMap'
 import { webSerial } from '~/lib/browserApi'
 import { HANDY_OTA_URL } from '~/lib/handy'
@@ -587,7 +588,11 @@ onBeforeUnmount(stopFrames)
 // Rarely needed, so it sits closed and only says what it is set to.
 const latency = useDeviceLatency()
 const latencyOpen = ref(false)
-const latencySummary = computed(() => (latency.value ? `${latency.value > 0 ? '+' : '−'}${Math.abs(latency.value)} ms` : 'Off'))
+const latencySummary = computed(() => {
+  const device = latency.value ? `${latency.value > 0 ? '+' : '−'}${Math.abs(latency.value)} ms` : ''
+  const ears = headphoneDelayMs() ? `headphones ${headphoneDelayMs()} ms` : ''
+  return [device, ears].filter(Boolean).join(' · ') || 'Off'
+})
 
 // ─── Presets ──────────────────────────────────────────────────────────────────
 const presetsOpen = ref(false)
@@ -1635,6 +1640,8 @@ const logOpen = ref(false)
       :summary="latencySummary"
     >
       <LatencyControl />
+      <div class="divider-y" />
+      <HeadphoneDelayControl />
     </UiSection>
 
     <!-- ─── Presets ───────────────────────────────────────────────────────── -->
