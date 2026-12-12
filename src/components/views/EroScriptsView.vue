@@ -1495,13 +1495,13 @@ function placeOf(topic: ESTopic, link: VideoLink): { index: number, titles: stri
  * The post's scripts that go with this video, each with its axis. Names are
  * only compared among the scripts: the video's name rarely matches theirs.
  */
-function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string }[] {
+function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string, base: string }[] {
   const all = topic.funscriptUrls ?? []
   if (!all.length)
     return []
   const { index, titles } = placeOf(topic, link)
   const picked = scriptsForVideo(classifyPostScripts(all.map(e => e.filename)), { title: chosenTitle(link, ''), index, count: titles.length, titles })
-  return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix }))
+  return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix, base: p.base }))
 }
 
 /** The post's subtitle files: links whose text or address names one, and uploads to the forum. */
@@ -1672,7 +1672,7 @@ async function download(topic: ESTopic, link: VideoLink) {
     key,
     title,
     source,
-    scripts: chosen.map(c => ({ filename: c.entry.filename, base: '', suffix: c.suffix })),
+    scripts: chosen.map(c => ({ filename: c.entry.filename, base: c.base, suffix: c.suffix })),
     fetchScripts: async () => {
       const files = await fetchScriptsInOrder(chosen.map(c => c.entry))
       if (chosen.some(c => isPd(c.entry.url)) && link.host.id === 'pixeldrain')
