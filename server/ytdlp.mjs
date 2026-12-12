@@ -112,7 +112,8 @@ function pick(list, kind) {
     .map(f => ({
       label: f.height ? `${f.height}p` : (/[a-z]/i.test(f.format_note ?? '') ? f.format_note : 'Video'),
       height: f.height ?? 0,
-      size: f.filesize ?? f.filesize_approx ?? null,
+      // The site's own figure only: filesize_approx is yt-dlp's guess from the bitrate.
+      size: f.filesize ?? null,
       kind,
       target: { type: kind === 'hls' ? 'hls' : 'http', url: f.url, headers: f.http_headers ?? {}, name: `x.${f.ext ?? 'mp4'}` },
     }))

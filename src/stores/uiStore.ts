@@ -68,6 +68,8 @@ export const useUiStore = defineStore('ui', () => {
   const setupOpen = ref(false)
   /** "Play a link…": paste a link to stream. */
   const playLinkOpen = ref(false)
+  /** The Downloads list: downloads from posts, running, failed and finished. */
+  const downloadsOpen = ref(false)
   /** "Share card…": the dialog is open for this. */
   const shareCard = shallowRef<ShareCardTarget | null>(null)
   /** A file is being dragged over the window. */
@@ -189,6 +191,7 @@ export const useUiStore = defineStore('ui', () => {
     settingsSection,
     setupOpen,
     playLinkOpen,
+    downloadsOpen,
     shareCard,
     dragging,
     drawerOpen,

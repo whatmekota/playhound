@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sourcesFrom } from '../server/ytdlp.mjs'
-import { crawledLinkTitle, detectStreamHost, friendlyResolveError } from '../src/lib/streamHosts'
+import { crawledLinkTitle, detectStreamHost, friendlyResolveError, knownSize } from '../src/lib/streamHosts'
 
 const id = (href: string) => detectStreamHost(href)?.id ?? null
 
@@ -71,6 +71,11 @@ describe('yt-dlp formats', () => {
     expect(sourcesFrom([p(480), p(720)]).map(s => s.target.url)).toEqual(['p720', 'p480'])
   })
 
+  it('keeps a size the site gives, and not yt-dlp\'s guess from the bitrate', () => {
+    const f = (height: number, sizes: object) => ({ protocol: 'https', vcodec: 'avc1', acodec: 'mp4a', height, url: `f${height}`, ...sizes })
+    expect(sourcesFrom([f(1080, { filesize: 734_003_200 }), f(720, { filesize_approx: 400_000_000 })]).map(s => s.size)).toEqual([734_003_200, null])
+  })
+
   it('says what YouTube\'s bot check means', () => {
     expect(friendlyResolveError('ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser')).toContain('sign in first')
   })
@@ -83,5 +88,25 @@ describe('link titles from the forum\'s crawler', () => {
     for (const generic of ['Gofile — Cloud Storage Made Simple', '89.99 MB file on MEGA', 'MEGA', 'Just a moment...'])
       expect(crawledLinkTitle(generic)).toBeNull()
     expect(crawledLinkTitle('Iwara', { label: 'Iwara' })).toBeNull()
+  })
+})
+
+describe('a video\'s size before it downloads', () => {
+  const src = (size: number | null = null) => ({ label: 'Original', height: 0, size, kind: 'file' as const, url: 'u' })
+  it('is the file\'s, from a host that names it (Pixeldrain, Gofile, MEGA)', () => {
+    expect(knownSize({ title: 'clip.mp4', size: 1_288_490_189, sources: [src()] }, src())).toBe(1_288_490_189)
+  })
+
+  it('is the picked quality\'s own when there are several', () => {
+    const item = { title: 'clip', size: 999, sources: [src(500), src(null)] }
+    expect(knownSize(item, item.sources[0])).toBe(500)
+    // Not the file's size for another quality.
+    expect(knownSize(item, item.sources[1])).toBeNull()
+  })
+
+  it('is nothing when the host doesn\'t say', () => {
+    expect(knownSize({ title: 'iwara', size: null, sources: [src()] }, src())).toBeNull()
+    expect(knownSize({ title: 'x', size: 0, sources: [src()] }, src())).toBeNull()
+    expect(knownSize(undefined, null)).toBeNull()
   })
 })

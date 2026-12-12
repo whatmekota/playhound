@@ -1,4 +1,5 @@
 import type { PostScript } from '~/lib/postScripts'
+import { AXIS_MAP } from '~/lib/axisMap'
 import { sanitizeFilename } from '~/lib/fsRename'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
 import { nameLikeness } from '~/lib/postScripts'
@@ -10,7 +11,7 @@ import { readTag, SUBTITLE_EXT } from '~/lib/subtitles'
  * The library pairs a video with its scripts by name (`Name.mp4`,
  * `Name.funscript`, `Name.roll.funscript`), and a post's files rarely share
  * one. So everything is saved under the video's name, each script keeping the
- * axis it was found to drive (see postScripts.ts).
+ * axis it was found to drive (see postScripts.ts) and the label of its take.
  */
 
 /** A base name from a video title: no extension, nothing a file system rejects. */
@@ -48,20 +49,138 @@ export interface DownloadNames {
   scripts: { filename: string, saveAs: string }[]
 }
 
+/** No letter or digit (or past either end): where a word in a name stops. */
+const isBreak = (ch: string | undefined) => ch === undefined || !/[\p{L}\p{N}]/u.test(ch)
+const sameChar = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
+
+/** How many characters all the names start with, case aside, ending where a word does ("Song s|oft" goes back to "Song |"). */
+function sharedHead(names: string[]): number {
+  let n = Math.min(...names.map(s => s.length))
+  for (let i = 0; i < n; i++) {
+    if (names.some(s => !sameChar(s[i], names[0][i]))) {
+      n = i
+      break
+    }
+  }
+  while (n > 0 && !names.every(s => isBreak(s[n]) || isBreak(s[n - 1])))
+    n--
+  return n
+}
+
+/** The same from the other end: how many characters all the names end with. */
+function sharedTail(names: string[]): number {
+  const at = (s: string, i: number) => s[s.length - 1 - i]
+  let n = Math.min(...names.map(s => s.length))
+  for (let i = 0; i < n; i++) {
+    if (names.some(s => !sameChar(at(s, i), at(names[0], i)))) {
+      n = i
+      break
+    }
+  }
+  while (n > 0 && !names.every(s => isBreak(s[s.length - n - 1]) || isBreak(s[s.length - n])))
+    n--
+  return n
+}
+
+/** Longer than this, what is left of a name is another title, not a label. */
+const LABEL_MAX = 40
+
 /**
- * Names for one video and its scripts. The first stroke script takes the bare
- * name; further ones become alternatives the library recognises, `Name (alt
- * 2).funscript`; an axis script whose axis is taken already gets the same
- * treatment rather than overwriting it.
+ * A label as it can go in a file name: what Windows refuses and brackets
+ * become spaces (the label is put in brackets of its own, and one inside
+ * them would read as the end of it), the dashes and dots around it go.
+ * '' when nothing is left, or nothing a library would read as a take: a bare
+ * number looks like the copy number of another download ("Name (2)"), and an
+ * axis ("twist") like the axis itself.
+ */
+function cleanLabel(raw: string): string {
+  // eslint-disable-next-line no-control-regex -- control characters are refused in file names, so they go too
+  const label = raw.replace(/[<>:"/\\|?*\x00-\x1F()[\]{}]/g, ' ')
+    .replace(/^[\s\-_.,;:+&~#]+|[\s\-_.,;:+&~#]+$/g, '')
+    .replace(/\s+/g, ' ')
+  if (!label || label.length > LABEL_MAX || /^\d+$/.test(label) || Object.hasOwn(AXIS_MAP, label.toLowerCase()))
+    return ''
+  return label
+}
+
+/**
+ * What tells a post's takes apart, from the names their scripts share:
+ * each name less what all of them begin and end with. `Song (soft)`, `Song
+ * (hard)` → "soft", "hard"; `Song` and `Song - intense` → "" and "intense";
+ * `[Easy] Song`, `[Hard] Song` → "Easy", "Hard". '' for a name nothing is
+ * left of, and for one that leaves nothing usable (see cleanLabel). One
+ * take has no label: it is the video's own script.
+ */
+export function takeLabels(names: string[]): string[] {
+  if (names.length < 2)
+    return names.map(() => '')
+  const head = sharedHead(names)
+  const rest = names.map(s => s.slice(head))
+  const tail = sharedTail(rest)
+  return rest.map(s => cleanLabel(s.slice(0, s.length - tail)))
+}
+
+/**
+ * The name a post's script shares with its take, when the caller didn't say:
+ * its own, less ".funscript" and the axis it was found to drive (`Song
+ * (soft).roll` → `Song (soft)`, `Song_twist` → `Song`).
+ */
+function takeNameOfScript(s: PostScript): string {
+  if (s.base)
+    return s.base
+  const stem = s.filename.replace(/\.funscript$/i, '').trim()
+  if (!s.suffix || s.suffix === 'default')
+    return stem
+  const axis = s.suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return stem.replace(new RegExp(`[\\s._\\-]*[([]?${axis}[)\\]]?$`, 'i'), '').trim() || stem
+}
+
+/**
+ * Names for one video and its scripts, kept in their takes. A post's
+ * scripts that share a name are one take (`Song (soft)` with `Song
+ * (soft).roll`); with several, each keeps the label its creator gave it,
+ * `Name (soft).funscript`, `Name (soft).roll.funscript`, which the library
+ * reads as a take of `Name.mp4` (mediaFiles.ts, scriptTakes.ts). A take
+ * without a label takes the bare name; one whose label can't be used, or
+ * that a take before it has already, becomes `Name (alt 2)`. An axis
+ * script whose name is taken already gets the same treatment rather than
+ * overwriting it.
  */
 export function downloadNames(base: string, ext: string, scripts: PostScript[]): DownloadNames {
+  const takes: string[] = []
+  for (const s of scripts) {
+    const name = takeNameOfScript(s)
+    if (!takes.some(t => t.toLowerCase() === name.toLowerCase()))
+      takes.push(name)
+  }
+  const labels = takeLabels(takes)
+  const heads = new Set<string>()
+  const nextAlt = () => {
+    for (let n = 2; ; n++) {
+      const head = `${base} (alt ${n})`
+      if (!heads.has(head.toLowerCase()))
+        return head
+    }
+  }
+  const headOf = new Map<string, string>()
+  takes.forEach((take, i) => {
+    let head = labels[i] ? `${base} (${labels[i]})` : base
+    if (heads.has(head.toLowerCase()))
+      head = nextAlt()
+    heads.add(head.toLowerCase())
+    headOf.set(take.toLowerCase(), head)
+  })
+
   const taken = new Set<string>()
   const out: DownloadNames = { video: `${base}${ext}`, scripts: [] }
   for (const s of scripts) {
-    const axis = s.suffix === 'default' ? '' : `.${s.suffix}`
-    let saveAs = `${base}${axis}.funscript`
-    for (let n = 2; taken.has(saveAs.toLowerCase()); n++)
-      saveAs = `${base} (alt ${n})${axis}.funscript`
+    const axis = !s.suffix || s.suffix === 'default' ? '' : `.${s.suffix}`
+    let saveAs = `${headOf.get(takeNameOfScript(s).toLowerCase())}${axis}.funscript`
+    while (taken.has(saveAs.toLowerCase())) {
+      const head = nextAlt()
+      heads.add(head.toLowerCase())
+      saveAs = `${head}${axis}.funscript`
+    }
     taken.add(saveAs.toLowerCase())
     out.scripts.push({ filename: s.filename, saveAs })
   }

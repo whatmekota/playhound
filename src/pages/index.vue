@@ -22,6 +22,7 @@ import ShareCardModal from '~/components/share/ShareCardModal.vue'
 import AppNav from '~/components/shell/AppNav.vue'
 import CommandPalette from '~/components/shell/CommandPalette.vue'
 import CrashBanner from '~/components/shell/CrashBanner.vue'
+import DownloadsModal from '~/components/shell/DownloadsModal.vue'
 import InspectorDrawer from '~/components/shell/InspectorDrawer.vue'
 import InspectorRail from '~/components/shell/InspectorRail.vue'
 import LockScreen from '~/components/shell/LockScreen.vue'
@@ -673,6 +674,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <SettingsModal />
     <SetupModal v-if="setupMounted" />
     <PlayLinkModal />
+    <DownloadsModal />
     <RecordingSheet />
     <UnsavedEditsModal />
     <ShareCardModal />

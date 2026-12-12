@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { ViewId } from '~/lib/views'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { downloads } from '~/composables/usePostDownload'
 import { offeredHere } from '~/lib/android/features'
 import { desktop } from '~/lib/browserApi'
+import { downloadsSummary, summaryShort, summaryText } from '~/lib/downloadJobs'
 import { MOD_KEY } from '~/lib/platform'
 import { VIEW_GROUPS } from '~/lib/views'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -10,6 +12,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { usePluginStore } from '~/stores/pluginStore'
 import { useUiStore } from '~/stores/uiStore'
 import BrandMark from './BrandMark.vue'
+import DownloadsIndicator from './DownloadsIndicator.vue'
 
 const emit = defineEmits<{ open: [] }>()
 const ui = useUiStore()
@@ -65,6 +68,9 @@ function go(id: ViewId) {
 }
 
 const pageTitle = (p: (typeof pluginStore.pages)[number]) => p.page?.title || p.manifest.name
+
+/** Downloads from posts: shown here from the first one until the list is cleared. */
+const dlSummary = computed(() => downloadsSummary(downloads.values()))
 </script>
 
 <template>
@@ -158,6 +164,23 @@ const pageTitle = (p: (typeof pluginStore.pages)[number]) => p.page?.title || p.
 
     <!-- Actions -->
     <div class="px-2.5 py-2.5 border-t border-edge flex shrink-0 flex-col gap-0.5 overflow-x-hidden">
+      <button
+        v-if="downloads.size"
+        v-tip="ui.navExpanded ? undefined : { text: `Downloads: ${summaryText(dlSummary)}`, placement: 'right' }"
+        type="button"
+        class="text-fg-muted px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-3 h-9 transition-colors items-center hover:text-fg hover:bg-fg/6"
+        :aria-label="`Downloads: ${summaryText(dlSummary)}`"
+        data-testid="downloads-indicator"
+        @click="ui.downloadsOpen = true"
+      >
+        <DownloadsIndicator class="shrink-0" />
+        <span class="text-[12.5px] whitespace-nowrap transition-opacity duration-200" :class="ui.navExpanded ? 'opacity-100' : 'opacity-0'">Downloads</span>
+        <span
+          v-if="ui.navExpanded && summaryShort(dlSummary)"
+          class="text-[11px] num ml-auto whitespace-nowrap"
+          :class="dlSummary.running ? 'text-fg-faint' : 'text-danger'"
+        >{{ summaryShort(dlSummary) }}</span>
+      </button>
       <button
         v-for="a in [
           { icon: 'i-carbon-search', label: 'Search & commands', kbd: `${MOD_KEY} K`, run: () => (ui.paletteOpen = true) },

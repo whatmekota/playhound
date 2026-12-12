@@ -20,7 +20,7 @@ import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumSend, forumSess
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
-import { downloadPost, downloads, saveSubtitlesBeside } from '~/composables/usePostDownload'
+import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
@@ -39,7 +39,7 @@ import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScrip
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
-import { crawledLinkTitle, detectStreamHost } from '~/lib/streamHosts'
+import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts'
 import { SUBTITLE_EXT } from '~/lib/subtitles'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
@@ -1090,6 +1090,8 @@ function detectVideoLinks(html: string, from?: VideoLink['from']): VideoLink[] {
 /** The source a link would play right now. */
 const chosenSource = (v: VideoLink): StreamSource | null => v.items[v.item]?.sources[v.source] ?? null
 const chosenTitle = (v: VideoLink, fallback: string) => (v.items.length > 1 ? v.items[v.item]?.title : null) ?? v.title ?? v.items[0]?.title ?? fallback
+/** The size of what Download would save, where the host says it (see knownSize); null where it doesn't. */
+const chosenSize = (v: VideoLink) => knownSize(v.items[v.item], chosenSource(v))
 
 /** Ask the proxy to turn the link into streams. Safe to call repeatedly. */
 async function resolveVideoLink(link: VideoLink) {
@@ -1436,13 +1438,13 @@ function placeOf(topic: ESTopic, link: VideoLink): { index: number, titles: stri
  * The post's scripts that go with this video, each with its axis. Names are
  * only compared among the scripts: the video's name rarely matches theirs.
  */
-function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string }[] {
+function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, suffix: string, base: string }[] {
   const all = topic.funscriptUrls ?? []
   if (!all.length)
     return []
   const { index, titles } = placeOf(topic, link)
   const picked = scriptsForVideo(classifyPostScripts(all.map(e => e.filename)), { title: chosenTitle(link, ''), index, count: titles.length, titles })
-  return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix }))
+  return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix, base: p.base }))
 }
 
 /** The post's subtitle files: links whose text or address names one, and uploads to the forum. */
@@ -1597,7 +1599,9 @@ const cannotSave = (source: StreamSource | null) => source?.kind === 'hls' && !s
 function dlTip(topic: ESTopic, link: VideoLink) {
   if (cannotSave(chosenSource(link)))
     return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg. Install it, or let playhound fetch it in Library → ⋯ → Convert videos that can\'t play…, then open the post again'
-  return scriptsFor(topic, link).length ? 'Save the video and its scripts, all under the video\'s name' : 'Save the video'
+  const size = chosenSize(link)
+  const what = size ? `the video (${fmtSize(size)})` : 'the video'
+  return scriptsFor(topic, link).length ? `Save ${what} and its scripts, all under the video's name` : `Save ${what}`
 }
 
 /** Save the video with its scripts, all under the video's name, so the library pairs them. */
@@ -1609,12 +1613,13 @@ async function download(topic: ESTopic, link: VideoLink) {
   const subs = subtitlesFor(topic, link, chosen)
   const title = chosenTitle(link, topic.title)
   const key = dlKey(link)
-  const job = await downloadPost({
+  await downloadPost({
     subtitles: subs.length ? { filenames: subs.map(s => s.filename), fetch: () => fetchSubtitles(subs) } : undefined,
     key,
     title,
-    source,
-    scripts: chosen.map(c => ({ filename: c.entry.filename, base: '', suffix: c.suffix })),
+    // With the size the host gave, so the download says how big it is from the start.
+    source: { ...source, size: chosenSize(link) },
+    scripts: chosen.map(c => ({ filename: c.entry.filename, base: c.base, suffix: c.suffix })),
     fetchScripts: async () => {
       const files = await fetchScriptsInOrder(chosen.map(c => c.entry))
       if (chosen.some(c => isPd(c.entry.url)) && link.host.id === 'pixeldrain')
@@ -1627,22 +1632,21 @@ async function download(topic: ESTopic, link: VideoLink) {
     topicId: topic.id,
     topicTitle: topic.title,
     topicImage: topic.image_url ?? undefined,
+    // Here and after a retry from the Downloads list, where the job stays listed until cleared.
+    onEnd: (job) => {
+      if (job.phase === 'done') {
+        countMoment('download')
+        toast.success(chosen.length ? `Saved with ${chosen.length} script${chosen.length === 1 ? '' : 's'}` : 'Saved', {
+          detail: `${title} · in ${job.folder}`,
+          icon: 'i-carbon-download',
+          key: `es-dl-${key}`,
+        })
+      }
+      else {
+        toast.error('Could not save that', { detail: job.error, key: `es-dl-${key}`, action: { label: 'Downloads', run: () => (ui.downloadsOpen = true) } })
+      }
+    },
   })
-  if (job.phase === 'done') {
-    countMoment('download')
-    toast.success(chosen.length ? `Saved with ${chosen.length} script${chosen.length === 1 ? '' : 's'}` : 'Saved', {
-      detail: `${title} · in ${job.folder}`,
-      icon: 'i-carbon-download',
-      key: `es-dl-${key}`,
-    })
-    downloads.delete(key)
-  }
-  else if (job.error === 'Cancelled') {
-    downloads.delete(key)
-  }
-  else {
-    toast.error('Could not save that', { detail: job.error, key: `es-dl-${key}` })
-  }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -2338,8 +2342,8 @@ onBeforeUnmount(() => {
                         </div>
                         <div class="flex flex-1 flex-col min-w-0">
                           <span class="text-[12.5px] text-fg font-medium truncate">{{ vl.title || vl.host.label }}</span>
-                          <span v-if="vl.title || vl.items.length > 1 || vl.from" class="text-[11px] text-fg-faint truncate">
-                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template>
+                          <span v-if="vl.title || vl.items.length > 1 || vl.from || chosenSize(vl)" class="text-[11px] text-fg-faint truncate">
+                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-else-if="chosenSize(vl)"> · <span class="num" data-testid="es-link-size">{{ fmtSize(chosenSize(vl)!) }}</span></template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template>
                           </span>
                         </div>
                         <UiBadge v-if="vl.state === 'ready'" tone="ok" size="xs" dot>
@@ -2436,7 +2440,7 @@ onBeforeUnmount(() => {
                       </div>
 
                       <!-- Saving -->
-                      <div v-if="dlJob(vl)" class="px-2.5 py-2 border-t border-edge flex flex-col gap-1.5">
+                      <div v-if="dlJob(vl) && dlJob(vl)!.phase !== 'done'" class="px-2.5 py-2 border-t border-edge flex flex-col gap-1.5">
                         <div class="text-[11.5px] flex gap-2 items-center">
                           <span class="flex-1 truncate" :class="dlJob(vl)!.phase === 'error' ? 'text-danger' : 'text-fg-muted'">
                             <template v-if="dlJob(vl)!.phase === 'scripts'">Fetching the scripts…</template>
@@ -2451,7 +2455,12 @@ onBeforeUnmount(() => {
                           <UiButton v-if="dlActive(vl)" size="xs" variant="ghost" @click="dlJob(vl)!.cancel()">
                             Cancel
                           </UiButton>
-                          <UiIconButton v-else icon="i-carbon-close" label="Dismiss" size="xs" @click="downloads.delete(dlKey(vl))" />
+                          <template v-else>
+                            <UiButton size="xs" variant="ghost" icon="i-carbon-renew" @click="retryDownload(dlKey(vl))">
+                              Retry
+                            </UiButton>
+                            <UiIconButton icon="i-carbon-close" label="Dismiss" size="xs" @click="dismissDownload(dlKey(vl))" />
+                          </template>
                         </div>
                         <UiProgress v-if="dlActive(vl)" :value="dlJob(vl)!.phase === 'video' && dlJob(vl)!.total ? dlJob(vl)!.received / dlJob(vl)!.total! : undefined" />
                       </div>

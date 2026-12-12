@@ -19,10 +19,20 @@ import { useLibraryStore } from '~/stores/libraryStore'
  * A stream in pieces (HLS) is first packaged into one MP4 by the proxy.
  * The video streams through the local proxy straight to disk, so a 4K file
  * never sits in memory; cancelling or failing removes what was written.
+ *
+ * Every job stays listed in `downloads` (the Downloads list, see
+ * DownloadsModal.vue) until it is cleared: running, failed with the reason
+ * and a retry, or finished. A cancelled one goes at once: it was stopped on
+ * purpose. The list is for this session; the posts downloaded are kept for
+ * good by useDownloaded.
  */
 
 export interface DownloadJob {
+  /** The key it is listed under (one per video link). */
+  key: string
   title: string
+  /** The post it came from: a video's own name often says little. */
+  topicTitle?: string
   folder: string
   phase: 'scripts' | 'video' | 'done' | 'error'
   /** In the video phase: the proxy is still putting an HLS stream together. */
@@ -30,14 +40,22 @@ export interface DownloadJob {
   received: number
   total: number | null
   error?: string
+  /** When it started, and when it ended (finished or failed). */
+  startedAt: number
+  endedAt?: number
+  /** The video's file name once it is saved. */
+  saved?: string
   cancel: () => void
 }
 
 // No comma on the export line: unplugin-auto-import's scanner splits there and
 // took `DownloadJob` for a second exported value.
 type Jobs = Map<string, DownloadJob>
-/** Running and finished downloads, by the key the caller gives (one per video link). */
+/** Running, failed and finished downloads, by the key the caller gives (one per video link). */
 export const downloads = reactive<Jobs>(new Map())
+
+/** What started each listed job, to start it again from the list. Not reactive: it holds the caller's functions. */
+const requests = new Map<string, DownloadRequest>()
 
 const DOWNLOADS_KEY = 'downloadsDir'
 
@@ -119,6 +137,8 @@ export interface DownloadRequest {
   topicImage?: string
   /** The post's subtitle files for this video, saved beside it; fetching them failing costs them, not the download. */
   subtitles?: { filenames: string[], fetch: () => Promise<File[]> }
+  /** Told when it has finished or failed (not when cancelled), a retry from the Downloads list included. */
+  onEnd?: (job: DownloadJob) => void
 }
 
 /** What the scripts' own metadata names: their tags and their creators, in either spelling. */
@@ -248,14 +268,18 @@ async function packaged(save: string, signal: AbortSignal, onBytes: (bytes: numb
 export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
   const abort = new AbortController()
   const job = reactive<DownloadJob>({
+    key: req.key,
     title: req.title,
+    topicTitle: req.topicTitle,
     folder: '',
     phase: 'scripts',
     received: 0,
     total: req.source.size ?? null,
+    startedAt: Date.now(),
     cancel: () => abort.abort(),
   }) as DownloadJob
   downloads.set(req.key, job)
+  requests.set(req.key, req)
 
   const written: string[] = []
   let dir: FileSystemDirectoryHandle | null = null
@@ -317,6 +341,9 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
     })
     await res.body.pipeThrough(counter).pipeTo(out, { signal: abort.signal })
     job.received = received
+    job.total = received
+    job.saved = names.video
+    job.endedAt = Date.now()
     job.phase = 'done'
     recordDownload(req.topicId, job, written, undefined, { title: req.topicTitle, image: req.topicImage })
     // A failure here costs the tags, not the download.
@@ -328,10 +355,52 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
     job.phase = 'error'
     // Over, if it was still going: the row shows the error, not the packaging.
     job.packaging = false
+    job.endedAt = Date.now()
     job.error = e?.name === 'AbortError' ? 'Cancelled' : (e?.message ?? 'The download failed')
     // Leave nothing half-written behind.
     for (const name of written)
       await dir?.removeEntry(name).catch(() => {})
   }
+  if (job.error === 'Cancelled') {
+    // Stopped on purpose: off the list (unless it was started again meanwhile).
+    if (downloads.get(req.key) === job) {
+      downloads.delete(req.key)
+      requests.delete(req.key)
+    }
+  }
+  else {
+    req.onEnd?.(job)
+  }
   return job
+}
+
+/**
+ * Start a listed download again, as it was first asked for: one that
+ * failed, or one that finished, to save it once more. Null when it is still
+ * running or no longer listed. Call from a click: it may have to ask for a
+ * folder, as the first time.
+ */
+export function retryDownload(key: string): Promise<DownloadJob> | null {
+  const req = requests.get(key)
+  const job = downloads.get(key)
+  if (!req || !job || job.phase === 'scripts' || job.phase === 'video')
+    return null
+  return downloadPost(req)
+}
+
+/** Take a failed or finished download off the list. A running one stays: cancel it instead. */
+export function dismissDownload(key: string) {
+  const job = downloads.get(key)
+  if (!job || job.phase === 'scripts' || job.phase === 'video')
+    return
+  downloads.delete(key)
+  requests.delete(key)
+}
+
+/** Take every finished download off the list; running and failed ones stay. */
+export function clearFinishedDownloads() {
+  for (const [key, job] of [...downloads]) {
+    if (job.phase === 'done')
+      dismissDownload(key)
+  }
 }

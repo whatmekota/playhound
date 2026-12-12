@@ -97,6 +97,19 @@ export interface ResolvedStream {
   items: StreamItem[]
 }
 
+/**
+ * A video's size as its host says it, for the quality picked: that
+ * quality's own (yt-dlp's, when a site gives one), else the file's when it
+ * comes in one quality only (Pixeldrain, Gofile and MEGA say it for the
+ * file, as they do for each video of a folder). null when the host doesn't
+ * say: Iwara, Rule34Video, PMVHaven and Soundgasm don't, and a size worked
+ * out from the bitrate would be a guess.
+ */
+export function knownSize(item: StreamItem | null | undefined, source: StreamSource | null | undefined): number | null {
+  const size = source?.size ?? (item && item.sources.length <= 1 ? item.size : null)
+  return size && size > 0 ? size : null
+}
+
 // MEGA answers with its API's error codes ("ENOENT (-9): Object (typically,
 // node or user) not found. Wrong password?"), which mean nothing to anyone
 // looking at a post. The ones a shared link can actually run into, in words.

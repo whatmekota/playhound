@@ -151,3 +151,50 @@ describe('downloadPost of an HLS source', () => {
     expect(files.size).toBe(0)
   })
 })
+
+describe('the Downloads list', () => {
+  it('keeps a finished download listed until it is cleared', async () => {
+    vi.stubGlobal('fetch', async () => video(true))
+    const ended: string[] = []
+    await dl.downloadPost(request('a', { title: 'Mercy 4K', topicTitle: 'Mercy - soft and hard', onEnd: (j: any) => ended.push(j.phase) }))
+    const job = dl.downloads.get('a')!
+    expect(job).toMatchObject({ phase: 'done', saved: 'Mercy 4K.mp4', topicTitle: 'Mercy - soft and hard', total: 3 })
+    expect(job.endedAt).toBeGreaterThanOrEqual(job.startedAt)
+    expect(ended).toEqual(['done'])
+    dl.clearFinishedDownloads()
+    expect(dl.downloads.size).toBe(0)
+  })
+
+  it('keeps a failed one with its reason, and retries it as it was asked for', async () => {
+    let answers = [video(false), video(true)]
+    vi.stubGlobal('fetch', async () => answers.shift())
+    const ended: string[] = []
+    await dl.downloadPost(request('a', { onEnd: (j: any) => ended.push(j.phase) }))
+    expect(dl.downloads.get('a')).toMatchObject({ phase: 'error', error: 'The video answered HTTP 500' })
+    const again = await dl.retryDownload('a')
+    expect(again?.phase).toBe('done')
+    expect(dl.downloads.get('a')).toBe(again)
+    expect(ended).toEqual(['error', 'done'])
+    expect(files.has('Clip.mp4')).toBe(true)
+    // Nothing to retry while one runs, or once it is off the list.
+    answers = []
+    dl.dismissDownload('a')
+    expect(dl.retryDownload('a')).toBeNull()
+  })
+
+  it('drops a cancelled one at once, and leaves a running one to Cancel', async () => {
+    vi.stubGlobal('fetch', async () => { throw new DOMException('Cancelled', 'AbortError') })
+    const ended: string[] = []
+    await dl.downloadPost(request('a', { onEnd: (j: any) => ended.push(j.phase) }))
+    expect(dl.downloads.has('a')).toBe(false)
+    expect(ended).toEqual([])
+
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    void dl.downloadPost(request('b'))
+    await vi.waitFor(() => expect(dl.downloads.get('b')?.phase).toBe('video'))
+    dl.dismissDownload('b')
+    dl.clearFinishedDownloads()
+    expect(dl.retryDownload('b')).toBeNull()
+    expect(dl.downloads.get('b')?.phase).toBe('video')
+  })
+})

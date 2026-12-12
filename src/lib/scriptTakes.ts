@@ -1,8 +1,9 @@
 /**
  * A video's scripts as takes: the main one with its linked axes
  * ("Clip.funscript", "Clip.roll.funscript"), and each alternate with its own
- * ("Clip (alt 2).funscript", "Clip (alt 2).roll.funscript", as a post saved
- * by playhound names them, see postDownload.ts). Deleting a take from the
+ * ("Clip (soft).funscript", "Clip (soft).roll.funscript", or "Clip (alt
+ * 2)…" where a take had no label, as a post saved by playhound names them,
+ * see postDownload.ts). Deleting a take from the
  * Scripts panel or the library deletes these files together.
  *
  * Which take is the main one, and what each is called, can be changed for a

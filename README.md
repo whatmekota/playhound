@@ -550,8 +550,11 @@ these send to the forum, and only when you click.
 **A post** shows its scripts with the axis each one drives (`L0`, `R1`…).
 Save any of them, or load one onto whatever is playing.
 Scripts inside a Pixeldrain folder are found too. Its video links are resolved
-as soon as it opens: pick a video (a folder can hold several) and a quality,
-then:
+as soon as it opens, each with the size of its file where the host says it
+(Pixeldrain, Gofile and MEGA, for one file as for each video of a folder, and
+yt-dlp sites that give one; Iwara, Rule34Video, PMVHaven and Soundgasm don't,
+and then no size is shown rather than a guess). Pick a video (a folder can
+hold several) and a quality, then:
 
 - **Play with N scripts** (or **Play + scripts** on one source) streams the
   video with the post's scripts loaded. Their names don't have to match the
@@ -561,8 +564,18 @@ then:
 - **Download** saves the video and those scripts into your library folder (or
   a folder you pick once), all under the video's name, so the library pairs
   them the moment they land: `Name.mp4`, `Name.funscript`,
-  `Name.roll.funscript`. Nothing is overwritten: a name that is taken gets
-  ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
+  `Name.roll.funscript`. A post with several versions keeps the labels its
+  creator gave them, `Name (soft).funscript`, `Name (hard).funscript`, each
+  with its own axes, and they show as takes of the video in the Scripts
+  panel; a version with no label becomes `Name (alt 2)`. Nothing is
+  overwritten: a name that is taken gets ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
+- **Downloads** keeps track of them. From the first download on, it sits at
+  the bottom of the nav (on a phone, under **More**, which gets a dot while one
+  runs or has failed), with a ring that fills as they go; it is also in
+  **Ctrl+K**. It lists the running downloads with how far each has got and a
+  Cancel, the failed ones with the reason and **Retry**, and the finished ones
+  until you clear them. The list lasts until playhound restarts; the posts you
+  downloaded from stay marked either way.
 
 Anywhere else, **Ctrl+K → Play a link…** takes any link you paste. A link
 (and a post's video played without its scripts) starts with no script: the
