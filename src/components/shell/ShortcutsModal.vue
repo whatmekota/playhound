@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import type { HotkeyGroup } from '~/lib/hotkeys'
 import { computed, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import UiKbd from '~/components/ui/UiKbd.vue'
 import UiModal from '~/components/ui/UiModal.vue'
-import { HOTKEY_GROUPS } from '~/lib/hotkeys'
+import { HOTKEY_GROUPS, isAction } from '~/lib/hotkeys'
 import { keyLabel, MOD_KEY } from '~/lib/platform'
-import { kbdKeys } from '~/plugins/shortcuts'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePluginStore } from '~/stores/pluginStore'
 import { useUiStore } from '~/stores/uiStore'
 
 /**
- * The cheat sheet. Rendered from HOTKEY_GROUPS, the same list the shell
- * dispatches from, so it cannot fall out of date.
+ * The cheat sheet. Rendered from HOTKEY_GROUPS, the same list the shell and
+ * the player dispatch from, with the keys in use (hotkeyStore), so it cannot
+ * fall out of date or show a key that was changed. Settings → Keyboard
+ * changes them.
  */
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 const filter = ref('')
 
 watch(() => ui.shortcutsOpen, (open) => {
@@ -29,6 +31,7 @@ const GROUP_ICON: Record<string, string> = {
   'Library': 'i-carbon-video-chat',
   'Audio': 'i-carbon-volume-up',
   'Speed': 'i-carbon-meter',
+  'Session': 'i-carbon-hourglass',
   'Script editor': 'i-carbon-edit',
   'Safety': 'i-carbon-warning-hex',
   'Help': 'i-carbon-help',
@@ -44,31 +47,61 @@ function parse(keys: string): Part[] {
     .map((t, i): Part => (i % 2 ? { kind: 'sep', text: t } : { kind: 'key', text: t.trim() }))
 }
 
+/** Each key as keycaps joined by "+", the keys with "or" between them. */
+function partsOf(keys: string[][]): Part[] {
+  return keys.flatMap((caps, i) => [
+    ...(i ? [{ kind: 'sep', text: 'or' } as Part] : []),
+    ...caps.flatMap((c, j): Part[] => (j ? [{ kind: 'sep', text: '+' }, { kind: 'key', text: c }] : [{ kind: 'key', text: c }])),
+  ])
+}
+
+interface Row { id: string, label: string, parts: Part[], text: string }
+
 /** Plugins' shortcuts, one group per plugin, after playhound's own. */
 const pluginStore = usePluginStore()
-const pluginGroups = computed<HotkeyGroup[]>(() => pluginStore.commandGroups
+const pluginGroups = computed(() => pluginStore.commandGroups
   .map(p => ({
     title: p.manifest.name,
-    keys: p.commands.filter(c => c.kbd).map(c => ({ keys: kbdKeys(c.kbd!).join(' + '), label: c.title, owner: 'shell' as const })),
+    icon: 'i-carbon-application',
+    rows: p.commands.filter(c => c.kbd).map((c): Row => {
+      const caps = hotkeys.caps(c.kbd!)
+      return { id: `plugin:${c.id}`, label: c.title, parts: partsOf([caps]), text: caps.join(' ') }
+    }),
   }))
-  .filter(g => g.keys.length))
+  .filter(g => g.rows.length))
+
+const ownGroups = computed(() => HOTKEY_GROUPS.map(g => ({
+  title: g.title,
+  icon: GROUP_ICON[g.title] ?? 'i-carbon-keyboard',
+  rows: g.rows.map((r): Row => {
+    if (!isAction(r)) {
+      const shown = keyLabel(r.shown)
+      return { id: `info:${r.shown}`, label: r.label, parts: parse(shown), text: shown }
+    }
+    const keys = hotkeys.shown(r.id)
+    return { id: r.id, label: r.label, parts: partsOf(keys), text: keys.map(k => k.join(' ')).join(' ') }
+  }),
+})))
 
 const groups = computed(() => {
   const q = filter.value.trim().toLowerCase()
-  return [...HOTKEY_GROUPS, ...pluginGroups.value]
+  return [...ownGroups.value, ...pluginGroups.value]
     .map(g => ({
       ...g,
-      icon: GROUP_ICON[g.title] ?? (HOTKEY_GROUPS.includes(g) ? 'i-carbon-keyboard' : 'i-carbon-application'),
-      keys: g.keys
-        .filter(k => !q || k.label.toLowerCase().includes(q) || k.keys.toLowerCase().includes(q) || g.title.toLowerCase().includes(q))
-        .map(k => ({ ...k, parts: parse(keyLabel(k.keys)) })),
+      rows: g.rows.filter(r => !q || r.label.toLowerCase().includes(q) || r.text.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)),
     }))
-    .filter(g => g.keys.length)
+    .filter(g => g.rows.length)
 })
 
 function openPalette() {
   ui.shortcutsOpen = false
   ui.paletteOpen = true
+}
+
+function changeKeys() {
+  ui.shortcutsOpen = false
+  ui.settingsSection = 'keyboard'
+  ui.settingsOpen = true
 }
 </script>
 
@@ -103,16 +136,17 @@ function openPalette() {
           </header>
           <div class="flex flex-col">
             <div
-              v-for="k in g.keys"
-              :key="k.keys"
+              v-for="k in g.rows"
+              :key="k.id"
               class="py-1.5 border-t border-edge flex gap-3 items-center justify-between first:border-t-0"
             >
-              <span class="text-[12.5px] text-fg-muted leading-snug">{{ k.label }}</span>
-              <span class="flex shrink-0 gap-1 items-center">
+              <span class="text-[12.5px] text-fg-muted leading-snug min-w-0">{{ k.label }}</span>
+              <span class="flex flex-wrap gap-1 max-w-[62%] items-center justify-end">
                 <template v-for="(p, pi) in k.parts" :key="pi">
                   <UiKbd v-if="p.kind === 'key'">{{ p.text }}</UiKbd>
                   <span v-else class="text-[10.5px] text-fg-faint">{{ p.text }}</span>
                 </template>
+                <span v-if="!k.parts.length" class="text-[11px] text-fg-faint">No key</span>
               </span>
             </div>
           </div>
@@ -128,6 +162,9 @@ function openPalette() {
       <span class="hint mr-auto">
         Press <UiKbd>?</UiKbd> anywhere to bring this back.
       </span>
+      <UiButton icon="i-carbon-edit" @click="changeKeys">
+        Change keys
+      </UiButton>
       <UiButton icon="i-carbon-search" @click="openPalette">
         Command palette
       </UiButton>

@@ -9,6 +9,7 @@ import { toast } from '~/composables/useToast'
 import { thumbDb } from '~/lib/idb'
 import { MOD_KEY } from '~/lib/platform'
 import { formatTime } from '~/lib/time'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { useStatsStore } from '~/stores/statsStore'
@@ -28,6 +29,7 @@ const library = useLibraryStore()
 const playback = usePlaybackStore()
 const stats = useStatsStore()
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 const compact = useCompactLayout()
 
 const busy = ref<'pick' | 'reconnect' | null>(null)
@@ -110,7 +112,7 @@ const actions = computed<Action[]>(() => {
     list.push({ id: 'reconnect', icon: 'i-carbon-connect', title: `Reconnect “${library.savedFolderName}”`, sub: 'One click to grant access again', primary: true, loading: busy.value === 'reconnect', run: reconnect })
   }
   else if (library.hasVideos) {
-    list.push({ id: 'library', icon: 'i-carbon-video-chat', title: 'Browse library', sub: `${library.videos.length.toLocaleString()} videos`, primary: true, kbd: '2', run: () => ui.openView('library') })
+    list.push({ id: 'library', icon: 'i-carbon-video-chat', title: 'Browse library', sub: `${library.videos.length.toLocaleString()} videos`, primary: true, kbd: hotkeys.tip('view-library'), run: () => ui.openView('library') })
   }
 
   const firstRun = !list.length
@@ -125,7 +127,7 @@ const actions = computed<Action[]>(() => {
   })
   list.push({ id: 'file', icon: 'i-carbon-document-video', title: 'Open a file', sub: 'Play a single video', run: () => emit('openFile') })
   if (library.hasVideos)
-    list.push({ id: 'random', icon: 'i-carbon-shuffle', title: 'Surprise me', sub: scriptedCount.value ? 'A random scripted video' : 'A random video', kbd: 'R', run: () => void playback.random() })
+    list.push({ id: 'random', icon: 'i-carbon-shuffle', title: 'Surprise me', sub: scriptedCount.value ? 'A random scripted video' : 'A random video', kbd: hotkeys.tip('random'), run: () => void playback.random() })
   return list
 })
 

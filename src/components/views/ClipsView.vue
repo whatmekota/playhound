@@ -27,6 +27,7 @@ import { clipFrameKey, clipFrames, ensureClipFrame } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useClipStore } from '~/stores/clipStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -39,6 +40,7 @@ import { useUiStore } from '~/stores/uiStore'
  */
 defineOptions({ name: 'ClipsView' })
 
+const hotkeys = useHotkeyStore()
 const clipStore = useClipStore()
 const clipRun = useClipRunStore()
 const library = useLibraryStore()
@@ -712,7 +714,7 @@ function onDragEnd() {
             title="No clips yet"
             :description="compact
               ? 'A clip is an A–B loop kept for later. In the player, set A and B (under ⋯), then tap Save as clip.'
-              : 'A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip (or press Shift + A).'"
+              : `A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip${hotkeys.say('save-clip') ? ` (or press ${hotkeys.say('save-clip')})` : ''}.`"
           >
             <UiButton v-if="player.videoUrl" icon="i-carbon-play-filled-alt" @click="ui.openView('player')">
               Go to the player

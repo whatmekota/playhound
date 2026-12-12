@@ -22,12 +22,14 @@ import { traceSampleTime } from '~/lib/traceSample'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { useAudioStore } from '~/stores/audio'
 import { useDeviceStore } from '~/stores/deviceStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { CEILING_MAX, CEILING_MAX_UNLOCKED, MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useRecordingStore } from '~/stores/recordingStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useUiStore } from '~/stores/uiStore'
 
+const hotkeys = useHotkeyStore()
 const motion = useMotionStore()
 const audio = useAudioStore()
 const device = useDeviceStore()
@@ -308,7 +310,8 @@ const nearCeiling = computed(() => motion.isGenerated && motion.currentSpm >= mo
 const recordHint = computed(() => {
   if (rec.recording)
     return rec.mode === 'video' ? 'In time with the video' : 'Timed from when it started'
-  return 'Save what the device does as a funscript (⇧C)'
+  const key = hotkeys.say('record')
+  return `Save what the device does as a funscript${key ? ` (${key})` : ''}`
 })
 
 // ─── Manual ───────────────────────────────────────────────────────────────────
@@ -825,7 +828,7 @@ const PAD_MAP = [
               <UiButton size="xs" variant="ghost" title="Double: you tapped every other beat" @click="scaleTapTempo(2)">
                 ×2
               </UiButton>
-              <UiIconButton icon="i-carbon-close" label="Forget the tapped tempo (Shift + T)" size="xs" @click="clearTapTempo" />
+              <UiIconButton icon="i-carbon-close" label="Forget the tapped tempo" :kbd="hotkeys.tip('tap-clear')" size="xs" @click="clearTapTempo" />
             </template>
           </div>
           <!-- Live listening diagnostics: idle once the whole soundtrack is

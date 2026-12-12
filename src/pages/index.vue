@@ -70,7 +70,7 @@ import { useVideoPicture } from '~/composables/useVideoPicture'
 import { useXrHost } from '~/composables/useXrHost'
 import { desktop, openVideoFile, storage } from '~/lib/browserApi'
 import { cancelFrame, requestFrame } from '~/lib/frames'
-import { SHELL_HOTKEYS } from '~/lib/hotkeys'
+import { isTypingTarget, pressesButton } from '~/lib/hotkeys'
 import { isMediaName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { videoStripHeight } from '~/lib/phonePanel'
@@ -79,6 +79,7 @@ import { setupPending } from '~/lib/setup'
 import { isSubtitleName } from '~/lib/subtitles'
 import { VIEW_COMPONENTS } from '~/lib/viewComponents'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useHypnoStore } from '~/stores/hypnoStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMotionStore } from '~/stores/motionStore'
@@ -118,6 +119,7 @@ const popout = usePopout()
 /** A video's picture can give way to the slideshow, the wall, hypno or its cover (AudioStage). */
 const picture = useVideoPicture()
 const plugins = usePluginStore()
+const hotkeys = useHotkeyStore()
 // Made here so it is listening (panic, a device dropping) whatever is open.
 const recorder = useRecordingStore()
 // Made here, at startup: it is also what asks before unsaved script edits are replaced.
@@ -496,19 +498,26 @@ function runShellAction(action: ShellAction) {
   }
 }
 
-/** T: one tap on the beat. Says how many more a tempo needs, then what it is. */
+/** Tap tempo's key: one tap on the beat. Says how many more a tempo needs, then what it is. */
 function tapBeat() {
   tapTempo()
   const s = tapState.value
   const elsewhere = motion.source === 'music' ? undefined : 'Used by the Music motion source'
+  const forget = hotkeys.say('tap-clear')
   if (s.bpm === null)
     toast(s.needed > 0 ? `Tap ${s.needed} more on the beat` : 'Tap steadily on the beat', { icon: 'i-carbon-music', key: 'tap', duration: 2000 })
   else if (s.needed > 0)
     toast(`Beat put back · ${s.bpm} bpm`, { detail: elsewhere ?? 'Keep tapping to set a new tempo', icon: 'i-carbon-music', key: 'tap', duration: 2000 })
   else
-    toast(`${s.bpm} bpm tapped`, { detail: elsewhere ?? 'Keep tapping to refine it; Shift + T forgets it', icon: 'i-carbon-music', key: 'tap', duration: 2000 })
+    toast(`${s.bpm} bpm tapped`, { detail: elsewhere ?? `Keep tapping to refine it${forget ? `; ${forget} forgets it` : ''}`, icon: 'i-carbon-music', key: 'tap', duration: 2000 })
 }
 
+/**
+ * The shell's keys: whatever lib/hotkeys has as `owner: 'shell'`, on the keys
+ * the user set (hotkeyStore), plus the fixed ones — Ctrl K, ?, and Esc for
+ * panic. The player's keys are VideoPlayer's; plugins' commands come last,
+ * and can never be on one of playhound's keys.
+ */
 function onGlobalKeyDown(e: KeyboardEvent) {
   // The lock screen takes the keyboard (it catches keys before this does).
   if (privacy.locked)
@@ -520,46 +529,43 @@ function onGlobalKeyDown(e: KeyboardEvent) {
     return
   }
 
-  const t = e.target as HTMLElement
-  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
-    return
-  // Plugins' shortcuts, before the modifier check: theirs may use Ctrl or Alt.
-  // They can't take a key playhound uses (src/plugins/shortcuts.ts), and
-  // nothing of theirs runs while a dialog is up or the screen is covered.
-  if (!ui.paletteOpen && !ui.settingsOpen && !ui.setupOpen && !safety.panicked && plugins.runShortcut(e)) {
-    e.preventDefault()
-    return
-  }
-  // Leave browser and OS shortcuts alone.
-  if (e.ctrlKey || e.metaKey || e.altKey)
+  // Typing in a field: no shortcut runs, whatever key it is on.
+  if (isTypingTarget(e.target))
     return
   // A dialog is up: it owns the keyboard.
   if (ui.paletteOpen || ui.settingsOpen || ui.setupOpen)
     return
 
+  const mods = e.ctrlKey || e.metaKey || e.altKey
   // '?' is a shifted key, so match the character rather than the code.
-  if (e.key === '?') {
+  if (e.key === '?' && !mods) {
     e.preventDefault()
     runShellAction('help')
     return
   }
 
-  const hit = SHELL_HOTKEYS.find(h => h.code === e.code && h.shift === e.shiftKey)
-    ?? (e.code === 'Escape' || e.code === 'Backquote' ? SHELL_HOTKEYS.find(h => h.code === e.code) : undefined)
-  if (!hit)
+  // Esc always panics, Shift or not; panic's other keys come from the list.
+  const action = (e.code === 'Escape' ? (mods ? null : 'panic') : hotkeys.match(e, 'shell')) as ShellAction | null
+  if (!action) {
+    // Plugins' shortcuts. Nothing of theirs runs while the screen is covered.
+    if (!safety.panicked && plugins.runShortcut(e))
+      e.preventDefault()
+    return
+  }
+  if (pressesButton(e))
     return
 
   // Panic is the only thing that still works while the screen is covered.
-  if (safety.panicked && hit.action !== 'panic')
+  if (safety.panicked && action !== 'panic')
     return
   // Esc closes the shortcuts sheet before it panics.
-  if (hit.action === 'panic' && e.code === 'Escape' && ui.shortcutsOpen) {
+  if (action === 'panic' && e.code === 'Escape' && ui.shortcutsOpen) {
     ui.shortcutsOpen = false
     return
   }
 
   e.preventDefault()
-  runShellAction(hit.action)
+  runShellAction(action)
 }
 
 onMounted(() => window.addEventListener('keydown', onGlobalKeyDown))

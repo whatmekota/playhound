@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 
 /**
  * The privacy cover panic puts up.
@@ -13,10 +14,15 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
  * It ignores the app theme on purpose (neutral greys, not the accent), so
  * it does not look like playhound either.
  *
- * Resuming takes Esc / ` (handled by the shell), Enter while focused, or a
- * double-click — a single stray click should not lift the cover.
+ * Resuming takes panic's keys — Esc, and whatever else Settings → Keyboard
+ * gave it (handled by the shell) — Enter while focused, or a double-click: a
+ * single stray click should not lift the cover.
  */
 const emit = defineEmits<{ resume: [] }>()
+
+/** Esc, then panic's other keys: the way back, as set. */
+const hotkeys = useHotkeyStore()
+const keys = computed(() => hotkeys.shown('panic').map(k => k.join(' + ')))
 
 const root = ref<HTMLElement | null>(null)
 const now = ref(new Date())
@@ -55,9 +61,10 @@ const date = computed(() => now.value.toLocaleDateString([], { weekday: 'long', 
     </div>
 
     <div class="text-[11.5px] text-neutral-600 flex gap-2 items-center bottom-8 absolute">
-      <kbd class="font-mono px-1.5 border border-neutral-700 rounded inline-flex h-5 items-center">Esc</kbd>
-      <span>or</span>
-      <kbd class="font-mono px-1.5 border border-neutral-700 rounded inline-flex h-5 items-center">`</kbd>
+      <template v-for="(k, i) in keys" :key="k">
+        <span v-if="i">or</span>
+        <kbd class="font-mono px-1.5 border border-neutral-700 rounded inline-flex h-5 items-center">{{ k }}</kbd>
+      </template>
       <span>to resume</span>
     </div>
   </div>

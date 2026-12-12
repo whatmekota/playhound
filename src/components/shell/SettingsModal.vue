@@ -8,6 +8,7 @@ import { useLibraryPlay } from '~/components/library/useLibraryQuery'
 import { useShowAutoTags } from '~/components/library/useLibraryTags'
 import SubtitleText from '~/components/player/SubtitleText.vue'
 import PluginsSettings from '~/components/plugins/PluginsSettings.vue'
+import KeyboardSettings from '~/components/shell/KeyboardSettings.vue'
 import PlayerControlsSettings from '~/components/shell/PlayerControlsSettings.vue'
 import ThanksSettings from '~/components/thanks/ThanksSettings.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
@@ -33,6 +34,7 @@ import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
 import { buildActivity, DEFAULT_CLIENT_ID, DEFAULT_PRESENCE, isClientId, PRESENCE_PLACEHOLDERS } from '~/lib/presence'
 import { retakeScriptedThumbs, thumbsHot } from '~/lib/thumbs'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { SUBTITLE_DEFAULTS, useSubtitleStore } from '~/stores/subtitleStore'
@@ -122,6 +124,7 @@ function addPlaceholder(key: string) {
   presence.value.state = `${presence.value.state} ${placeholderText(key)}`.trim()
 }
 const safety = useSafetyStore()
+const hotkeys = useHotkeyStore()
 const library = useLibraryStore()
 
 // Five quick clicks on the mark in About: the party (src/lib/party.ts).
@@ -682,8 +685,12 @@ function runSetup() {
                     Stops the device, pauses video and audio and covers the screen with a plain clock.
                     Press it again to put everything back exactly as it was.
                   </span>
-                  <span class="text-[12px] text-fg-muted flex gap-1.5 items-center">
-                    <UiKbd>Esc</UiKbd> or <UiKbd>`</UiKbd> anywhere
+                  <span class="text-[12px] text-fg-muted flex flex-wrap gap-1.5 items-center">
+                    <template v-for="(k, i) in hotkeys.shown('panic')" :key="i">
+                      <span v-if="i">or</span>
+                      <UiKbd>{{ k.join(' + ') }}</UiKbd>
+                    </template>
+                    anywhere
                   </span>
                 </div>
               </div>
@@ -808,26 +815,10 @@ function runSetup() {
                 <button type="button" class="group p-4 text-left focusable card flex flex-col gap-2 transition-colors hover:bg-surface-800" @click="openShortcuts">
                   <span class="flex gap-1"><UiKbd>?</UiKbd></span>
                   <span class="text-[13px] text-fg font-medium">All shortcuts</span>
-                  <span class="hint">The full cheat sheet, grouped.</span>
+                  <span class="hint">The full cheat sheet, with the keys set here.</span>
                 </button>
               </div>
-              <div class="px-4 py-1 card">
-                <div
-                  v-for="row in [
-                    { keys: ['Space'], label: 'Play / pause' },
-                    { keys: ['N'], label: 'Next video' },
-                    { keys: ['R'], label: 'Random scripted video' },
-                    { keys: ['1', '2', '3'], label: 'Player, Library, Playlists' },
-                    { keys: ['Q'], label: 'Queue panel' },
-                    { keys: ['D'], label: 'Device panel' },
-                  ]"
-                  :key="row.label"
-                  class="py-2 border-t border-edge flex items-center justify-between first:border-t-0"
-                >
-                  <span class="text-[12.5px] text-fg-muted">{{ row.label }}</span>
-                  <span class="flex gap-1"><UiKbd v-for="k in row.keys" :key="k">{{ k }}</UiKbd></span>
-                </div>
-              </div>
+              <KeyboardSettings />
             </template>
 
             <!-- Discord Rich Presence -->

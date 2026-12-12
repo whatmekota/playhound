@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DesktopDisplay } from '~/lib/browserApi'
+import type { PlayerAction } from '~/lib/hotkeys'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
@@ -25,6 +26,7 @@ import { isAndroidApp } from '~/lib/android/detect'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
 import { corsMedia } from '~/lib/corsMedia'
 import { cancelFrame, requestFrame } from '~/lib/frames'
+import { isTypingTarget, pressesButton } from '~/lib/hotkeys'
 import { boostLabel } from '~/lib/loudness'
 import { isAudioName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
@@ -38,6 +40,7 @@ import { setVideoSolo } from '~/lib/videoSolo'
 import { vrFormat } from '~/lib/vrFormat'
 import { vPictureFx } from '~/plugins/pictureFx'
 import { useClipRunStore } from '~/stores/clipRunStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -80,6 +83,7 @@ const scriptStore = useScriptStore()
 const library = useLibraryStore()
 const ui = useUiStore()
 const safety = useSafetyStore()
+const hotkeys = useHotkeyStore()
 const director = useAutoDirector()
 const { attach, start, stop, onSeeked } = useVideoSync()
 const { checkLoop } = useLoopSection()
@@ -1017,102 +1021,99 @@ watch(() => playback.currentEntry, (entry) => {
 }, { immediate: true })
 
 // ─── Keyboard ────────────────────────────────────────────────────────────────
+/**
+ * The player's keys: lib/hotkeys' `owner: 'player'` actions, on the keys the
+ * user set (hotkeyStore). The shell has the rest; the script editor, while it
+ * is open, takes its own keys before either sees them.
+ */
+const SEEK_STEP: Partial<Record<PlayerAction, number>> = { 'seek-back': -5, 'seek-forward': 5, 'seek-back-far': -30, 'seek-forward-far': 30 }
 function onKeyDown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey)
-    return
-  const t = e.target as HTMLElement | null
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))
+  if (isTypingTarget(e.target))
     return
   // A dialog is up, or the screen is covered: it owns the keyboard.
   if (ui.paletteOpen || ui.settingsOpen || ui.shortcutsOpen || safety.panicked)
     return
   if (!hasVideo.value)
     return
+  const action = hotkeys.match(e, 'player') as PlayerAction | null
+  // A button reached with Tab keeps Space; one that merely kept focus
+  // after a mouse click should not swallow play/pause.
+  if (!action || pressesButton(e))
+    return
+  const step = SEEK_STEP[action]
   if (isExternal.value) {
     // Playing elsewhere: play, pause and seek go to the other app.
-    if (e.code === 'Space') {
+    if (action === 'play-pause') {
       e.preventDefault()
       playback.togglePlay()
     }
-    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    else if (step) {
       e.preventDefault()
-      const step = e.shiftKey ? 30 : 5
-      playback.seekRelative(e.code === 'ArrowLeft' ? -step : step)
+      playback.seekRelative(step)
     }
     return
   }
 
-  switch (e.code) {
-    case 'Space':
-      // A button reached with Tab keeps Space; one that merely kept focus
-      // after a mouse click should not swallow play/pause.
-      if (t?.tagName === 'BUTTON' && t.matches(':focus-visible'))
-        return
+  switch (action) {
+    case 'play-pause':
       e.preventDefault()
       togglePlayWithFlash()
       break
-    case 'ArrowRight':
-    case 'ArrowLeft': {
+    case 'seek-back':
+    case 'seek-forward':
+    case 'seek-back-far':
+    case 'seek-forward-far':
       e.preventDefault()
-      const step = e.shiftKey ? 30 : 5
-      seekWithOsd(e.code === 'ArrowLeft' ? -step : step)
+      seekWithOsd(step!)
       if (player.isFullscreen)
         poke()
       break
-    }
-    case 'ArrowUp':
+    case 'volume-up':
       e.preventDefault()
       setVolume(Math.round((player.volume + 0.05) * 100) / 100)
       break
-    case 'ArrowDown':
+    case 'volume-down':
       e.preventDefault()
       setVolume(Math.round((player.volume - 0.05) * 100) / 100)
       break
-    case 'KeyM':
-      if (e.shiftKey)
-        return
+    case 'mute':
       toggleMute()
       break
-    case 'KeyF':
-      if (e.shiftKey)
-        return
+    case 'fullscreen':
       e.preventDefault()
       toggleFullscreen()
       break
-    case 'KeyO':
-      if (e.shiftKey)
-        return
+    case 'popout':
       e.preventDefault()
       togglePopout()
       break
-    case 'KeyH':
-      if (e.shiftKey || isMini.value)
+    case 'hide-controls':
+      if (isMini.value)
         return
       e.preventDefault()
       toggleChromeByKey()
       break
-    case 'BracketRight':
+    case 'faster':
       e.preventDefault()
       setSpeed(Math.min(4, Math.round((player.playbackSpeed + 0.25) * 100) / 100))
       break
-    case 'BracketLeft':
+    case 'slower':
       e.preventDefault()
       setSpeed(Math.max(0.25, Math.round((player.playbackSpeed - 0.25) * 100) / 100))
       break
-    case 'Backslash':
+    case 'speed-reset':
       e.preventDefault()
       setSpeed(1)
       break
-    case 'KeyV':
+    case 'subtitles':
+    case 'subtitle-track':
       e.preventDefault()
-      subtitleKey(e.shiftKey)
+      subtitleKey(action === 'subtitle-track')
       break
-    case 'Comma':
-    case 'Period':
-      if (e.shiftKey)
-        return
+    case 'chapter-prev':
+    case 'chapter-next':
       e.preventDefault()
-      skipChapter(e.code === 'Comma' ? -1 : 1)
+      skipChapter(action === 'chapter-prev' ? -1 : 1)
       if (player.isFullscreen)
         poke()
       break
@@ -1481,7 +1482,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               {{ title }}
             </p>
             <UiIconButton
-              icon="i-carbon-popup" label="Pop out" kbd="O" variant="glass" size="xs" tip="bottom"
+              icon="i-carbon-popup" label="Pop out" :kbd="hotkeys.tip('popout')" variant="glass" size="xs" tip="bottom"
               class="pointer-events-auto" @click.stop="togglePopout"
             />
             <UiIconButton
@@ -1566,7 +1567,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 v-if="playback.currentEntry"
                 :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
                 :label="playback.currentEntry.starred ? 'Unstar' : 'Star'"
-                kbd="S"
+                :kbd="hotkeys.tip('star')"
                 variant="glass"
                 size="md"
                 tip="bottom"
@@ -1581,7 +1582,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 v-if="!isAndroidApp"
                 icon="i-carbon-popup"
                 label="Pop out — a small window that stays on top"
-                kbd="O"
+                :kbd="hotkeys.tip('popout')"
                 variant="glass"
                 size="md"
                 tip="bottom"
@@ -1666,7 +1667,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
             <!-- Only the controls hold the bar up: the fade above them lets the pointer through to the video -->
             <FunscriptTimeline variant="overlay" :heatmap="heatmap" class="h-10 pointer-events-auto" />
             <div class="text-white pt-2.5 flex gap-1 pointer-events-auto items-center">
-              <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" kbd="P" variant="glass" size="md" :disabled="!hasVideo" @click="playback.prev()" />
+              <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" :kbd="hotkeys.tip('prev')" variant="glass" size="md" :disabled="!hasVideo" @click="playback.prev()" />
               <button
                 type="button"
                 class="text-[20px] text-black rounded-full bg-white center h-10 w-10 shadow-[var(--shadow-md)] pressable hover:bg-white/90"
@@ -1675,10 +1676,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               >
                 <PlayPauseIcon :playing="player.isPlaying" />
               </button>
-              <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" kbd="N" variant="glass" size="md" :disabled="!canNext" @click="playback.next()" />
+              <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" :kbd="hotkeys.tip('next')" variant="glass" size="md" :disabled="!canNext" @click="playback.next()" />
 
               <div class="ml-2 flex gap-1.5 items-center">
-                <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" variant="glass" size="md" @click="toggleMute()" />
+                <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" variant="glass" size="md" @click="toggleMute()" />
                 <UiSlider v-model="volumeModel" class="w-24" hide-value />
                 <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               </div>
@@ -1689,7 +1690,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   v-if="control.settings.enabled"
                   icon="i-carbon-temperature-hot"
                   label="Edge — back everything off"
-                  kbd="E"
+                  :kbd="hotkeys.tip('edge')"
                   variant="glass"
                   size="md"
                   :active="control.phase !== 'idle'"
@@ -1705,20 +1706,20 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               </span>
 
               <div v-if="chapters.length > 1" class="ml-3 flex gap-0.5 min-w-0 items-center">
-                <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" kbd="," variant="glass" size="sm" @click="skipChapter(-1)" />
+                <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" :kbd="hotkeys.tip('chapter-prev')" variant="glass" size="sm" @click="skipChapter(-1)" />
                 <span class="text-[12px] text-white/75 px-1 max-w-40 truncate">{{ currentChapter?.name }}</span>
-                <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" kbd="." variant="glass" size="sm" @click="skipChapter(1)" />
-                <UiIconButton icon="i-carbon-fire" label="Next peak" kbd="G" variant="glass" size="sm" @click="sessionActions.nextPeak()" />
-                <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" kbd="⇧G" variant="glass" size="sm" @click="sessionActions.finish()" />
+                <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" :kbd="hotkeys.tip('chapter-next')" variant="glass" size="sm" @click="skipChapter(1)" />
+                <UiIconButton icon="i-carbon-fire" label="Next peak" :kbd="hotkeys.tip('next-peak')" variant="glass" size="sm" @click="sessionActions.nextPeak()" />
+                <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" :kbd="hotkeys.tip('finish')" variant="glass" size="sm" @click="sessionActions.finish()" />
               </div>
 
               <div class="flex-1" />
 
-              <UiIconButton icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" kbd="⇧S" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
+              <UiIconButton icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" :kbd="hotkeys.tip('shuffle')" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
               <UiIconButton
                 :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
                 :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
-                kbd="⇧R" variant="glass" size="md" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
+                :kbd="hotkeys.tip('repeat')" variant="glass" size="md" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
               />
               <UiIconButton icon="i-carbon-chart-histogram" label="Speed heatmap on the timeline" variant="glass" size="md" :active="heatmap" @click="heatmap = !heatmap" />
 
@@ -1727,7 +1728,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <UiIconButton
                   :icon="subs.activeId ? 'i-carbon-closed-caption-filled' : 'i-carbon-closed-caption'"
                   :label="subs.active ? `Subtitles: ${subs.active.label}` : 'Subtitles off'"
-                  kbd="V"
+                  :kbd="hotkeys.tip('subtitles')"
                   variant="glass"
                   size="md"
                   :active="!!subs.activeId || fsMenu === 'subs'"
@@ -1798,7 +1799,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   class="text-[9.5px] text-accent-contrast leading-[14px] font-semibold num px-1 rounded-full bg-accent h-3.5 min-w-3.5 right-0 top-0 absolute"
                 >{{ queue.upcoming.length > 99 ? '99+' : queue.upcoming.length }}</span>
               </UiIconButton>
-              <UiIconButton icon="i-carbon-minimize" label="Exit fullscreen" kbd="F" variant="glass" size="md" @click="toggleFullscreen()" />
+              <UiIconButton icon="i-carbon-minimize" label="Exit fullscreen" :kbd="hotkeys.tip('fullscreen')" variant="glass" size="md" @click="toggleFullscreen()" />
             </div>
           </div>
         </Transition>
@@ -1900,7 +1901,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
             <UiIconButton
               icon="i-carbon-pop-in"
               label="Back into playhound"
-              kbd="O"
+              :kbd="hotkeys.tip('popout')"
               variant="glass"
               size="xs"
               tip="bottom"
@@ -1934,20 +1935,20 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 v-if="subs.tracks.length"
                 :icon="subs.activeId ? 'i-carbon-closed-caption-filled' : 'i-carbon-closed-caption'"
                 :label="subs.active ? `Subtitles: ${subs.active.label}` : 'Subtitles off'"
-                kbd="V"
+                :kbd="hotkeys.tip('subtitles')"
                 variant="glass"
                 size="sm"
                 tip="top"
                 :active="!!subs.activeId"
                 @click="onSubsButton"
               />
-              <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" variant="glass" size="sm" tip="top" @click="toggleMute()" />
+              <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" variant="glass" size="sm" tip="top" @click="toggleMute()" />
               <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               <UiIconButton
                 v-if="control.settings.enabled"
                 icon="i-carbon-temperature-hot"
                 label="Edge — back everything off"
-                kbd="E"
+                :kbd="hotkeys.tip('edge')"
                 variant="glass"
                 size="sm"
                 tip="top"
@@ -1960,7 +1961,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <UiIconButton
                   icon="i-carbon-maximize"
                   :label="popout.kind === 'desktop' ? 'Full screen' : 'Full screen (Esc leaves it)'"
-                  kbd="F"
+                  :kbd="hotkeys.tip('fullscreen')"
                   variant="glass"
                   size="sm"
                   tip="top"

@@ -35,6 +35,7 @@ import { formatTime } from '~/lib/time'
 import { vrFormat } from '~/lib/vrFormat'
 import { useAudioStore } from '~/stores/audio'
 import { useClipRunStore } from '~/stores/clipRunStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -67,6 +68,7 @@ import VrControls from './VrControls.vue'
  * Settings → Player controls, or right-click the dock.
  */
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 const popout = usePopout()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
@@ -192,10 +194,10 @@ const knobModel = computed({
   set: (v: number) => control.setIntensityScale(v),
 })
 const knobPct = computed(() => Math.round(control.intensityScale * 100))
-const knobTip = {
+const knobTip = computed(() => ({
   text: 'Intensity — shortens and slows scripts and generated motion, on the same beats. Double-click for full.',
-  kbd: '- / =',
-}
+  kbd: hotkeys.tip('intensity-down', 'intensity-up'),
+}))
 
 function onKnobWheel(e: WheelEvent) {
   e.preventDefault()
@@ -476,7 +478,7 @@ function onDockMenu(e: MouseEvent) {
             <!-- Chapters: skip either way, or pick from the list -->
             <div v-if="chapters.length > 1 && (show('chapters') || show('peaks'))" class="flex shrink-0 gap-0.5 items-center">
               <template v-if="show('chapters')">
-                <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" kbd="," size="xs" @click="skipChapter(-1)" />
+                <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" :kbd="hotkeys.tip('chapter-prev')" size="xs" @click="skipChapter(-1)" />
                 <UiPopover placement="top" align="end" width="320px">
                   <template #trigger="{ toggle, open }">
                     <button
@@ -536,12 +538,12 @@ function onDockMenu(e: MouseEvent) {
                     </p>
                   </div>
                 </UiPopover>
-                <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" kbd="." size="xs" @click="skipChapter(1)" />
+                <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" :kbd="hotkeys.tip('chapter-next')" size="xs" @click="skipChapter(1)" />
                 <div v-if="show('peaks') || show('heatmap')" class="mx-1 divider-x" />
               </template>
               <template v-if="show('peaks')">
-                <UiIconButton icon="i-carbon-fire" label="Next peak" kbd="G" size="xs" @click="sessionActions.nextPeak()" />
-                <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" kbd="⇧G" size="xs" @click="sessionActions.finish()" />
+                <UiIconButton icon="i-carbon-fire" label="Next peak" :kbd="hotkeys.tip('next-peak')" size="xs" @click="sessionActions.nextPeak()" />
+                <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" :kbd="hotkeys.tip('finish')" size="xs" @click="sessionActions.finish()" />
                 <div v-if="show('heatmap')" class="mx-1 divider-x" />
               </template>
             </div>
@@ -635,7 +637,7 @@ function onDockMenu(e: MouseEvent) {
             v-if="playback.currentEntry && show('star')"
             :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
             :label="playback.currentEntry.starred ? 'Unstar' : 'Star'"
-            kbd="S"
+            :kbd="hotkeys.tip('star')"
             size="sm"
             :class="playback.currentEntry.starred ? '!text-warn' : ''"
             @click="toggleStar"
@@ -679,12 +681,12 @@ function onDockMenu(e: MouseEvent) {
           v-if="showModes && show('shuffle')"
           icon="i-carbon-shuffle"
           :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'"
-          kbd="⇧S"
+          :kbd="hotkeys.tip('shuffle')"
           size="sm"
           :active="queue.shuffle"
           @click="playback.toggleShuffle()"
         />
-        <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" kbd="P" size="md" :disabled="!hasTrack" @click="playback.prev()" />
+        <UiIconButton icon="i-carbon-skip-back-filled" label="Previous" :kbd="hotkeys.tip('prev')" size="md" :disabled="!hasTrack" @click="playback.prev()" />
         <button
           type="button"
           class="np-play text-[18px] text-accent-contrast mx-1 focusable rounded-full bg-accent center shrink-0 h-10 w-10 transition-[transform,filter,box-shadow] duration-150 disabled:opacity-40 active:scale-[0.92] hover:brightness-110"
@@ -694,12 +696,12 @@ function onDockMenu(e: MouseEvent) {
         >
           <PlayPauseIcon :playing="player.isPlaying" />
         </button>
-        <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" kbd="N" size="md" :disabled="!canNext" @click="playback.next()" />
+        <UiIconButton icon="i-carbon-skip-forward-filled" label="Next" :kbd="hotkeys.tip('next')" size="md" :disabled="!canNext" @click="playback.next()" />
         <UiIconButton
           v-if="showModes && show('repeat')"
           :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
           :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
-          kbd="⇧R"
+          :kbd="hotkeys.tip('repeat')"
           size="sm"
           :active="queue.repeatMode !== 'off'"
           @click="playback.cycleRepeat()"
@@ -712,7 +714,7 @@ function onDockMenu(e: MouseEvent) {
         <!-- Recording: on screen whichever view is open, and one click stops it -->
         <button
           v-if="rec.recording"
-          v-tip="'Recording · click to stop (⇧C)'"
+          v-tip="{ text: 'Recording · click to stop', kbd: hotkeys.tip('record') }"
           type="button"
           class="np-chip num !text-danger"
           aria-label="Stop recording"
@@ -723,7 +725,7 @@ function onDockMenu(e: MouseEvent) {
         </button>
         <!-- Session: the edge button and the intensity knob -->
         <EdgeBadge v-if="show('edge') || control.phase !== 'idle'" />
-        <UiIconButton v-if="hasTrack && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" kbd="C" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
+        <UiIconButton v-if="hasTrack && show('came')" icon="i-carbon-rain-drop" label="I came — mark it" :kbd="hotkeys.tip('came')" size="sm" class="hover:!text-[#f472b6]" @click="sessionActions.came()" />
         <!-- No script needed: with anything playing, or nothing -->
         <UiIconButton
           v-if="show('mood')"
@@ -863,7 +865,7 @@ function onDockMenu(e: MouseEvent) {
         <SubtitleControl v-if="hasTrack && show('subtitles')" />
         <SoundControl v-if="hasTrack && (show('sound') || sound.boosted.value)" />
         <div class="flex gap-1 items-center" @wheel="onVolumeWheel">
-          <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" kbd="M" size="sm" @click="playback.toggleMute()" />
+          <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" size="sm" @click="playback.toggleMute()" />
           <UiSlider
             v-if="showVolumeSlider && show('volume')"
             v-model="volumeModel"
@@ -877,7 +879,7 @@ function onDockMenu(e: MouseEvent) {
           v-if="show('queue')"
           icon="i-carbon-list-boxes"
           label="Queue"
-          kbd="Q"
+          :kbd="hotkeys.tip('queue')"
           size="sm"
           :active="ui.inspector === 'queue'"
           @click="ui.toggleInspector('queue')"
@@ -973,7 +975,7 @@ function onDockMenu(e: MouseEvent) {
           v-if="show('popout') || popout.active.value"
           :icon="popout.active.value ? 'i-carbon-pop-in' : 'i-carbon-popup'"
           :label="popout.active.value ? 'Back into playhound' : 'Pop out — a small window that stays on top'"
-          kbd="O"
+          :kbd="hotkeys.tip('popout')"
           size="sm"
           :active="popout.active.value"
           :disabled="!hasTrack && !popout.active.value"
@@ -982,7 +984,7 @@ function onDockMenu(e: MouseEvent) {
         <UiIconButton
           icon="i-carbon-maximize"
           label="Fullscreen"
-          kbd="F"
+          :kbd="hotkeys.tip('fullscreen')"
           size="sm"
           :disabled="!hasTrack"
           @click="playback.toggleFullscreen()"

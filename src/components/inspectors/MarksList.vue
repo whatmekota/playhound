@@ -18,6 +18,7 @@ import { isTouchOnly } from '~/lib/platform'
 import { vLazyThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -37,6 +38,7 @@ const bookmarks = useBookmarkStore()
 const playback = usePlaybackStore()
 const player = usePlayerStore()
 const ui = useUiStore()
+const hotkeys = useHotkeyStore()
 const compact = useCompactLayout()
 const now = useNow({ interval: 60_000 })
 
@@ -172,7 +174,7 @@ function openMenu(e: MouseEvent, r: MarkRow<VideoEntry>) {
       :description="kind === 'finish'
         ? (isTouchOnly
           ? 'Tap I came in the player\'s controls when you finish. Each one shows up here, to watch the run-up again.'
-          : 'Press C when you finish. Each one shows up here, to watch the run-up again.')
+          : `${hotkeys.say('came') ? `Press ${hotkeys.say('came')}` : 'Click I came in the player\'s controls'} when you finish. Each one shows up here, to watch the run-up again.`)
         : 'Every edge called while a video plays shows up here, to watch the run-up again.'"
     />
 

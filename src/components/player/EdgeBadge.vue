@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useSessionActions } from '~/composables/useSessionActions'
 import { formatTime } from '~/lib/time'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 
 /**
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'dock' })
 
 const ctl = useSessionControlStore()
+const hotkeys = useHotkeyStore()
 const { edge, release } = useSessionActions()
 
 const live = computed(() => ctl.phase !== 'idle')
@@ -51,7 +53,7 @@ const C = 2 * Math.PI * R
   <!-- Idle: the button -->
   <button
     v-if="!live && props.variant === 'dock' && ctl.settings.enabled"
-    v-tip="{ text: 'Edge — back everything off for a while', kbd: 'E' }"
+    v-tip="{ text: 'Edge — back everything off for a while', kbd: hotkeys.tip('edge') }"
     type="button"
     class="eb-idle text-[11.5px] font-medium px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-7 whitespace-nowrap pressable items-center"
     aria-label="Edge"
@@ -71,7 +73,7 @@ const C = 2 * Math.PI * R
     :aria-label="`Edge ${count}: ${phaseText}`"
   >
     <button
-      v-tip="{ text: 'Still close — hold again', kbd: 'E' }"
+      v-tip="{ text: 'Still close — hold again', kbd: hotkeys.tip('edge') }"
       type="button"
       class="text-[11.5px] font-medium focusable rounded-full flex gap-1.5 whitespace-nowrap pressable items-center"
       :class="props.variant === 'overlay' ? 'pl-1 pr-2 h-8 hover:bg-white/12' : 'eb-pill pl-1 pr-2.5 h-7'"
@@ -91,7 +93,7 @@ const C = 2 * Math.PI * R
     <Transition name="t-pop">
       <button
         v-if="holding"
-        v-tip="{ text: 'End the hold and start easing back', kbd: '⇧E' }"
+        v-tip="{ text: 'End the hold and start easing back', kbd: hotkeys.tip('edge-release') }"
         type="button"
         class="text-[11.5px] font-medium px-2.5 focusable rounded-full flex gap-1 h-7 whitespace-nowrap pressable items-center"
         :class="props.variant === 'overlay' ? 'text-black bg-white hover:bg-white/90' : 'text-ok bg-ok/14 hover:bg-ok/22'"

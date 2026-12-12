@@ -15,6 +15,7 @@ import { sampleEnvelope } from '~/lib/funscriptAnalysis'
 import { getStrip, isStripBuilding, previewProgress } from '~/lib/previews'
 import { formatTime } from '~/lib/time'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useScriptStore } from '~/stores/scriptStore'
@@ -39,6 +40,7 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'dock', heatmap: true })
 
 const player = usePlayerStore()
+const hotkeys = useHotkeyStore()
 const playback = usePlaybackStore()
 const scriptStore = useScriptStore()
 const bookmarkStore = useBookmarkStore()
@@ -630,7 +632,7 @@ function onContextMenu(e: MouseEvent) {
         run: () => loop.toggleLoop(),
       },
       { label: 'Clear loop', icon: 'i-carbon-close', disabled: player.loopStart === null, run: () => loop.clearLoop() },
-      { label: 'Save loop as clip', icon: 'i-carbon-cut', kbd: 'Shift B', disabled: !player.hasLoop || !videoName.value, run: () => void saveLoopAsClip() },
+      { label: 'Save loop as clip', icon: 'i-carbon-cut', kbd: hotkeys.tip('save-clip'), disabled: !player.hasLoop || !videoName.value, run: () => void saveLoopAsClip() },
       ...chapterItems,
       { separator: true },
       {

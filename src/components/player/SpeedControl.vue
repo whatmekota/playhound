@@ -4,6 +4,7 @@ import UiButton from '~/components/ui/UiButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import { isTouchOnly } from '~/lib/platform'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 
@@ -13,6 +14,7 @@ import { usePlayerStore } from '~/stores/playerStore'
  */
 defineProps<{ inline?: boolean }>()
 
+const hotkeys = useHotkeyStore()
 const player = usePlayerStore()
 const playback = usePlaybackStore()
 
@@ -32,7 +34,7 @@ const speed = computed({
   <component :is="inline ? 'div' : UiPopover" v-bind="inline ? {} : { placement: 'top', width: '224px' }">
     <template v-if="!inline" #trigger="{ toggle, open }">
       <UiButton
-        v-tip="{ text: 'Playback speed', kbd: '[ ]' }"
+        v-tip="{ text: 'Playback speed', kbd: hotkeys.tip('slower', 'faster') }"
         variant="ghost"
         size="sm"
         class="num min-w-11"
