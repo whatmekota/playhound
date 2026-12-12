@@ -79,6 +79,7 @@ const { useSafetyStore } = await import('../src/stores/safetyStore')
 const { useLibraryStore } = await import('../src/stores/libraryStore')
 const { usePlayerStore } = await import('../src/stores/playerStore')
 const { useSessionControlStore } = await import('../src/stores/sessionControlStore')
+const { useClipStore } = await import('../src/stores/clipStore')
 const { newPhase } = await import('../src/lib/programme')
 
 const CURVE_MS = 5000
@@ -390,6 +391,39 @@ describe('highlight reel', () => {
     // Warm-up clips are gentler than peak ones.
     const mean = (cs: typeof prog.reel) => cs.reduce((n, c) => n + c.intensity, 0) / cs.length
     expect(mean(prog.reel.filter(c => c.at < 180))).toBeLessThan(mean(prog.reel.filter(c => c.at >= 180)) - 0.4)
+  })
+
+  it('plays a reel of your own clips when the programme takes them, skipping one whose video is gone', () => {
+    const prog = useProgrammeStore()
+    const clips = useClipStore()
+    clips.add('v0.mp4', 5, 55, 'Gentle one')
+    clips.add('v4.mp4', 125, 175, 'Middle one')
+    // Two are not enough for a reel of your clips: whole videos then.
+    prog.save(programme({ id: 'mine', clips: 'mine' }))
+    expect(prog.poolReady).toBe(false)
+    clips.add('v9.mp4', 185, 235, 'Hard one')
+    clips.add('deleted.mp4', 0, 60, 'Gone')
+    expect(prog.poolReady).toBe(true)
+    expect(prog.ownClips).toEqual({ usable: 3, noVideo: 1, short: 0 })
+    prog.start(prog.selected)
+    expect(prog.mode).toBe('reel')
+    expect(prog.reel.length).toBeGreaterThan(1)
+    expect(prog.reel.every(c => c.source === 'mine')).toBe(true)
+    expect(new Set(prog.reel.map(c => c.name))).not.toContain('Gone')
+    // The first is cued at the clip's own start, a stroke bottom away at most.
+    const first = prog.reel[0]
+    const saved = clips.clips.find(c => c.label === first.name)!
+    expect(Math.abs(playAt.mock.calls[0][1] - saved.start)).toBeLessThanOrEqual(1.5)
+  })
+
+  it('takes your clips and the chapters together, the chapters a clip covers left out', () => {
+    const prog = useProgrammeStore()
+    useClipStore().add('v3.mp4', 60, 120, 'Mine')
+    prog.save(programme({ id: 'both', clips: 'both' }))
+    expect(prog.poolReady).toBe(true)
+    // 10 videos of 4 chapters; one chapter gives way to the clip covering it.
+    expect(prog.poolInfo).toEqual({ chapters: 40, videos: 10 })
+    expect(prog.pool.find(s => s.video === 'v3.mp4')!.chapters.map(c => c.name)).toEqual(['ch0', 'Mine', 'ch2', 'ch3'])
   })
 
   it('switches to the next clip when this one reaches its end', async () => {

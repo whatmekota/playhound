@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClipOrder, PhaseKind, Programme, ProgrammePhase, RunShape, VideoSwitch } from '~/lib/programme'
+import type { ClipOrder, ClipSource, PhaseKind, Programme, ProgrammePhase, RunShape, VideoSwitch } from '~/lib/programme'
 import type { ReelClip } from '~/lib/reel'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
@@ -42,7 +42,7 @@ import { useLibraryStore } from '~/stores/libraryStore'
 import { MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
-import { KEEP_LONGER_SEC, MIN_POOL_CHAPTERS, MIN_POOL_VIDEOS, useProgrammeStore } from '~/stores/programmeStore'
+import { KEEP_LONGER_SEC, MIN_OWN_CLIPS, MIN_POOL_CHAPTERS, MIN_POOL_VIDEOS, useProgrammeStore } from '~/stores/programmeStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -76,6 +76,13 @@ const ORDER_MODES: { value: ClipOrder, label: string }[] = [
   { value: 'arc', label: 'Follow the arc' },
   { value: 'shuffle', label: 'Shuffle' },
 ]
+
+const CLIP_SOURCES: { value: ClipSource, label: string, hint: string }[] = [
+  { value: 'chapters', label: 'Chapters', hint: 'The chapters playhound finds in each script, across your library.' },
+  { value: 'mine', label: 'My clips', hint: 'The A–B loops you saved (Clips), each as you saved it. Only clips of videos with a script.' },
+  { value: 'both', label: 'Both', hint: 'Your clips, and the chapters they don\'t already cover. Yours win a close call.' },
+]
+const clipSourceHint = (v: ClipSource) => CLIP_SOURCES.find(o => o.value === v)?.hint ?? ''
 
 const VIDEO_MODES: { value: VideoSwitch, label: string, title: string }[] = [
   { value: 'ended', label: 'When it ends', title: 'Each video plays out; the director picks the next one for where the arc is then' },
@@ -246,13 +253,34 @@ const fallbackReason = computed(() => {
   if (prog.poolReady)
     return null
   if (!library.hasVideos)
-    return 'Open a library to build a highlight reel from its chapters.'
+    return shown.value.clips === 'mine' ? 'Open a library to build a highlight reel from your clips.' : 'Open a library to build a highlight reel from its chapters.'
   const p = prog.poolInfo
-  const need = `${MIN_POOL_VIDEOS} videos and ${MIN_POOL_CHAPTERS} chapters`
+  if (shown.value.clips === 'mine') {
+    const have = p.chapters ? `Only ${p.chapters} of your clips can be used` : 'None of your clips can be used yet'
+    return ix.value.running
+      ? `Indexing scripts — ${p.chapters} of your clips usable so far. Until there are ${MIN_OWN_CLIPS}, whole videos play.`
+      : `${have}; a reel of your clips needs ${MIN_OWN_CLIPS}. Save more with the A–B loop (Shift+A). Whole videos play instead.`
+  }
+  const what = shown.value.clips === 'both' ? 'chapters and clips' : 'chapters'
+  const need = `${MIN_POOL_VIDEOS} videos and ${MIN_POOL_CHAPTERS} ${what}`
   return ix.value.running
-    ? `Indexing chapters — ${p.videos} videos and ${p.chapters} chapters so far. Until there are ${need}, whole videos play.`
-    : `Only ${p.videos} videos and ${p.chapters} chapters to choose from; a reel needs ${need}. Whole videos play instead.`
+    ? `Indexing chapters — ${p.videos} videos and ${p.chapters} ${what} so far. Until there are ${need}, whole videos play.`
+    : `Only ${p.videos} videos and ${p.chapters} ${what} to choose from; a reel needs ${need}. Whole videos play instead.`
 })
+
+/** Which of the user's clips the reel leaves out, and why, when it takes clips at all. */
+const ownLeftOut = computed(() => {
+  if (!shown.value.reel || shown.value.clips === 'chapters')
+    return null
+  const { noVideo, short } = prog.ownClips
+  const why = [
+    noVideo && `${noVideo} ${noVideo === 1 ? 'is' : 'are'} of a video that isn't in the library or has no script${ix.value.running ? ' (or isn\'t indexed yet)' : ''}`,
+    short && `${short} ${short === 1 ? 'is' : 'are'} shorter than half the shortest clip (${span(shown.value.clipSec[0])})`,
+  ].filter(Boolean)
+  return why.length ? `Of your clips, ${why.join(' and ')}, so ${noVideo + short === 1 ? 'it is' : 'they are'} left out.` : null
+})
+/** "chapters", "clips"… for the reel's own lines. */
+const poolWord = computed(() => shown.value.clips === 'mine' ? 'of your clips' : shown.value.clips === 'both' ? 'chapters and clips' : 'chapters')
 
 // ─── Connections: what is actually driving what right now ──────────────────
 
@@ -268,7 +296,7 @@ const links = computed(() => {
         ? { text: 'Generated from the arc when no script plays, capped per phase', tone: 'ok' as const }
         : { text: `On ${sourceLabel} — not following the arc`, tone: 'warn' as const }
   const video = reelMode.value
-    ? { text: `Highlight reel from ${prog.poolInfo.chapters} chapters in ${prog.poolInfo.videos} videos`, tone: 'ok' as const, action: null }
+    ? { text: `Highlight reel from ${prog.poolInfo.chapters} ${poolWord.value} in ${prog.poolInfo.videos} ${prog.poolInfo.videos === 1 ? 'video' : 'videos'}`, tone: 'ok' as const, action: null }
     : !library.hasVideos
         ? { text: 'No library open', tone: 'warn' as const, action: null }
         : ready.value
@@ -366,6 +394,7 @@ function createNew() {
     builtin: false,
     reel: true,
     order: 'arc',
+    clips: 'chapters',
     clipSec: [DEFAULT_CLIP_SEC[0], DEFAULT_CLIP_SEC[1]],
     video: 'ended',
     everyMin: 8,
@@ -769,8 +798,11 @@ const edgeLine = computed(() => {
           <span>{{ fallbackReason }}</span>
         </p>
       </Transition>
+      <p v-if="ownLeftOut" class="hint">
+        {{ ownLeftOut }}
+      </p>
       <p v-if="prog.shortfall && reelShown" class="hint">
-        Not enough distinct chapters for this length; a few repeat.
+        Not enough distinct {{ shown.clips === 'mine' ? 'clips' : shown.clips === 'both' ? 'chapters and clips' : 'chapters' }} for this length; a few repeat.
       </p>
 
       <!-- The planned clips, by phase -->
@@ -802,6 +834,7 @@ const edgeLine = computed(() => {
                 <span class="text-[10.5px] text-fg-faint num flex gap-1 min-w-0">
                   <span>{{ clock(c.at) }}</span>
                   <span>·</span>
+                  <span v-if="c.source === 'mine'" v-tip="'One of your clips'" class="i-carbon-cut text-[11px] text-accent-300 shrink-0 self-center" />
                   <span class="truncate">{{ c.name || 'Chapter' }}</span>
                   <span class="shrink-0">· {{ span(clipSeconds(c)) }}</span>
                 </span>
@@ -1009,14 +1042,17 @@ const edgeLine = computed(() => {
             v-model="draft.reel"
             label="Highlight reel"
             :hint="draft.order === 'shuffle'
-              ? 'Clips from many videos, back to back, in any order. Whole videos play while the chapter index is too small.'
-              : 'The best-fitting chapters of many videos, back to back, gentle ones first and the hardest at the peak. Whole videos play while the chapter index is too small.'"
+              ? 'Clips from many videos, back to back, in any order. Whole videos play while there are too few to choose from.'
+              : 'The best-fitting clips of many videos, back to back, gentle ones first and the hardest at the peak. Whole videos play while there are too few to choose from.'"
             size="sm"
           />
           <Transition name="t-collapse">
             <div v-if="draft.reel">
               <div class="flex flex-col gap-3 min-h-0 overflow-hidden">
-                <UiField label="Which clips" :hint="draft.order === 'shuffle' ? 'Any video, any order, each clip a random length between the two below. Make the phases one plateau to leave the clips as they are.' : 'The ones that fit the arc: gentle while it warms up, the hardest at the peak.'">
+                <UiField label="Clips from" :hint="clipSourceHint(draft.clips)" stacked>
+                  <UiSegmented v-model="draft.clips" :options="CLIP_SOURCES" size="xs" block />
+                </UiField>
+                <UiField label="How it picks" :hint="draft.order === 'shuffle' ? 'Any video, any order, each clip a random length between the two below. Make the phases one plateau to leave the clips as they are.' : 'The ones that fit the arc: gentle while it warms up, the hardest at the peak.'">
                   <UiSegmented v-model="draft.order" :options="ORDER_MODES" size="xs" block />
                 </UiField>
                 <div class="gap-3 grid grid-cols-2">
@@ -1077,7 +1113,7 @@ const edgeLine = computed(() => {
             <div class="flex flex-1 flex-col min-w-0">
               <span class="text-[12.5px] font-medium truncate" :class="prog.selectedId === p.id ? 'text-accent-300' : 'text-fg'">{{ p.name }}</span>
               <span class="text-[10.5px] text-fg-faint num truncate">
-                {{ minutesOf(p) }} min · {{ p.phases.length }} {{ p.phases.length === 1 ? 'phase' : 'phases' }}<template v-if="p.phases.some(ph => ph.edges > 1)"> · edging</template><template v-if="p.reel"> · {{ p.order === 'shuffle' ? 'shuffled' : 'reel' }}</template>
+                {{ minutesOf(p) }} min · {{ p.phases.length }} {{ p.phases.length === 1 ? 'phase' : 'phases' }}<template v-if="p.phases.some(ph => ph.edges > 1)"> · edging</template><template v-if="p.reel"> · {{ p.order === 'shuffle' ? 'shuffled' : 'reel' }}<template v-if="p.clips === 'mine'"> of your clips</template><template v-else-if="p.clips === 'both'"> with your clips</template></template>
               </span>
             </div>
             <UiBadge v-if="prog.active && prog.plan?.id === p.id" tone="ok" size="xs" dot pulse>

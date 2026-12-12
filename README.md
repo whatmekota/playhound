@@ -189,6 +189,12 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   cool-down). playhound then picks chapters across your library to match the
   plan and plays them as a highlight reel. Or **Shuffle**: clips from all over
   your library in any order, each a random length, with no plan to follow.
+  **Clips from** in a programme's settings picks what the reel draws on: the
+  chapters, **My clips** (the A–B loops you saved in Clips) or **Both**. Your
+  clips are rated from the script over just their stretch, play as you saved
+  them, and win a close call against a chapter; a clip whose video isn't in
+  the library or has no script is left out, and a reel of only your clips
+  needs three of them.
 - **Session engine.** It can also run without a video: a binaural tone
   generator with noise, a breathing hypno overlay (with words or your own
   pictures flashed on the stroke), a free-form media wall

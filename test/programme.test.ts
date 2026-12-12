@@ -390,6 +390,16 @@ describe('reel settings', () => {
     expect(q.clipSec[0]).toBeGreaterThanOrEqual(10)
   })
 
+  it('take clips from the chapters unless saved otherwise', () => {
+    expect(TEMPLATES.every(t => t.clips === 'chapters')).toBe(true)
+    // Saved before there was a choice.
+    expect(normaliseProgramme({ phases: [{ kind: 'peak' }] })!.clips).toBe('chapters')
+    expect(normaliseProgramme({ clips: 'mine', phases: [{ kind: 'peak' }] })!.clips).toBe('mine')
+    expect(normaliseProgramme({ clips: 'both', phases: [{ kind: 'peak' }] })!.clips).toBe('both')
+    expect(normaliseProgramme({ clips: 'everything', phases: [{ kind: 'peak' }] })!.clips).toBe('chapters')
+    expect(cloneProgramme({ ...TEMPLATES[1], clips: 'mine' }).clips).toBe('mine')
+  })
+
   it('clone their clip bounds rather than share them', () => {
     const c = cloneProgramme(TEMPLATES[0])
     c.clipSec[0] = 99

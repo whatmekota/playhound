@@ -29,9 +29,10 @@ import {
   switchPoint,
   TEMPLATES,
 } from '~/lib/programme'
-import { clipSeconds, cutSoon, guessCreator, lengthen, planReel, poolSize, retime } from '~/lib/reel'
+import { clipSeconds, cutSoon, guessCreator, lengthen, planReel, poolSize, retime, withOwnClips } from '~/lib/reel'
 import { manualTags } from '~/lib/tags'
 import { useAudioStore } from './audio'
+import { useClipStore } from './clipStore'
 import { useLibraryStore } from './libraryStore'
 import { useMotionStore } from './motionStore'
 import { usePlaybackStore } from './playbackStore'
@@ -74,6 +75,11 @@ const CHAPTER_WAIT = 90
 /** A reel needs at least this much to choose from; with less it plays whole videos. */
 export const MIN_POOL_VIDEOS = 6
 export const MIN_POOL_CHAPTERS = 20
+/**
+ * A reel of only the user's own clips needs this many of them, from any
+ * number of videos: they picked them, so a few that repeat beat whole videos.
+ */
+export const MIN_OWN_CLIPS = 3
 /** "Keep this one longer". */
 export const KEEP_LONGER_SEC = 60
 /** Start getting the next clip ready this long before the cut. */
@@ -135,6 +141,7 @@ export const useProgrammeStore = defineStore('programme', () => {
   const safety = useSafetyStore()
   const scripts = useScriptStore()
   const control = useSessionControlStore()
+  const clipStore = useClipStore()
   const director = useAutoDirector()
   const session = useSessionEngine()
   const binaural = useBinauralBeats()
@@ -194,8 +201,8 @@ export const useProgrammeStore = defineStore('programme', () => {
 
   // ─── Chapter pool ───────────────────────────────────────────────────────────
 
-  /** Every indexed library video, as the reel planner sees it. */
-  const pool = computed<ReelSource[]>(() => {
+  /** Every indexed library video with its chapters, as the reel planner sees it. */
+  const chapterPool = computed<ReelSource[]>(() => {
     void indexRevision.value
     const out: ReelSource[] = []
     for (const v of library.videos) {
@@ -220,10 +227,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     }
     return out
   })
-  const poolByVideo = computed(() => new Map(pool.value.map(s => [s.video, s])))
-  const poolInfo = computed(() => poolSize(pool.value, selected.value.clipSec[0]))
   const scriptedCount = computed(() => library.videos.filter(v => v.hasScript).length)
-  const poolReady = computed(() => poolInfo.value.videos >= MIN_POOL_VIDEOS && poolInfo.value.chapters >= MIN_POOL_CHAPTERS)
 
   let indexWanted = false
   /** Index the library's chapters in the background (idle time, one script at a time). */
@@ -309,6 +313,33 @@ export const useProgrammeStore = defineStore('programme', () => {
       return 0
     return Math.min(1, Math.max(0, (player.currentTime - c.start) / Math.max(1, clipSeconds(c))))
   })
+  // ─── Reel pool ──────────────────────────────────────────────────────────────
+
+  /** The programme the reel is for: the one running, else the selection. */
+  const reelProgramme = computed(() => plan.value && active.value ? plan.value : selected.value)
+  /**
+   * What the reel draws from, for where its programme takes clips from: the
+   * chapters, the user's own clips (Clips view), or both (lib/reel
+   * `withOwnClips`). A clip saved or deleted mid-run counts from the next
+   * replan.
+   */
+  const reelFrom = computed(() => withOwnClips(chapterPool.value, clipStore.clips, reelProgramme.value.clips, reelProgramme.value.clipSec[0]))
+  const pool = computed<ReelSource[]>(() => reelFrom.value.pool)
+  /** How many of the user's clips the reel can use, and why not the rest. */
+  const ownClips = computed(() => reelFrom.value.own)
+  const poolByVideo = computed(() => new Map(pool.value.map(s => [s.video, s])))
+  const poolInfo = computed(() => poolSize(pool.value, reelProgramme.value.clipSec[0]))
+  /** Enough to make a reel of, for where a programme takes its clips from. */
+  const enough = (from: Programme['clips'], info: { chapters: number, videos: number }) => from === 'mine'
+    ? info.chapters >= MIN_OWN_CLIPS
+    : info.videos >= MIN_POOL_VIDEOS && info.chapters >= MIN_POOL_CHAPTERS
+  const poolReady = computed(() => enough(reelProgramme.value.clips, poolInfo.value))
+  /** Whether a programme about to start can play as a reel: its own clip source and bounds, not the selection's. */
+  function reelReadyFor(p: Programme): boolean {
+    const from = withOwnClips(chapterPool.value, clipStore.clips, p.clips, p.clipSec[0])
+    return from.pool.length > 0 && enough(p.clips, poolSize(from.pool, p.clipSec[0]))
+  }
+
   /** The selected programme will play as a reel (or would, if started now). */
   const canReel = computed(() => selected.value.reel && poolReady.value)
 
@@ -911,7 +942,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     pausedVideo = false
     offReel.value = false
     prepared.clear()
-    mode.value = clean.reel && poolReady.value && pool.value.length ? 'reel' : 'videos'
+    mode.value = clean.reel && reelReadyFor(clean) ? 'reel' : 'videos'
 
     target.value = shapeAt(shape.value!, 0)
     writeIntensity(target.value)
@@ -1164,6 +1195,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     pool,
     poolInfo,
     poolReady,
+    ownClips,
     scriptedCount,
     indexState,
     ensureIndex,

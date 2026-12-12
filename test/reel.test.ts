@@ -6,6 +6,7 @@ import { CURVE_MS, indexScript } from '../src/lib/chapterIndex'
 import { parseFunscriptContent } from '../src/lib/funscriptParser'
 import { runShape, shapeAt, shapeBreaks, TEMPLATES } from '../src/lib/programme'
 import {
+  candidates,
   chooseWindow,
   clipSeconds,
   cutSoon,
@@ -17,6 +18,7 @@ import {
   rng,
   snapCut,
   windowIntensity,
+  withOwnClips,
 } from '../src/lib/reel'
 import { meanSpeedToIntensity, SCRIPT_SPEED_CEIL, SCRIPT_SPEED_FLOOR } from '../src/lib/scriptIntensity'
 
@@ -139,6 +141,101 @@ describe('windows', () => {
     const w = chooseWindow(v, v.chapters[2], 120_000, 20_000, 0.6)!
     expect(w.endMs - w.startMs).toBeGreaterThanOrEqual(15_000)
     expect(w.endMs).toBeLessThanOrEqual(v.durationMs - 1500)
+  })
+})
+
+describe('your own clips', () => {
+  const pool = library(12)
+  const clip = (id: string, videoName: string, start: number, end: number, label = id) => ({ id, videoName, start, end, label })
+  const mean = (xs: number[]) => xs.reduce((n, x) => n + x, 0) / xs.length
+
+  it('rates a clip from the script over its stretch, as a chapter is rated, and keys it by its own id', () => {
+    const v = pool[0]
+    const ch = v.chapters[1]
+    const { pool: mine, own } = withOwnClips(pool, [clip('a', v.video, ch.start / 1000, ch.end / 1000, 'Best bit')], 'mine')
+    expect(own).toEqual({ usable: 1, noVideo: 0, short: 0 })
+    expect(mine.map(s => s.video)).toEqual([v.video])
+    const [c] = mine[0].chapters
+    expect(c).toMatchObject({ source: 'mine', name: 'Best bit', key: `${v.video}~a`, start: ch.start, end: ch.end })
+    expect(c.intensity).toBeCloseTo(ch.intensity, 2)
+    expect(c.speed).toBeCloseTo(ch.speed, 2)
+    // The rest is the video's own: where to cut, its curve, who made it.
+    expect(mine[0]).toMatchObject({ cuts: v.cuts, curve: v.curve, creator: v.creator })
+  })
+
+  it('leaves out clips whose video is missing, and stubs', () => {
+    const { pool: mine, own } = withOwnClips(pool, [
+      clip('gone', 'not-here.mp4', 0, 60),
+      clip('stub', pool[1].video, 10, 15),
+      clip('past', pool[1].video, 99_999, 100_100),
+      clip('ok', pool[1].video, 10, 50),
+    ], 'mine', 20)
+    expect(own).toEqual({ usable: 1, noVideo: 1, short: 2 })
+    expect(mine.map(s => s.video)).toEqual([pool[1].video])
+    expect(mine[0].chapters.map(c => c.key)).toEqual([`${pool[1].video}~ok`])
+  })
+
+  it('both: adds your clips, drops a chapter one mostly covers, and the other chapters keep their keys', () => {
+    const v = pool[2]
+    const ch = v.chapters[2]
+    const { pool: both } = withOwnClips(pool, [clip('x', v.video, ch.start / 1000 + 2, ch.end / 1000 - 2)], 'both')
+    expect(both).toHaveLength(pool.length)
+    const src = both.find(s => s.video === v.video)!
+    expect(src.chapters.map(c => c.key)).toEqual([`${v.video}#0`, `${v.video}#1`, `${v.video}~x`, `${v.video}#3`, `${v.video}#4`])
+    // Videos without a clip are left as they were; chapters alone ignore the clips.
+    expect(both[0]).toBe(pool[0])
+    expect(withOwnClips(pool, [clip('x', v.video, 0, 60)], 'chapters').pool).toBe(pool)
+  })
+
+  it('plans a reel of your clips: each as you saved it, none twice, the video spacing and the arc kept', () => {
+    // Three clips in each of ten videos, from a chapter's start: 15 s (shorter than the shortest clip), 45 s, 75 s.
+    const clips = pool.slice(0, 10).flatMap(s => s.chapters.slice(0, 3).map((ch, i) =>
+      clip(`${s.video}-${i}`, s.video, ch.start / 1000 + 1, Math.min(ch.end / 1000, ch.start / 1000 + 16 + i * 30))))
+    const { pool: mine } = withOwnClips(pool, clips, 'mine', 20)
+    const total = 12 * 60
+    const { clips: reel } = planReel(mine, { from: 0, to: total, target: ramp(0.1, 0.9, total) }, { seed: 3, minSec: 20, maxSec: 180, spacing: 4 })
+    expect(reel.length).toBeGreaterThan(5)
+    const saved = new Map(mine.flatMap(s => s.chapters).map(c => [c.key, c]))
+    for (const c of reel) {
+      expect(c.source).toBe('mine')
+      const own = saved.get(c.key)!
+      // Ends a stroke or so from A and B at most; never stretched out to the shortest length.
+      expect(Math.abs(c.start * 1000 - own.start)).toBeLessThanOrEqual(1500)
+      expect(Math.abs(c.end * 1000 - own.end)).toBeLessThanOrEqual(1500)
+    }
+    expect(new Set(reel.map(c => c.key)).size).toBe(reel.length)
+    for (let i = 0; i < reel.length; i++) {
+      for (let j = i + 1; j < Math.min(reel.length, i + 5); j++)
+        expect(reel[j].video).not.toBe(reel[i].video)
+    }
+    const gentle = mean(reel.filter(c => c.at < total / 3).map(c => c.intensity))
+    const hard = mean(reel.filter(c => c.at >= (total * 2) / 3).map(c => c.intensity))
+    expect(gentle).toBeLessThan(hard)
+  })
+
+  it('both: your clips play alongside chapters', () => {
+    const v = pool[3]
+    const ch = v.chapters.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a))
+    const { pool: both } = withOwnClips(pool, [clip('fav', v.video, ch.start / 1000, ch.end / 1000)], 'both')
+    const level = both.find(s => s.video === v.video)!.chapters.find(c => c.source === 'mine')!.intensity
+    const { clips: reel } = planReel(both, { from: 0, to: 600, target: () => level }, { seed: 1 })
+    expect(reel.some(c => c.key === `${v.video}~fav`)).toBe(true)
+    expect(reel.some(c => c.source !== 'mine')).toBe(true)
+    expect(candidates(both).filter(c => c.ch.source === 'mine')).toHaveLength(1)
+  })
+
+  it('both: one of your clips wins a close call against a chapter', () => {
+    const a = video('a.mp4', [[60, 0.5]])
+    const b = video('b.mp4', [[60, 0.5]])
+    const { pool: both } = withOwnClips([a, b], [clip('fav', 'b.mp4', 0, 60)], 'both')
+    let wins = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const { clips } = planReel(both, { from: 0, to: 60, target: () => 0.5 }, { seed, minSec: 20, maxSec: 60 })
+      if (clips[0].key === 'b.mp4~fav')
+        wins++
+    }
+    // A coin toss without the nudge; with it, nearly always.
+    expect(wins).toBeGreaterThan(34)
   })
 })
 
