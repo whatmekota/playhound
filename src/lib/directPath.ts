@@ -71,6 +71,50 @@ function along(points: PathPoint[], from: number, t: number): number {
 }
 
 /**
+ * A path as a script, for a device that plays points itself (the Handy
+ * buffers a script's points ahead instead of taking moves live): the points
+ * on the path's own clock, starting with the lead-in from where the stroke
+ * was. Nothing here is shaped yet: the speed ceiling, knob, range and edges
+ * are the player's to apply, as for any script.
+ */
+export interface PathScript {
+  /** Changes with every new move, play or stop, so a follower knows to start over. */
+  id: number
+  /** performance.now() at the path's time 0. */
+  start: number
+  /** `at` ms on the path's clock, `pos` 0–1, sorted, one per time. Loops come unrolled up to `until`. */
+  points: PathPoint[]
+  /** Path time the points reach to: Infinity for a one-off (all of it), else where an unrolled loop stops for now. */
+  until: number
+}
+
+/**
+ * Points held to a top speed, `maxPerMs` of the range per millisecond (the
+ * speed ceiling): each point goes as far toward where it asks as there is
+ * time for since the one before, so a path faster than the ceiling plays
+ * shallower, never faster, as the engine's ramp does for the stroke it
+ * follows live. The first point stands: it is where the stroke already is.
+ */
+export function capPathSpeed(points: readonly PathPoint[], maxPerMs: number): PathPoint[] {
+  if (!points.length || !(maxPerMs > 0))
+    return points.slice()
+  const out: PathPoint[] = [points[0]!]
+  for (let i = 1; i < points.length; i++) {
+    const prev = out[i - 1]!
+    const p = points[i]!
+    const reach = maxPerMs * (p.at - prev.at)
+    out.push({ at: p.at, pos: prev.pos + Math.max(-reach, Math.min(reach, p.pos - prev.pos)) })
+  }
+  return out
+}
+
+/** How far ahead a loop is unrolled at a time, and the most points one unrolling holds. */
+export const PATH_SCRIPT_WINDOW_MS = 30 * 60_000
+const PATH_SCRIPT_MAX_POINTS = 50_000
+/** A loop is unrolled again once its follower is this close to the end of what it has. */
+const PATH_SCRIPT_RENEW_MS = 60_000
+
+/**
  * Where the stroke is told to be. Starts resting at `pos`; `move` and `play`
  * replace whatever it was doing, starting from where it is at that moment.
  */
@@ -80,6 +124,8 @@ export class DirectPath {
   private start = 0
   private lead = 0
   private period = 0
+  private id = 0
+  private scriptCache: PathScript | null = null
 
   constructor(pos: number) {
     this.rest = clamp01(Number.isFinite(pos) ? pos : 0.5)
@@ -131,6 +177,7 @@ export class DirectPath {
     this.rest = this.at(now)
     this.points = []
     this.period = 0
+    this.id++
   }
 
   /** Whether a path plays at `now` (not resting, not past a one-off's end). */
@@ -140,17 +187,65 @@ export class DirectPath {
     return this.period > 0 || now - this.start < this.points[this.points.length - 1]!.at
   }
 
+  /**
+   * The path as a script (see PathScript), or null while it rests or once a
+   * one-off has ended. The same object comes back frame after frame until
+   * the path changes or a loop needs unrolling further.
+   */
+  script(now: number): PathScript | null {
+    if (!this.busy(now)) {
+      this.scriptCache = null
+      return null
+    }
+    const c = this.scriptCache
+    if (c && c.id === this.id && now - this.start < c.until - PATH_SCRIPT_RENEW_MS)
+      return c
+    this.scriptCache = { id: this.id, start: this.start, ...this.unrolled(now - this.start + PATH_SCRIPT_WINDOW_MS) }
+    return this.scriptCache
+  }
+
+  /** The lead-in and the points, a loop's rounds laid end to end up to `until` (path time). */
+  private unrolled(until: number): { points: PathPoint[], until: number } {
+    const out: PathPoint[] = []
+    // A point at the time of the one before it wins, as along() lets the
+    // later point win (a first point at 0 replaces the lead-in).
+    const push = (at: number, pos: number) => {
+      if (out.length && out[out.length - 1]!.at === at)
+        out[out.length - 1] = { at, pos }
+      else
+        out.push({ at, pos })
+    }
+    push(0, this.lead)
+    for (const p of this.points)
+      push(p.at, p.pos)
+    if (!this.period)
+      return { points: out, until: Number.POSITIVE_INFINITY }
+    let round = 1
+    while (round * this.period < until && out.length < PATH_SCRIPT_MAX_POINTS) {
+      // Each round leads in from the last point, which is where the one before ended.
+      for (const p of this.points)
+        push(round * this.period + p.at, p.pos)
+      round++
+    }
+    return { points: out, until: round * this.period }
+  }
+
   private begin(points: PathPoint[], looped: boolean, now: number) {
     this.lead = this.at(now)
     this.rest = this.lead
     this.points = points
     this.start = now
     this.period = looped ? points[points.length - 1]!.at : 0
+    this.id++
   }
 }
 
 /**
  * The path the engine follows in direct mode, when a plugin holds one
  * (pluginStore's motion.direct). Null: the stick or the stroke pad, as before.
+ * `script` is the same path as a script, for devices that buffer points.
  */
-export const directDrive: { feed: ((now: number) => number) | null } = { feed: null }
+export const directDrive: {
+  feed: ((now: number) => number) | null
+  script: ((now: number) => PathScript | null) | null
+} = { feed: null, script: null }

@@ -881,8 +881,13 @@ d?.move(0.5, 400)
 For a whole script that follows a clock, `scripts.load` (a video playing in
 playhound) and [`playback.external`](#playing-in-another-app) (your own
 clock, no video needed) still fit better: they get the device's latency
-compensation and the Handy's streaming. `motion.direct` is live: each point
-is sent as its moment comes. Write `"api": 12` and `"minPlayhound": "2.4.0"`.
+compensation. `motion.direct` plays over a video without a script, or with
+none at all, and a playing script still wins. Since playhound 2.4.6 the
+Handy buffers `play()` and `move()` like a script (its points go ahead to
+the device, so they land on time even over WiFi). Before, the Handy took
+them as live moves, at most ten a second, so quick patterns came out
+smeared. Other devices follow the points frame by frame, as before. Write
+`"api": 12` and `"minPlayhound": "2.4.0"`.
 
 ## API 13
 

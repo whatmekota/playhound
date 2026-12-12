@@ -39,12 +39,14 @@
  */
 
 import type { ComputedRef, EffectScope } from 'vue'
+import type { PathScript } from '~/lib/directPath'
 import type { FunscriptAction } from '~/lib/funscriptParser'
 import type { HandyAction, HandyCommand, HandyRun, HandyWant, HspCommand, HspRun, TimeSample } from '~/lib/handy'
 import type { HandyBleLink } from '~/lib/handyBle'
 import type { HandyIncoming } from '~/lib/handyProto'
 import { useLocalStorage } from '@vueuse/core'
-import { computed, effectScope, ref, watch } from 'vue'
+import { computed, effectScope, ref, shallowRef, watch } from 'vue'
+import { capPathSpeed } from '~/lib/directPath'
 import { clockOffset, HANDY_API, HANDY_HOSTING, handyError, handyFunscript, handyScript, HSP_BATCH, roundTrip, scriptKey, stepHandy, stepHsp } from '~/lib/handy'
 import { bluetoothSupported, HandyBleError, handyModelName, openHandyBle, pickHandy } from '~/lib/handyBle'
 import { MODE_HSP, NOTE } from '~/lib/handyProto'
@@ -91,8 +93,22 @@ const appIdOverride = useLocalStorage(KEYS.handyAppId.key, '')
 const enabled = useLocalStorage(KEYS.handyEnabled.key, true)
 const protocol = useLocalStorage<HandyProtocol>(KEYS.handyProtocol.key, 'hsp')
 const link = useLocalStorage<HandyLink>(KEYS.handyLink.key, 'wifi')
-/** The protocol in use: Whole script needs WiFi, so Bluetooth streams instead. */
-const mode = computed<HandyProtocol>(() => (link.value === 'ble' && protocol.value === 'hssp' ? 'hsp' : protocol.value))
+/**
+ * A plugin's path (motion.direct) while the motion engine drives it: the
+ * Handy plays it as a script, its points buffered ahead like a video's,
+ * instead of taking it as live moves (which came out at most ten a second
+ * and, over WiFi, a round trip late: a quick pattern turned to mush). Null
+ * when no path plays; a video's script then has the Handy as before.
+ */
+const path = shallowRef<PathScript | null>(null)
+/**
+ * The protocol in use: Whole script needs WiFi, so Bluetooth streams instead,
+ * and so does a path (Whole script would upload a file for every one).
+ */
+const mode = computed<HandyProtocol>(() => {
+  const proto = link.value === 'ble' && protocol.value === 'hssp' ? 'hsp' : protocol.value
+  return proto === 'hssp' && path.value ? 'hsp' : proto
+})
 /** Script ms added on top of the script's own offset: positive plays the device earlier. */
 const offsetMs = useLocalStorage(KEYS.handyOffset.key, 0)
 
@@ -136,6 +152,8 @@ let streamIndex = 0
 
 interface Base {
   actions: FunscriptAction[]
+  /** The knob's top for this script: a path is never played past the 100% its plugin asked for. */
+  knobMax?: number
   min: number
   max: number
   invert: boolean
@@ -665,10 +683,17 @@ export function useHandy() {
     scope = effectScope(true)
     scope.run(() => {
       base = computed(() => {
+        const axis = device.axisConfigs.L0
+        const p = path.value
+        if (p) {
+          // A plugin's path, held to the speed ceiling as the engine holds
+          // it for every other device. The knob, range and edges shape it
+          // below like any script.
+          return { actions: capPathSpeed(p.points, ceilingPerMs(motion.maxSpm)), knobMax: 1, min: axis?.min ?? 0, max: axis?.max ?? 1, invert: axis?.invert ?? false }
+        }
         const s = scripts.activeScripts.find(x => x.channel === 'L0')
         if (!s || !s.parsed.actions.length)
           return null
-        const axis = device.axisConfigs.L0
         // The device plays points, not frames, so plugins' motion filters
         // run over every point, again whenever one is set or removed (under
         // Whole script that uploads the script again).
@@ -806,9 +831,28 @@ export function useHandy() {
 
   /**
    * Called every frame while a video plays; sends only when something
-   * changed. `hold` is the edge's (0–1).
+   * changed. `hold` is the edge's (0–1). Ignored while a plugin's path has
+   * the Handy (the motion engine lets go of it as soon as a script plays).
    */
   function follow(want: HandyWant & { hold: number }) {
+    if (!path.value)
+      drive(want)
+  }
+
+  /**
+   * Called every frame while the motion engine drives a plugin's path
+   * (motion.direct): the Handy plays it as a script on the path's clock.
+   * Null when the path ends or the engine lets go: a video's script, if
+   * any, gets the Handy back.
+   */
+  function followPath(p: PathScript | null, now = performance.now()) {
+    if (p !== path.value)
+      path.value = p
+    if (p)
+      drive({ playing: true, at: now - p.start, rate: 1, hold: control.holdBack })
+  }
+
+  function drive(want: HandyWant & { hold: number }) {
     if (state.value !== 'connected')
       return
     if (needsSetup && mode.value !== 'hdsp') {
@@ -844,7 +888,7 @@ export function useHandy() {
       }
       // The move that lands half a round trip from now, aimed at the next action.
       const t = want.at + leadMs.value * (want.rate || 1)
-      const move = scriptPlanner.planned(scriptMove(shapedNow(b, control.intensityScale, want.hold).actions, t, want.rate))
+      const move = scriptPlanner.planned(scriptMove(shapedNow(b, knobFor(b), want.hold).actions, t, want.rate))
       if (move) {
         playing.value = true
         sendMove(move.pos * 100, move.ms)
@@ -860,11 +904,15 @@ export function useHandy() {
       const b = base?.value
       if (!b)
         return
-      next = stepHsp(run as HspRun | null, { playing: want.playing && enabled.value, at, rate: want.rate }, now, shapedNow(b, control.intensityScale, want.hold), hspBatch)
+      next = stepHsp(run as HspRun | null, { playing: want.playing && enabled.value, at, rate: want.rate }, now, shapedNow(b, knobFor(b), want.hold), hspBatch)
     }
     run = next.run
     if (next.cmd)
       enqueue(next.cmd)
+  }
+
+  function knobFor(b: Base): number {
+    return b.knobMax === undefined ? control.intensityScale : Math.min(b.knobMax, control.intensityScale)
   }
 
   function setEnabled(v: boolean) {
@@ -920,6 +968,9 @@ export function useHandy() {
     connect,
     disconnect,
     follow,
+    followPath,
+    /** A plugin's path has the Handy (see followPath): a stopping video leaves it alone. */
+    followingPath: computed(() => !!path.value),
     halt,
     setEnabled,
   }

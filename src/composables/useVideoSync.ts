@@ -197,7 +197,9 @@ export function useVideoSync() {
       rafId = null
     }
     homeAllAxes(500)
-    handy.halt()
+    // A plugin's path playing over a video without a script is the motion engine's.
+    if (!handy.followingPath.value)
+      handy.halt()
   }
 
   function holdsNow(): number {

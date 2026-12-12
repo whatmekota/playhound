@@ -150,10 +150,19 @@ export function useMotionEngine() {
   function driveMovers(pos: number, direct: boolean, now: number) {
     const osc = direct ? null : { phase: unwrap.next(phase), spm: effSpm, depth: effDepth, center: strokeCentre(effDepth), shape: shapeNow }
     if (handy.connected.value) {
-      const m = osc ? handyPlan.planned(oscillatorMove(osc, handy.leadMs.value)) : handyPlan.direct(pos, now)
-      if (m) {
-        handy.liveMove(m.pos, m.ms)
+      // A plugin's path is known ahead: the Handy buffers its points like a
+      // script's. The stick and the stroke pad can't be, and go live.
+      const path = direct && !motion.handHeld && directDrive.feed ? directDrive.script?.(now) ?? null : null
+      handy.followPath(path, now)
+      if (path) {
         movedHandy = true
+      }
+      else {
+        const m = osc ? handyPlan.planned(oscillatorMove(osc, handy.leadMs.value)) : handyPlan.direct(pos, now)
+        if (m) {
+          handy.liveMove(m.pos, m.ms)
+          movedHandy = true
+        }
       }
     }
     if (bp.connected.value && bp.hasLinear.value) {
@@ -633,6 +642,8 @@ export function useMotionEngine() {
     unwrap.reset()
     handyPlan.reset()
     bpPlan.reset()
+    // Let go of a path: a script taking over gets the Handy straight back.
+    handy.followPath(null)
     if (home && movedHandy)
       handy.liveRest()
     if (home && movedBp)

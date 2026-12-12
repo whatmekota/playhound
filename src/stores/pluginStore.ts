@@ -1406,6 +1406,7 @@ export const usePluginStore = defineStore('plugins', () => {
       }
       const feed = (now: number) => path.at(now)
       directDrive.feed = feed
+      directDrive.script = now => path.script(now)
       // Someone picked another source or the stick's mode: the plugin has lost it.
       const stopWatch = watch(() => [motion.source, motion.manualMode] as const, ([s, m]) => {
         if (s !== 'manual' || m !== 'direct')
@@ -1428,8 +1429,10 @@ export const usePluginStore = defineStore('plugins', () => {
         stopWatch()
         stopPanic()
         stopOff()
-        if (directDrive.feed === feed)
+        if (directDrive.feed === feed) {
           directDrive.feed = null
+          directDrive.script = null
+        }
         settle('released')
         if (motionHolder.value?.id === id)
           motionHolder.value = null
