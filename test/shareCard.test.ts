@@ -1,16 +1,21 @@
 import type { Measure } from '../src/lib/shareCard'
 import { describe, expect, it } from 'vitest'
 import {
+  activeLanes,
+  analyseCard,
   bannerSplit,
-  busiestWindow,
+  CARD_LANES,
   cardFileName,
   cardStats,
   chapterLabels,
   coverCrop,
   creatorOf,
   DEFAULT_CARD_PREFS,
+  DEFAULT_LANES,
   defaultMoments,
   ellipsize,
+  fitCount,
+  fitRow,
   fitText,
   fitWrapped,
   formatCount,
@@ -18,15 +23,25 @@ import {
   heatColor,
   heatRgb,
   heatScale,
+  HOLD_MIN_MS,
+  kindColumns,
+  laneData,
+  moveLane,
   normaliseCardPrefs,
   oklchToRgb,
+  pacePeak,
+  paceSeries,
   speedMix,
   speedRange,
-  stackRows,
+  stackLanes,
+  statCells,
   strokeColumns,
+  strokeMix,
+  strokeTypes,
   tileGrid,
   timeTicks,
   titleFromName,
+  wholePercents,
   wrapText,
 } from '../src/lib/shareCard'
 
@@ -43,16 +58,247 @@ function strokes(count: number, periodMs: number, t0 = 0) {
 /** Every character half the font size wide. */
 const measure: Measure = (text, size) => Array.from(text).length * size * 0.5
 
+/** One-way moves between `lo` and `hi`, `count` of them, each `ms` long, from `t0`. */
+function moves(count: number, lo: number, hi: number, ms: number, t0 = 0) {
+  return Array.from({ length: count + 1 }, (_, i) => ({ at: t0 + i * ms, pos: i % 2 ? hi : lo }))
+}
+
 describe('prefs', () => {
   it('fills in what is missing or unknown', () => {
-    expect(normaliseCardPrefs(null)).toEqual({ ...DEFAULT_CARD_PREFS, v: 2 })
-    expect(normaliseCardPrefs({ v: 2, style: 'poster', size: 'huge', palette: 'ofs', chapters: false, frame: false, picture: 'four' }))
-      .toEqual({ v: 2, style: 'poster', size: 'banner', palette: 'ofs', fit: false, chapters: false, frame: false, picture: 'four' })
+    expect(normaliseCardPrefs(null)).toEqual({ ...DEFAULT_CARD_PREFS, v: 3 })
+    expect(normaliseCardPrefs({ v: 3, style: 'poster', size: 'huge', palette: 'ofs', chapters: false, frame: false, picture: 'four', logo: 'neon', legend: 'yes', axesLook: 'line' }))
+      .toEqual({ ...DEFAULT_CARD_PREFS, v: 3, style: 'poster', palette: 'ofs', chapters: false, frame: false, picture: 'four', axesLook: 'line' })
   })
 
-  it('has the frame on, and moves saved prefs from before onto the playhound colours', () => {
+  it('has the frame on, and moves saved prefs from before v2 onto the playhound colours', () => {
     expect(DEFAULT_CARD_PREFS.frame).toBe(true)
-    expect(normaliseCardPrefs({ style: 'candy', palette: 'ofs' })).toMatchObject({ style: 'candy', palette: 'playhound', frame: true })
+    expect(normaliseCardPrefs({ style: 'poster', palette: 'ofs' })).toMatchObject({ style: 'poster', palette: 'playhound', frame: true })
+  })
+
+  it('moves a saved Candy card (gone in v3) onto the default look, keeping the rest', () => {
+    const was = { v: 2, style: 'candy', size: 'tall', palette: 'ofs', fit: true, chapters: false, frame: false, picture: 'one' }
+    expect(normaliseCardPrefs(was)).toEqual({
+      ...DEFAULT_CARD_PREFS,
+      v: 3,
+      style: DEFAULT_CARD_PREFS.style,
+      size: 'tall',
+      palette: 'ofs',
+      fit: true,
+      chapters: false,
+      frame: false,
+      picture: 'one',
+    })
+    expect(normaliseCardPrefs({ style: 'candy' }).style).toBe('forum')
+    // Every new look, size and logo is kept.
+    for (const style of ['forum', 'chart', 'paper', 'poster'])
+      expect(normaliseCardPrefs({ v: 3, style }).style).toBe(style)
+    expect(normaliseCardPrefs({ v: 3, size: 'medium' }).size).toBe('medium')
+    expect(normaliseCardPrefs({ v: 3, logo: 'wordmark' }).logo).toBe('wordmark')
+  })
+
+  it('keeps a saved row order, dropping unknown rows and repeats and adding missing ones', () => {
+    const lanes = normaliseCardPrefs({ v: 3, lanes: [
+      { id: 'pace', on: true },
+      { id: 'bogus', on: true },
+      { id: 'speed', on: true },
+      { id: 'pace', on: false },
+      { id: 'position' },
+      'axes',
+      null,
+    ] }).lanes
+    expect(lanes.map(l => l.id)).toEqual(['pace', 'speed', 'position', 'type', 'axes'])
+    expect(lanes.find(l => l.id === 'pace')?.on).toBe(true)
+    // A row saved without its switch is on; missing ones come back as they are by default.
+    expect(lanes.find(l => l.id === 'position')?.on).toBe(true)
+    expect(lanes.find(l => l.id === 'type')?.on).toBe(DEFAULT_LANES.find(l => l.id === 'type')!.on)
+    // Not a list at all: the defaults, every row once.
+    expect(normaliseCardPrefs({ v: 3, lanes: 'nope' }).lanes).toEqual(DEFAULT_LANES)
+    expect(new Set(normaliseCardPrefs(null).lanes.map(l => l.id))).toEqual(new Set(CARD_LANES.map(l => l.id)))
+  })
+
+  it('keeps the known numbers once each, in their own order', () => {
+    expect(normaliseCardPrefs({ v: 3, stats: ['mix', 'bogus', 'duration', 'mix'] }).stats).toEqual(['duration', 'mix'])
+    expect(normaliseCardPrefs({ v: 3, stats: [] }).stats).toEqual([])
+  })
+
+  it('moves a row up and down, never off the ends', () => {
+    const lanes = DEFAULT_LANES.map(l => ({ ...l }))
+    expect(moveLane(lanes, 2, -1).map(l => l.id)).toEqual(['position', 'type', 'speed', 'pace', 'axes'])
+    expect(moveLane(lanes, 0, 1).map(l => l.id)).toEqual(['speed', 'position', 'type', 'pace', 'axes'])
+    expect(moveLane(lanes, 0, -1)).toBe(lanes)
+    expect(moveLane(lanes, 4, 1)).toBe(lanes)
+  })
+})
+
+describe('strokeTypes', () => {
+  it('calls strokes over most of the range full', () => {
+    const t = strokeTypes(moves(10, 0.05, 0.95, 500))
+    expect(t.counts).toEqual({ full: 10, shaft: 0, head: 0 })
+    expect(t.spans).toEqual([{ start: 0, end: 5000, kind: 'full' }])
+    expect(t.depth).toBeCloseTo(0.9)
+  })
+
+  it('calls short strokes in the top half head, lower ones shaft', () => {
+    expect(strokeTypes(moves(8, 0.6, 1, 300)).counts).toEqual({ full: 0, shaft: 0, head: 8 })
+    expect(strokeTypes(moves(8, 0.5, 0.95, 300)).counts).toEqual({ full: 0, shaft: 0, head: 8 })
+    expect(strokeTypes(moves(8, 0.1, 0.5, 300)).counts).toEqual({ full: 0, shaft: 8, head: 0 })
+    // Short but reaching below the middle: shaft.
+    expect(strokeTypes(moves(8, 0.4, 0.9, 300)).counts).toEqual({ full: 0, shaft: 8, head: 0 })
+    // 60 of 100 is full already.
+    expect(strokeTypes(moves(8, 0.3, 0.9, 300)).counts).toEqual({ full: 8, shaft: 0, head: 0 })
+  })
+
+  it('ignores a wobble smaller than a turn', () => {
+    // Up from 0 to 1 with a dip of 3 on the way: one move, not three.
+    const a = [{ at: 0, pos: 0 }, { at: 400, pos: 0.6 }, { at: 450, pos: 0.57 }, { at: 1000, pos: 1 }, { at: 1500, pos: 0 }]
+    expect(strokeTypes(a).counts).toEqual({ full: 2, shaft: 0, head: 0 })
+  })
+
+  it('marks a stillness of a second or more as a hold, a beat at the top as part of the stroke', () => {
+    const a = [
+      ...moves(4, 0.1, 0.9, 500),
+      { at: 2000 + HOLD_MIN_MS * 3, pos: 0.1 },
+      ...moves(4, 0.1, 0.9, 500, 2000 + HOLD_MIN_MS * 3).slice(1),
+    ]
+    const t = strokeTypes(a)
+    expect(t.spans).toEqual([
+      { start: 0, end: 2000, kind: 'full' },
+      { start: 2000, end: 5000, kind: 'hold' },
+      { start: 5000, end: 7000, kind: 'full' },
+    ])
+    // A pause of 200 ms at each top stays in the stroke.
+    const beat = [{ at: 0, pos: 0 }, { at: 400, pos: 1 }, { at: 600, pos: 1 }, { at: 1000, pos: 0 }, { at: 1200, pos: 0 }, { at: 1600, pos: 1 }]
+    expect(strokeTypes(beat).spans.map(s => s.kind)).toEqual(['full'])
+  })
+
+  it('splits the mix by moves, and is empty for nothing', () => {
+    const a = [...moves(6, 0.05, 0.95, 400), ...moves(4, 0.6, 1, 200, 2400).slice(1).map(x => ({ ...x }))]
+    const t = strokeTypes(a)
+    const mix = strokeMix(t)
+    expect(mix.full + mix.shaft + mix.head).toBeCloseTo(1)
+    expect(mix.full).toBeGreaterThan(mix.head)
+    expect(strokeTypes([])).toEqual({ spans: [], counts: { full: 0, shaft: 0, head: 0 }, depth: 0 })
+    expect(strokeMix(strokeTypes([]))).toEqual({ full: 0, shaft: 0, head: 0 })
+  })
+
+  it('gives each column the kind that fills most of it', () => {
+    const spans = [{ start: 0, end: 3000, kind: 'full' as const }, { start: 3000, end: 4000, kind: 'head' as const }, { start: 4000, end: 10_000, kind: 'hold' as const }]
+    // 2.4 s columns: the second has 0.6 s full, 1 s head, 0.8 s hold.
+    expect(kindColumns(spans, 5, 12_000)).toEqual(['full', 'head', 'hold', 'hold', 'hold'])
+    // Past the script's end, nothing.
+    expect(kindColumns(spans, 6, 12_000).at(-1)).toBeNull()
+    expect(kindColumns([], 3, 1000)).toEqual([null, null, null])
+  })
+})
+
+describe('pace', () => {
+  it('counts strokes a minute along the script, its peak where it is busiest', () => {
+    // 60 a minute for two minutes, then 180 a minute for one.
+    const a = [...strokes(120, 1000), ...strokes(180, 333.33, 120_000)]
+    const d = 180_000
+    const series = paceSeries(a, 180, d, 10_000)
+    expect(series[30]).toBeCloseTo(60, -1)
+    expect(series[160]).toBeCloseTo(180, -1)
+    const peak = pacePeak(series, d)!
+    expect(peak.spm).toBeGreaterThan(170)
+    expect(peak.at).toBeGreaterThan(120_000)
+  })
+
+  it('reads the start and end at full count, and nothing outside the script', () => {
+    // Strokes from 30 s to 89.5 s, a point a second over 100 s.
+    const a = strokes(60, 1000, 30_000)
+    const series = paceSeries(a, 100, 100_000, 10_000)
+    expect(series[0]).toBeNull()
+    expect(series[95]).toBeNull()
+    expect(series[30]).toBeCloseTo(60, -1)
+    expect(series[88]).toBeCloseTo(60, -1)
+  })
+
+  it('has no peak when nothing moves', () => {
+    const still = [{ at: 0, pos: 0.5 }, { at: 60_000, pos: 0.5 }]
+    expect(pacePeak(paceSeries(still, 50, 60_000), 60_000)).toBeNull()
+    expect(paceSeries([], 4, 1000)).toEqual([null, null, null, null])
+  })
+})
+
+describe('lanes', () => {
+  it('leaves out rows with nothing to show', () => {
+    const a = strokes(30, 1000)
+    const an = analyseCard(a)
+    const have = laneData(a, 0, an.types, an.stats.strokes)
+    expect(have).toEqual({ position: true, speed: true, type: true, pace: true, axes: false })
+    const all = CARD_LANES.map(l => ({ id: l.id, on: true }))
+    expect(activeLanes(all, have)).toEqual(['position', 'speed', 'type', 'pace'])
+    expect(activeLanes(all, laneData(a, 3, an.types, an.stats.strokes))).toContain('axes')
+    // Holding still all through: the motion, but no stroke type or pace.
+    const still = [{ at: 0, pos: 0.5 }, { at: 60_000, pos: 0.5 }]
+    const sa = analyseCard(still)
+    expect(activeLanes(all, laneData(still, 0, sa.types, sa.stats.strokes))).toEqual(['position', 'speed'])
+    // Switched off stays off, and order is the user's.
+    expect(activeLanes([{ id: 'pace', on: true }, { id: 'position', on: false }, { id: 'type', on: true }], have)).toEqual(['pace', 'type'])
+  })
+
+  it('stacks rows: each its least, the rest by weight up to its most', () => {
+    const { rects, squeezed } = stackLanes({ x: 0, y: 100, w: 500, h: 200 }, [
+      { weight: 3, min: 30, max: Infinity },
+      { weight: 1, min: 10, max: 20 },
+      { weight: 1, min: 20, max: 60 },
+    ], 10)
+    expect(squeezed).toBe(false)
+    expect(rects[1].h).toBe(20)
+    expect(rects[0].h).toBeGreaterThan(rects[2].h)
+    expect(rects[0].y).toBe(100)
+    expect(rects[2].y + rects[2].h).toBe(300)
+    for (let i = 1; i < rects.length; i++)
+      expect(rects[i].y).toBe(rects[i - 1].y + rects[i - 1].h + 10)
+  })
+
+  it('centres rows that are all at their most', () => {
+    const { rects } = stackLanes({ x: 0, y: 0, w: 10, h: 100 }, [{ weight: 1, min: 10, max: 20 }], 4)
+    expect(rects[0]).toEqual({ x: 0, y: 40, w: 10, h: 20 })
+  })
+
+  it('squeezes the rows that can give most, keeping the motion near its least', () => {
+    const { rects, squeezed } = stackLanes({ x: 0, y: 0, w: 10, h: 80 }, [
+      { weight: 3, min: 34, max: Infinity, floor: 30 },
+      { weight: 1, min: 28, max: 120, floor: 14 },
+      { weight: 1, min: 20, max: 30, floor: 6, gap: 2 },
+    ], 6)
+    expect(squeezed).toBe(true)
+    expect(rects[0].h).toBeGreaterThanOrEqual(30)
+    expect(rects[2].y - (rects[1].y + rects[1].h)).toBe(2)
+    expect(rects[2].y + rects[2].h).toBeLessThanOrEqual(80)
+  })
+})
+
+describe('numbers', () => {
+  it('shows the picked ones in their order, the mix as shares naming its kinds', () => {
+    const a = [...moves(6, 0.05, 0.95, 400), ...moves(4, 0.6, 1, 200, 2400).slice(1)]
+    const cells = statCells(['mix', 'avgSpeed', 'duration', 'axes'], analyseCard(a), 3)
+    expect(cells.map(c => c.id)).toEqual(['duration', 'avgSpeed', 'mix', 'axes'])
+    const mix = cells.find(c => c.mix)!
+    expect(mix.label).toBe('full · head')
+    expect(mix.mix!.reduce((n, p) => n + p.pct, 0)).toBe(100)
+    expect(cells.find(c => c.id === 'axes')?.value).toBe('3')
+  })
+
+  it('has a dash for a mix or peak there is none of', () => {
+    const cells = statCells(['mix', 'peakPace'], analyseCard([]), 1)
+    expect(cells.map(c => c.value)).toEqual(['–', '–'])
+  })
+
+  it('rounds shares to whole percentages adding up to 100', () => {
+    expect(wholePercents([1 / 3, 1 / 3, 1 / 3])).toEqual([34, 33, 33])
+    expect(wholePercents([0.705, 0.17, 0.125])).toEqual([71, 17, 12])
+  })
+
+  it('fits a row: as big as all fit, else as many as fit at the smallest', () => {
+    const at = (size: number) => [size * 3, size * 3, size * 3]
+    expect(fitRow(at, 100, 20, 10, 5)).toEqual({ size: 10, count: 3 })
+    expect(fitRow(at, 200, 20, 10, 5)).toEqual({ size: 20, count: 3 })
+    expect(fitRow(at, 70, 20, 10, 5)).toEqual({ size: 10, count: 2 })
+    expect(fitCount([10, 10, 10], 25, 5)).toBe(2)
+    expect(fitCount([], 25, 5)).toBe(0)
   })
 })
 
@@ -229,24 +475,6 @@ describe('speedMix', () => {
   })
 })
 
-describe('busiestWindow', () => {
-  it('finds the stretch that moves the most', () => {
-    const a = [...strokes(20, 2000), ...strokes(20, 500, 40_000), ...strokes(20, 2000, 50_000)]
-    const w = busiestWindow(a, 8000)!
-    expect(w.start).toBeGreaterThanOrEqual(39_000)
-    expect(w.end).toBeLessThanOrEqual(51_000)
-    expect(w.end - w.start).toBe(8000)
-  })
-
-  it('takes the whole script when it is shorter than the window', () => {
-    expect(busiestWindow(strokes(2, 1000), 20_000)).toEqual({ start: 0, end: 1500 })
-  })
-
-  it('is null when nothing moves', () => {
-    expect(busiestWindow([{ at: 0, pos: 0.5 }, { at: 30_000, pos: 0.5 }, { at: 60_000, pos: 0.5 }], 10_000)).toBeNull()
-  })
-})
-
 describe('words and numbers', () => {
   it('formats lengths', () => {
     expect(formatDuration(0)).toBe('0:00')
@@ -317,20 +545,6 @@ describe('fitting text', () => {
 })
 
 describe('layout', () => {
-  it('stacks the axis rows under the heatmap', () => {
-    const { hero, rows } = stackRows({ x: 0, y: 100, w: 1000, h: 200 }, 3, 12, 6, 80)
-    expect(rows).toHaveLength(3)
-    expect(hero.h).toBe(200 - 3 * 18)
-    expect(rows[0].y).toBe(hero.y + hero.h + 6)
-    expect(rows[2].y + rows[2].h).toBe(300)
-  })
-
-  it('shrinks the rows rather than the heatmap below its minimum', () => {
-    const { hero, rows } = stackRows({ x: 0, y: 0, w: 100, h: 100 }, 4, 20, 8, 70)
-    expect(hero.h).toBeGreaterThanOrEqual(70)
-    expect(rows[3].y + rows[3].h).toBeLessThanOrEqual(100)
-  })
-
   it('puts time ticks on round steps', () => {
     expect(timeTicks(223_000, 8)).toEqual([0, 30_000, 60_000, 90_000, 120_000, 150_000, 180_000, 210_000])
     // Not one right up against the end.

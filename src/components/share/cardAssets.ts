@@ -15,11 +15,9 @@ const FONTS = [
   '600 16px Geist',
   '700 16px Geist',
   '800 16px Geist',
+  '650 16px Geist',
   '400 16px "Geist Mono"',
   '500 16px "Geist Mono"',
-  '500 16px Fredoka',
-  '600 16px Fredoka',
-  '700 16px Fredoka',
 ]
 
 /** Wait for the card's fonts, but not forever: offline, the fallbacks will do. */
@@ -109,16 +107,17 @@ let cached: Promise<CardAssets> | null = null
 /** Fonts and marks, loaded once. */
 export function loadCardAssets(): Promise<CardAssets> {
   cached ??= (async () => {
-    const stickerPic = fetch(logoUrl('sly-grin', true, true)).then(r => r.text()).then(t => svgPic(t, 480)).catch(() => null)
+    // The plain tile, not the sticker: at the size of a small mark drips are noise.
+    const iconPic = fetch(logoUrl('sly-grin')).then(r => r.text()).then(t => svgPic(t, 256)).catch(() => null)
     // The logo's own pink on every look: its pale rim reads on dark cards,
-    // on Candy's pink and over a frame alike, where the night colouring's
-    // dark letters sank into the card.
-    const [, wordmark, sticker] = await Promise.all([
+    // on paper and over a frame alike, where the night colouring's dark
+    // letters sank into the card.
+    const [, wordmark, icon] = await Promise.all([
       loadCardFonts(),
       svgPic(wordmarkFor('sly-grin'), 1600),
-      stickerPic,
+      iconPic,
     ])
-    return { wordmark, sticker }
+    return { wordmark, icon }
   })()
   return cached
 }

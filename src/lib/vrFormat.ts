@@ -152,6 +152,68 @@ export function oneEyeRect(name: string, w: number, h: number, vr = false): Fram
   return { sx: 0, sy: 0, sw: w, sh: h }
 }
 
+/** What is known of a video's VR view: as the user left it for this video, else null to work it out. */
+export interface VrHint {
+  layout?: VrLayout | null
+  /** An id from VR_FORMATS. */
+  format?: string | null
+  eye?: VrEye | null
+  /**
+   * The user said so (the VR view is on for it): believed whatever shape the
+   * frame is. Without it a name that says VR is only believed of a frame
+   * shaped like VR (vrShaped): "360" in a flat video's title says nothing.
+   */
+  sure?: boolean
+}
+
+/**
+ * A frame shaped like VR: 2:1 (two square eyes side by side, or one 360°
+ * picture), square (two 360° eyes stacked), 1:2 (two 180° eyes stacked), or
+ * big enough (3000 wide and up) that a flat video seldom is.
+ */
+export function vrShaped(w: number, h: number): boolean {
+  if (w <= 0 || h <= 0)
+    return false
+  const a = w / h
+  return (a > 1.85 && a < 2.15) || (a > 0.95 && a < 1.05) || (a > 0.45 && a < 0.55) || w >= 3000
+}
+
+/** About this much of the view across (degrees) looks like a flat picture: a little wider than a phone camera's. */
+const FLAT_FOV = 100
+/** Never taller than this against its width, so a picture box of any shape still has the middle of the eye. */
+const FLAT_MIN_ASPECT = 0.75
+
+/**
+ * The part of a frame a share card shows as a plain picture. A flat video:
+ * all of it. A VR one: one eye (the left half of side by side, unless the
+ * user picked the right eye for it; the top of top-bottom), and of that eye
+ * only the middle, about FLAT_FOV degrees across: the whole of a 180° eye is
+ * a fisheye bulge, its middle looks like any other picture. That is about
+ * 55% of a 180° eye's width, a quarter of a 360° one. Up and down it keeps
+ * the middle, as tall as FLAT_MIN_ASPECT allows; the card crops it to each
+ * box's shape from there.
+ */
+export function flatPictureRect(name: string, w: number, h: number, vr: VrHint | null): FrameRect {
+  if (!vr)
+    return { sx: 0, sy: 0, sw: w, sh: h }
+  const layout = vr.layout ?? frameLayout(name, w, h, true)
+  let eye: FrameRect
+  if (layout === 'tb')
+    eye = { sx: 0, sy: 0, sw: w, sh: h / 2 }
+  else if (layout === 'sbs')
+    eye = { sx: vr.eye === 'right' ? w / 2 : 0, sy: 0, sw: w / 2, sh: h }
+  else
+    eye = { sx: 0, sy: 0, sw: w, sh: h }
+  const format = VR_FORMATS.find(f => f.id === vr.format)
+    ?? VR_FORMATS.find(f => f.id === guessVrFormat(name))
+    // Two 360° eyes stacked make a square frame.
+    ?? (layout === 'tb' && looksTbBySize(w, h) === 'eq360' ? vrFormat('eq360') : vrFormat(DEFAULT_VR_FORMAT))
+  const share = Math.min(0.6, Math.max(0.25, FLAT_FOV / format.fov))
+  const sw = eye.sw * share
+  const sh = Math.min(eye.sh, sw / FLAT_MIN_ASPECT)
+  return { sx: eye.sx + (eye.sw - sw) / 2, sy: eye.sy + (eye.sh - sh) / 2, sw, sh }
+}
+
 /**
  * Top-bottom VR by its shape: two 360° eyes (2:1 each) stack into a square,
  * two 180° ones (1:1) into a 1:2 frame. Only big ones: a flat video is never

@@ -134,13 +134,19 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 - **Record a session as a script.** **Shift+C** records what the device does,
   whatever drives it (manual, music, a programme, a plugin), and saves it as a
   `.funscript`, timed to the video if one was playing.
-- **Share cards.** A picture of a script to post with it: the strokes
-  themselves coloured by speed (playhound's own scale, or funscript.io's,
-  OpenFunScripter's or EroScripts'), a row per extra axis, chapters, length,
-  actions and speeds, a still from the video behind it, and one big picture or
-  four picked from a timeline. Three looks (Forum, Candy, Poster), banner or
-  tall; copy it or save it next to the video. The share button is on every
-  scripted video in the library.
+- **Share cards.** A picture of a script to post with it. Stack the rows you
+  want, in your order: the motion itself coloured by speed (playhound's own
+  scale, or funscript.io's, OpenFunScripter's or EroScripts'), a plain speed
+  strip, the stroke type (full, shaft or head strokes, and holds), the pace in
+  strokes a minute with its peak, and a row per extra axis; chapters go on the
+  time line. Pick the numbers (length, actions, strokes, speeds, pace, the
+  stroke mix, depth, how much it moves, axes), the title, the scripter, a few
+  tags as pills, and playhound's name drawn, as a plain wordmark or as a small
+  mark. Four looks (Forum, Chart, Paper for light themes, Poster) in banner,
+  medium or tall, all sized for a forum post; a still from the video behind it,
+  and one big picture or four picked from a timeline (one eye's middle for VR).
+  Copy it or save it next to the video. The share button is on every scripted
+  video in the library.
 - **Subtitles and tags.** `.srt`, `.vtt` and `.ass` files next to a video are
   picked up (**V** turns them on). Tag videos yourself, or filter by the tags
   playhound works out from the scripts: pace, intensity, length, multi-axis, VR.
