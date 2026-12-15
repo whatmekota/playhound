@@ -8,6 +8,7 @@ import ThanksCard from '~/components/thanks/ThanksCard.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { useFunscript } from '~/composables/useFunscript'
 import { analyseActions, scriptAnalysisKey } from '~/composables/useScriptAnalysis'
+import { videoFolder } from '~/composables/useScriptSave'
 import { useSoundtrack } from '~/composables/useSoundtrack'
 import { toast } from '~/composables/useToast'
 import { AXIS_PRIORITY } from '~/lib/axisMap'
@@ -179,7 +180,7 @@ function pick(s: ScriptFile) {
 }
 
 async function loadManually() {
-  const { scripts: files, refused } = splitPickedScripts(await openScriptFiles())
+  const { scripts: files, refused } = splitPickedScripts(await openScriptFiles(await videoFolder(playback.currentFile)))
   if (refused.length) {
     const names = refused.slice(0, 3).map(f => f.name).join(', ') + (refused.length > 3 ? ` and ${refused.length - 3} more` : '')
     toast.error(refused.length === 1 ? 'Not a funscript' : `${refused.length} files are not funscripts`, {

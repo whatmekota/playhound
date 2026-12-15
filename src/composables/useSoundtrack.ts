@@ -4,7 +4,7 @@ import type { SoundtrackFailure } from '~/lib/soundtrack'
 import { computed, effectScope, markRaw, reactive, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import { createAnalysedGrid } from '~/lib/beatTrack'
 import { musicFunscript, musicScript } from '~/lib/musicScript'
-import { saveFile } from '~/lib/saveFile'
+import { saveTextAs } from '~/lib/scriptFiles'
 import {
   analyseFileInWorker,
   analyseInWorker,
@@ -24,6 +24,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { sourceOf, useScriptStore } from '~/stores/scriptStore'
 import { countMoment } from './achievementEvents'
 import { useFunscript } from './useFunscript'
+import { saveScriptBeside, videoFolder } from './useScriptSave'
 import { toast } from './useToast'
 
 export type SoundtrackStatus = 'idle' | 'decoding' | 'analysing' | 'ready' | 'failed'
@@ -279,14 +280,37 @@ function install() {
     return !!g?.parsed && scripts.scripts.some(s => toRaw(sourceOf(s)) === g.parsed)
   })
 
+  /** Save the script made from the music where the user picks: the dialog opens in the video's folder. */
   async function saveScript() {
     const g = generated.value
     if (!g)
       return
     try {
-      const r = await saveFile(new Blob([g.json], { type: 'application/json' }), g.filename, { dialog: false })
-      if (r.kind === 'saved')
-        toast.success('Script saved', { detail: r.name, icon: 'i-carbon-save' })
+      const r = await saveTextAs(g.json, g.filename, await videoFolder(playback.currentFile))
+      if (r.kind === 'file' || r.kind === 'saved')
+        toast.success('Script saved', { detail: r.kind === 'file' ? r.file.name : r.name, icon: 'i-carbon-save' })
+    }
+    catch (err) {
+      toast.error('Could not save the script', { detail: (err as Error)?.message })
+    }
+  }
+
+  /**
+   * Save it straight beside the video, no dialog: into the video's folder in
+   * the library, under the video's name, so it loads by itself next time
+   * (never over a script that's there: a number is added). Where playhound
+   * can't write there, the dialog opens instead.
+   */
+  async function saveScriptHere() {
+    const g = generated.value
+    if (!g)
+      return
+    try {
+      const r = await saveScriptBeside(playback.currentFile, g.filename, g.json)
+      if (r.kind === 'beside')
+        toast.success('Saved beside the video', { detail: r.file.name, icon: 'i-carbon-save' })
+      else if (r.kind === 'file' || r.kind === 'saved')
+        toast.success('Script saved', { detail: r.kind === 'file' ? r.file.name : r.name, icon: 'i-carbon-save' })
     }
     catch (err) {
       toast.error('Could not save the script', { detail: (err as Error)?.message })
@@ -300,6 +324,7 @@ function install() {
     analyseCurrent,
     makeScript,
     saveScript,
+    saveScriptHere,
     making,
     generated,
     generatedLoaded,
