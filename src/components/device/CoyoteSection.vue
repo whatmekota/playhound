@@ -33,6 +33,10 @@ const mapping = computed({
   get: () => s.value.mapping,
   set: (m: CoyoteMapping) => co.setMapping(m),
 })
+const swap = computed({
+  get: () => !!s.value.swap,
+  set: (on: boolean) => co.setSwap(on),
+})
 
 const maxA = computed({
   get: () => s.value.maxA,
@@ -230,6 +234,12 @@ function stop() {
       <UiSegmented v-model="mapping" :options="MAPPINGS" size="xs" block />
       <span class="hint">{{ MAPPINGS.find(m => m.value === mapping)?.title }}. Pulses get faster as the strokes do.</span>
     </div>
+
+    <UiSwitch
+      v-model="swap"
+      label="Swap A and B"
+      hint="What A would get goes to B, and back. Each channel keeps its own max. Changes over smoothly."
+    />
 
     <div class="text-[12px] px-2.5 rounded-[var(--radius-sm)] bg-surface-950/60 flex gap-2 min-h-8 items-center">
       <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="DOT[stateLine.tone]" />

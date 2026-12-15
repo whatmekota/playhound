@@ -13,13 +13,17 @@ import {
   mixForPoint,
   MOVING,
   outputProblem,
+  quietHolds,
   RESTIM_RANGES,
   SILENCE,
   START_SEC,
   startDuration,
   stepLevel,
   stepStill,
+  stepSwap,
   STILL_FADE_SEC,
+  SWAP_SEC,
+  swapMix,
   targetLevel,
   threePhaseMix,
 } from '~/lib/estim'
@@ -87,6 +91,42 @@ describe('mixFor', () => {
   it('clamps positions outside 0–1', () => {
     expect(mixFor('balance', -3)).toEqual(mixFor('balance', 0))
     expect(mixFor('threephase', 7)).toEqual(mixFor('threephase', 1))
+  })
+})
+
+describe('left and right swapped', () => {
+  it('swaps the two channels', () => {
+    const m = mixFor('threephase', 0.9)
+    expect(swapMix(m, 0)).toBe(m)
+    expect(swapMix(m, 1)).toEqual({ left: m.right, right: m.left })
+  })
+
+  it('crossfades: each channel a blend of the two, never louder than the louder', () => {
+    for (const mapping of ['threephase', 'balance'] as const) {
+      for (const pos of [0, 0.2, 0.5, 0.8, 1]) {
+        const m = mixFor(mapping, pos)
+        const top = Math.max(amplitude(m.left), amplitude(m.right))
+        for (let k = 0; k <= 1; k += 0.05) {
+          const x = swapMix(m, k)
+          expect(amplitude(x.left)).toBeLessThanOrEqual(top + 1e-9)
+          expect(amplitude(x.right)).toBeLessThanOrEqual(top + 1e-9)
+        }
+      }
+    }
+  })
+
+  it('takes SWAP_SEC to swap, and as long to swap back, a step at a time', () => {
+    let k = 0
+    const seen: number[] = []
+    for (let t = 0; t < SWAP_SEC + 0.1; t += 0.025) {
+      k = stepSwap(k, true, 0.025)
+      seen.push(k)
+    }
+    expect(seen.findIndex(v => v >= 1) * 0.025).toBeCloseTo(SWAP_SEC - 0.025, 5)
+    for (let i = 1; i < seen.length; i++)
+      expect(seen[i]! - seen[i - 1]!).toBeLessThanOrEqual(0.025 / SWAP_SEC + 1e-9)
+    expect(stepSwap(1, false, SWAP_SEC / 2)).toBeCloseTo(0.5)
+    expect(stepSwap(Number.NaN, true, 0)).toBe(1)
   })
 })
 
@@ -212,6 +252,30 @@ describe('isLive', () => {
     expect(isLive(1000, 1000 + LIVE_MS)).toBe(true)
     expect(isLive(1000, 1000 + LIVE_MS + 1)).toBe(false)
     expect(isLive(Number.NEGATIVE_INFINITY, 0)).toBe(false)
+  })
+})
+
+describe('quietHolds (after a break in the video)', () => {
+  const at = (playing: boolean, readAt: number) => ({ ms: 0, rate: 1, playing, at: readAt })
+
+  it('holds while the video is followed but has not played since the break', () => {
+    // A seek: the player still reads the clock every frame, seeking or about to play.
+    expect(quietHolds(1000, 1010, at(false, 1005))).toBe(true)
+    // Read playing, but before the break.
+    expect(quietHolds(1000, 1010, at(true, 990))).toBe(true)
+    // Another video, loading for a while: still read, still not playing.
+    expect(quietHolds(1000, 4000, at(false, 3990))).toBe(true)
+  })
+
+  it('ends once the video plays after the break', () => {
+    expect(quietHolds(1000, 1030, at(true, 1020))).toBe(false)
+  })
+
+  it('ends when no video is followed any more (paused, ended, closed)', () => {
+    expect(quietHolds(1000, 1000 + LIVE_MS, at(false, 1000))).toBe(true)
+    expect(quietHolds(1000, 1001 + LIVE_MS, at(false, 1000))).toBe(false)
+    // Never a video at all: nothing to wait for.
+    expect(quietHolds(1000, 1010, at(false, Number.NEGATIVE_INFINITY))).toBe(false)
   })
 })
 

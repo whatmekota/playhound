@@ -807,8 +807,14 @@ condition. Turn the box down before you start and raise it slowly.
   seconds (longer if you set a longer fade-in), and the volume never rises
   faster than 10% of full scale a second.
 - **A limit you set.** Nothing goes above it, whatever drives the stroke.
-- **Fades out fast** (under half a second) on pause, stop, or when nothing
-  moves the stroke. The intensity knob and edges turn it down too.
+- **Fades out fast** (under half a second) on stop, or when nothing moves
+  the stroke. The intensity knob and edges turn it down too.
+- **Goes quiet at every break in the video.** A seek, a pause, the end, or
+  another video (or none) fades it to silence within a few hundredths of a
+  second, before the stim track or the stroke jumps: a jump played out loud
+  is a pop or a crackle through the box. It stays silent until the video
+  plays again, then fades in from silence as after Start, never straight
+  back to where it was. An A–B loop's jump back counts as a seek.
 - **Fades out when the stroke holds still**, after two seconds by default
   (or the time you set, or never), and back in when it moves: a script
   resting at the bottom is a place, not silence.
@@ -818,16 +824,24 @@ condition. Turn the box down before you start and raise it slowly.
   carrier, 600–1200 Hz, digitalparkinglot's restim settings). They only
   shape the e-stim signal, never a device, and your volume and limit still
   cap them. restim's pulse scripts aren't played yet.
-- **Stim tracks**: an audio file made for your box, next to the video in
-  the same folder, plays on the e-stim output in step with the video, in
-  place of the signal made from the stroke. A name that says so is used by
-  itself (`Clip.estim.mp3`, `Clip (e-stim).wav`, `Clip_stim.flac`); a file
-  only named like the video (`Clip.mp3`) is offered first, as it could be
-  the soundtrack. Pick another, none, or any file under **Stim track** in
-  the e-stim panel; the choice is remembered per video. It pauses, jumps
+- **Stim tracks** (an **Audio track** in the panel): an audio file made
+  for your box, next to the video in the same folder, plays on the e-stim
+  output in step with the video, in place of the signal made from the
+  stroke. There's nothing to load: playhound finds the video's scripts and
+  its audio track by itself. A name that says so is used by itself
+  (`Clip.estim.mp3`, `Clip (e-stim).wav`, `Clip_stim.flac`); a file only
+  named like the video (`Clip.mp3`) is offered first, as it could be the
+  soundtrack. Under **Plays** in the e-stim panel, choose **Scripts** (the
+  signal made live from the funscripts) or an **Audio track**, or
+  **Other file…** for one of your own; the choice is remembered per video. It pauses, jumps
   and changes speed with the video, and the volume, limit, fades, knob,
   edges and panic hold for it as for the signal. It isn't listed in the
   library by itself.
+- **Swap left and right**, for a stim track (or a box) with its channels the
+  other way round: composers don't agree on which is which, and rewiring is
+  a pain. It applies to stim tracks and the signal made here alike, is
+  remembered, and changes over smoothly (a half-second crossfade, never
+  louder than the louder channel), so flipping it mid-track makes no pop.
 - **Panic** cuts it to silence at once, and it stays off until you press
   Start again. Unplugging its output does the same.
 - **Its own output.** It refuses the system's default output, where the
@@ -856,6 +870,13 @@ since the box takes one connection at a time.
   five seconds. Turn a wheel down and playhound keeps it there.
 - **Silent when nothing moves**, on pause or stop. The intensity knob and
   edges turn it down; the knob past 100% doesn't make it stronger.
+- **Swap A and B** moves what each channel gets to the other, as a short
+  crossfade. Each channel keeps its own max, which belongs to the
+  electrodes on it.
+- **Quiet at every break in the video**, as e-stim audio is: a seek, the end
+  or another video silences the waveform from the next update, and it fades
+  back in from silence once the video plays. The strengths stay where they
+  are.
 - **Panic, a lost link, or playhound closing or going out of sight** set both
   channels to 0 at once.
 

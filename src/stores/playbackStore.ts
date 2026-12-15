@@ -16,6 +16,7 @@ import type { ExternalClock, ExternalSample, MediaClock } from '~/lib/externalCl
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { quietStim } from '~/composables/stimQuiet'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useFunscript } from '~/composables/useFunscript'
 import { proxiedStream } from '~/composables/useStreams'
@@ -156,6 +157,9 @@ export const usePlaybackStore = defineStore('playback', () => {
   const loading = ref(false)
   /** Bumped on every track change, for transitions and now-playing cards. */
   const trackSeq = ref(0)
+  // Another video, or none: e-stim goes quiet, and stays so until the new
+  // one plays (stimQuiet). The old one's stim track and stroke stop mid-sound.
+  watch(trackSeq, () => quietStim(), { flush: 'sync' })
   /** Set while something else owns "next" (see PlaybackTakeover). */
   const takeover = shallowRef<PlaybackTakeover | null>(null)
   /** The video playing in another app that playhound follows, if one is (playExternal). */

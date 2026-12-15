@@ -9,6 +9,7 @@ import { useCoyote } from '~/composables/useCoyote'
 import { useEstim } from '~/composables/useEstim'
 import { KEYS } from '~/lib/persist'
 import { useSafetyStore } from '~/stores/safetyStore'
+import { useStimTrackStore } from '~/stores/stimTrackStore'
 
 beforeEach(() => {
   localStorage.clear()
@@ -72,6 +73,62 @@ describe('e-stim audio section', () => {
     expect(estim.settings.value.volume).toBeCloseTo(0.4)
     estim.setCeiling(0.2)
     expect(estim.settings.value.volume).toBeCloseTo(0.2)
+  })
+})
+
+describe('what plays: the scripts, or an audio track', () => {
+  it('reads as found by itself: Scripts, or the Audio track found next to the video', async () => {
+    const tracks = useStimTrackStore()
+    tracks.load('Clip.mp4', [{ file: new File(['x'], 'Clip.estim.mp3'), kind: 'stim' }])
+    const w = await openSection()
+    const select = w.findAll('select').find(s => s.findAll('option').some(o => o.text().startsWith('Scripts')))!
+    expect(select.element.closest('label')!.textContent).toContain('Plays')
+    expect(select.findAll('option').map(o => o.text())).toEqual(['Scripts: made live from the funscripts', 'Audio track: Clip.estim.mp3'])
+    // The one found plays, and says it was found.
+    expect((select.element as HTMLSelectElement).selectedIndex).toBe(1)
+    expect(w.text()).toContain('Found next to the video')
+    expect(w.text()).not.toMatch(/Stim track|None: follow the stroke/)
+
+    // Scripts chosen: made from them, and the track is still there to pick.
+    select.element.selectedIndex = 0
+    await select.trigger('change')
+    await nextTick()
+    expect(tracks.current).toBeNull()
+    expect(w.text()).toContain('Made as it plays from the scripts found with the video')
+    w.unmount()
+  })
+
+  it('with no audio track, says there is nothing to load', async () => {
+    useStimTrackStore().load('Clip.mp4', [])
+    const w = await openSection()
+    expect(w.text()).toContain('Nothing to load')
+    w.unmount()
+  })
+})
+
+describe('swapping left and right', () => {
+  it('is a switch in the e-stim section, remembered', async () => {
+    const w = await openSection()
+    const sw = w.find('[role="switch"][aria-label="Swap left and right"]')
+    expect(sw.exists()).toBe(true)
+    expect(sw.attributes('aria-checked')).toBe('false')
+    await sw.trigger('click')
+    await nextTick()
+    expect(useEstim().settings.value.swapLR).toBe(true)
+    expect(JSON.parse(localStorage.getItem(KEYS.estim.key) ?? '{}').swapLR).toBe(true)
+    w.unmount()
+  })
+
+  it('is A and B in the Coyote section, remembered', async () => {
+    const w = mount(CoyoteSection, opts)
+    await w.find('header').trigger('click')
+    await nextTick()
+    const sw = w.find('[role="switch"][aria-label="Swap A and B"]')
+    expect(sw.exists()).toBe(true)
+    await sw.trigger('click')
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(KEYS.coyote.key) ?? '{}').swap).toBe(true)
+    w.unmount()
   })
 })
 

@@ -85,7 +85,7 @@ const ui = useUiStore()
 const safety = useSafetyStore()
 const hotkeys = useHotkeyStore()
 const director = useAutoDirector()
-const { attach, start, stop, onSeeked } = useVideoSync()
+const { attach, start, stop, onSeeking, onSeeked } = useVideoSync()
 const { checkLoop } = useLoopSection()
 const control = useSessionControlStore()
 const sessionActions = useSessionActions()
@@ -1396,6 +1396,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           @play="onPlay"
           @pause="onPause"
           @ended="onMediaEnded"
+          @seeking="onSeeking"
           @seeked="onVideoSeeked"
           @waiting="stalled = true"
           @canplay="stalled = false"

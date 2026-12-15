@@ -192,14 +192,51 @@ describe('useCoyote', () => {
     expect(fake.box.writes.length).toBe(n)
   })
 
-  it('remembers the max and the mapping, never whether it was on', async () => {
+  it('remembers the max, the mapping and the swap, never whether it was on', async () => {
     const { co } = await connected()
     co.setMax('a', 35)
     co.setMapping('split')
+    co.setSwap(true)
     await co.start()
     await vi.advanceTimersByTimeAsync(10)
     const saved = JSON.parse(localStorage.getItem(KEYS.coyote.key) ?? '{}')
-    expect(saved).toEqual({ maxA: 35, maxB: 20, mapping: 'split' })
+    expect(saved).toEqual({ maxA: 35, maxB: 20, mapping: 'split', swap: true })
+  })
+
+  it('swap A and B: the waveforms crossfade over, and each channel keeps its own strength', async () => {
+    const { co } = await connected()
+    co.setMax('b', 10)
+    await co.start()
+    // Balance with the stroke at the bottom: all A.
+    const hold = async (ms: number) => {
+      for (let t = 0; t < ms; t += 20) {
+        axisTap?.('L0', 0, 20)
+        await vi.advanceTimersByTimeAsync(20)
+      }
+    }
+    await hold(8000)
+    await vi.advanceTimersByTimeAsync(0)
+    const a = (w: Uint8Array) => Math.max(...w.slice(8, 12))
+    const b = (w: Uint8Array) => Math.max(...w.slice(16, 20))
+    const before = fake.b0s().at(-1)!
+    expect(a(before)).toBeGreaterThan(90)
+    expect(b(before)).toBe(0)
+    expect(fake.box).toMatchObject({ a: 20, b: 10 })
+
+    const n = fake.b0s().length
+    co.setSwap(true)
+    await hold(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    const after = fake.b0s().at(-1)!
+    expect(a(after)).toBe(0)
+    expect(b(after)).toBeGreaterThan(90)
+    // Over several updates, never a jump, never more than A had.
+    const steps = fake.b0s().slice(n)
+    for (let i = 1; i < steps.length; i++) {
+      expect(Math.abs(b(steps[i]!) - b(steps[i - 1]!))).toBeLessThanOrEqual(30)
+      expect(b(steps[i]!)).toBeLessThanOrEqual(a(before))
+    }
+    expect(fake.box).toMatchObject({ a: 20, b: 10 })
   })
 
   it('on Start, rises slowly to the max and never past it', async () => {
@@ -256,6 +293,43 @@ describe('useCoyote', () => {
     expect(since.every(w => w[0] === 0xB0 && isSilent(w))).toBe(true)
     // Once the box is at 0 it rests: nothing more goes out.
     expect(co.coyote.running).toBe(false)
+  })
+
+  it('a break in the video (a seek, the end, another video): silent from the next update, strengths kept, and back from silence once it plays', async () => {
+    const { co } = await connected()
+    const quiet = await import('~/composables/stimQuiet')
+    await co.start()
+    await strokeFor(8000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.box).toMatchObject({ a: 20, b: 20 })
+    const intensities = (ws: Uint8Array[]) => ws.flatMap(w => [...w.slice(8, 12), ...w.slice(16, 20)])
+    const loud = Math.max(...intensities(fake.b0s().slice(-10)))
+    expect(loud).toBeGreaterThan(50)
+
+    // A seek: the video is read but not playing for a moment, and the stroke jumps.
+    quiet.quietStim()
+    const n = fake.b0s().length
+    for (let t = 0; t < 400; t += 20) {
+      quiet.stimClock(90_000, 1, false)
+      axisTap?.('L0', 1, 20)
+      await vi.advanceTimersByTimeAsync(20)
+    }
+    const during = fake.b0s().slice(n)
+    expect(during.length).toBeGreaterThan(2)
+    expect(during.every(isSilent)).toBe(true)
+    // The strengths are the box's volume: they stay.
+    expect(fake.box).toMatchObject({ a: 20, b: 20 })
+
+    // It plays from there: the feeling fades back in from silence, as after Start.
+    const m = fake.b0s().length
+    for (let t = 0; t < 1000; t += 20) {
+      quiet.stimClock(90_000 + t, 1, true)
+      axisTap?.('L0', 0.5 - 0.5 * Math.cos((t / 1000) * Math.PI * 2), 20)
+      await vi.advanceTimersByTimeAsync(20)
+    }
+    const back = Math.max(...intensities(fake.b0s().slice(m)))
+    expect(back).toBeGreaterThan(0)
+    expect(back).toBeLessThan(loud * 0.4)
   })
 
   it('refuses to start while panicked', async () => {

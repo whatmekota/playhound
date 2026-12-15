@@ -22,13 +22,14 @@ import {
   SILENT_WAVE,
   STRENGTH_MAX,
 } from '~/lib/coyote'
-import { boxMoved, nextSpeedLevel, stepStim, STIM_OFF, strengthsOf, wavesFor, waveShare } from '~/lib/coyoteStim'
-import { isLive } from '~/lib/estim'
+import { boxMoved, nextSpeedLevel, stepStim, STIM_OFF, strengthsOf, swapWaves, wavesFor, waveShare } from '~/lib/coyoteStim'
+import { isLive, quietHolds, stepSwap } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { MISSING } from '~/lib/platform'
 import { createAxisModel } from '~/lib/recording'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { lastStimBreak, stimVideo } from './stimQuiet'
 import { addAxisListener } from './useTCode'
 
 /**
@@ -51,6 +52,13 @@ import { addAxisListener } from './useTCode'
  * - Stop, panic (coyotePanic, from useSafety), the page going out of sight,
  *   the link failing and closing all set both strengths to 0 with a silent
  *   waveform at once, then keep sending silence until the box says 0.
+ * - A break in the video (a seek, a pause, the end, another video or none;
+ *   stimQuiet) silences the waveform from the next update, as e-stim audio
+ *   goes quiet: silent until the video plays again, then the slow start from
+ *   silence. The strengths stay where they are: they are the box's volume,
+ *   and the waveform is what jumps with the video.
+ * - "Swap A and B" crossfades the waveforms between the channels (swapWaves);
+ *   the strengths and maxes stay with their channel, and the electrodes on it.
  * - The box's wheels: its B1 reports are its real strength, shown as is;
  *   turned down, that is the new top until the max slider moves. The box
  *   itself will not go past the soft limit, and the max is never raised
@@ -62,6 +70,8 @@ export interface CoyoteSettings {
   maxA: number
   maxB: number
   mapping: CoyoteMapping
+  /** A and B swapped: what A would get goes to B and back (swapWaves); each keeps its own max. */
+  swap: boolean
 }
 
 export const COYOTE_DEFAULT_MAX = 20
@@ -70,6 +80,7 @@ export const COYOTE_DEFAULTS: CoyoteSettings = {
   maxA: COYOTE_DEFAULT_MAX,
   maxB: COYOTE_DEFAULT_MAX,
   mapping: 'balance',
+  swap: false,
 }
 
 export type CoyoteStatus = 'unsupported' | 'idle' | 'connecting' | 'connected' | 'lost'
@@ -142,6 +153,11 @@ let quietTicks = 0
 let failures = 0
 let speed = 0
 let lastPos: number | null = null
+/** The last break in the video it went quiet for (lastStimBreak().seq), and since when the quiet holds (quietHolds; null: none). */
+let breakSeen = 0
+let quietFrom: number | null = null
+/** How far A and B are swapped now, 0–1: it follows the setting as a crossfade (stepSwap). */
+let swapK = 0
 
 const stroke = createAxisModel()
 let lastCommandAt = Number.NEGATIVE_INFINITY
@@ -245,7 +261,19 @@ function tick() {
     return
   }
   const s = settings().value
-  const live = isLive(lastCommandAt, now)
+  // A break in the video: the waveform silent from this update, and back
+  // from silence (ENV_START_SEC) once the video plays again.
+  const brk = lastStimBreak()
+  if (brk.seq !== breakSeen) {
+    breakSeen = brk.seq
+    quietFrom = brk.at
+    stim = { ...stim, env: 0, starting: false }
+    // The jump itself is no stroke: the speed counts from the new place.
+    lastPos = null
+  }
+  if (quietFrom !== null && !quietHolds(quietFrom, now, stimVideo()))
+    quietFrom = null
+  const live = quietFrom === null && isLive(lastCommandAt, now)
   stim = stepStim(stim, {
     armed: armed.value,
     panicked: safety?.panicked ?? false,
@@ -257,6 +285,7 @@ function tick() {
     boxB: sync.box?.b ?? null,
   }, dt)
   state.live = live
+  swapK = stepSwap(swapK, !!s.swap, dt)
   // The link is behind: skip this one rather than pile writes up. The next
   // carries everything again.
   if (inFlight > 0)
@@ -269,7 +298,7 @@ function send(now: number, mapping: CoyoteMapping, force = false) {
   speed = nextSpeedLevel(speed, lastPos, samples, B0_MS)
   lastPos = samples[samples.length - 1]!
   const on = armed.value && !force
-  const waves: { a: Wave, b: Wave } = on ? wavesFor(mapping, samples, speed, stim.env) : { a: SILENT_WAVE, b: SILENT_WAVE }
+  const waves: { a: Wave, b: Wave } = on ? swapWaves(wavesFor(mapping, samples, speed, stim.env), swapK) : { a: SILENT_WAVE, b: SILENT_WAVE }
   const plan = planStrength(sync, on ? strengthsOf(stim) : { a: 0, b: 0 }, now, { force })
   sync = plan.sync
   writeB0(encodeB0(plan.cmd, waves.a, waves.b)).then(() => {
@@ -629,6 +658,10 @@ export function useCoyote() {
       return false
     stoppedBy.value = null
     stim = STIM_OFF
+    // A break that came before it started is no reason to wait.
+    breakSeen = lastStimBreak().seq
+    quietFrom = null
+    swapK = s.value.swap ? 1 : 0
     unlisten ??= addAxisListener(onAxis)
     armed.value = true
     ensureLoop()
@@ -642,6 +675,11 @@ export function useCoyote() {
 
   function setMapping(m: CoyoteMapping) {
     s.value = { ...s.value, mapping: mappingOf(m) }
+  }
+
+  /** A and B swapped, or not: a crossfade while it runs, never a jump. */
+  function setSwap(on: boolean) {
+    s.value = { ...s.value, swap: !!on }
   }
 
   const connected = computed(() => state.status === 'connected')
@@ -673,5 +711,6 @@ export function useCoyote() {
     panic: coyotePanic,
     setMax,
     setMapping,
+    setSwap,
   }
 }

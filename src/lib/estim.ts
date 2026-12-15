@@ -114,6 +114,39 @@ export function amplitude(ch: ChannelMix): number {
   return Math.hypot(ch.c, ch.s)
 }
 
+// ─── Left and right swapped ──────────────────────────────────────────────────
+
+/**
+ * Stim tracks don't agree on which channel is which, and rewiring the box is
+ * a pain, so left and right can be swapped (the setting), for a stim track
+ * and for the signal made here alike. The swap crossfades over this long,
+ * even mid-track: each channel blends from what it had to what the other one
+ * had, so neither jumps (no pop) and neither gets louder than the louder of
+ * the two was (a blend of two signals never is). The master volume doesn't
+ * move.
+ */
+export const SWAP_SEC = 0.5
+
+/** Where a swap stands, 0 (as made) to 1 (swapped), one step of `dtSec` toward `swapped`. */
+export function stepSwap(k: number, swapped: boolean, dtSec: number): number {
+  const from = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : swapped ? 1 : 0
+  const dt = Math.max(0, Math.min(0.25, Number.isFinite(dtSec) ? dtSec : 0))
+  const step = dt / SWAP_SEC
+  return swapped ? Math.min(1, from + step) : Math.max(0, from - step)
+}
+
+/** `mix` with its channels `k` of the way to swapped (stepSwap): each channel a blend of the two. */
+export function swapMix(mix: StereoMix, k: number): StereoMix {
+  const w = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0
+  if (w === 0)
+    return mix
+  const blend = (own: ChannelMix, other: ChannelMix): ChannelMix => ({
+    c: (1 - w) * own.c + w * other.c,
+    s: (1 - w) * own.s + w * other.s,
+  })
+  return { left: blend(mix.left, mix.right), right: blend(mix.right, mix.left) }
+}
+
 // ─── restim's scripts ─────────────────────────────────────────────────────────
 
 /**
@@ -307,6 +340,46 @@ export const LIVE_MS = 300
 
 export function isLive(lastCommandAt: number, now: number): boolean {
   return Number.isFinite(lastCommandAt) && now - lastCommandAt <= LIVE_MS
+}
+
+// ─── Breaks in the video ──────────────────────────────────────────────────────
+
+/**
+ * At a break in the video (a seek, a pause, the end, another video or none),
+ * whatever drives the output jumps: a stim track to another spot or another
+ * file, the stroke and restim's scripts to wherever the video is now. Played
+ * as it comes, the jump is a pop or a crackle, and the box makes it louder.
+ * So the output goes quiet first: the master falls to silence within this
+ * long (one update's ramp), and nothing that would jump moves until it has
+ * (no seek, pause or new file for the track, no new mix). It then stays
+ * silent while the video doesn't play (quietHolds), and comes back with the
+ * usual start from silence (stepLevel, the user's fade-in), never at the
+ * level it left at.
+ */
+export const QUIET_MS = 60
+
+/** The video's clock as the script player last read it (composables/stimQuiet). */
+export interface VideoReading {
+  /** Where the video is, ms, and its rate. */
+  ms: number
+  rate: number
+  /** It plays (not paused, seeking or stalled). */
+  playing: boolean
+  /** When it was read, ms (performance.now()). */
+  at: number
+}
+
+/**
+ * Whether the quiet after a break at `since` (ms) still holds at `now`: while
+ * the script player follows the video (its clock is fresh, LIVE_MS) and the
+ * video hasn't played since. The video playing again ends it. So does the
+ * player no longer following one (paused, ended, closed): with no video
+ * playing, whatever moves the stroke next (the motion generator, a plugin)
+ * starts from silence like any other start.
+ */
+export function quietHolds(since: number, now: number, video: VideoReading): boolean {
+  const fresh = now - video.at <= LIVE_MS
+  return fresh && !(video.playing && video.at > since)
 }
 
 /**
