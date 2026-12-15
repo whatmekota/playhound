@@ -93,11 +93,15 @@ export async function shareFile(blob: Blob, name: string, title = 'Share'): Prom
   await PhApp.share({ name, mime: blob.type || 'application/octet-stream', data: await base64Of(blob), title })
 }
 
+/** A file is handed to the media server this much at a time. */
+const SAVE_PIECE = 8 * 1024 * 1024
+
 /**
  * Save a file where the user picks, through Android's Save as screen
  * (Downloads, Drive, any folder): no storage permission, and nothing is
  * written until they choose. The bytes go to the media server in pieces
- * (AndroidWritable), not over the bridge, so a big backup is no trouble.
+ * (AndroidWritable), not over the bridge, so a big backup is no trouble:
+ * a few MB a request, read from the Blob as they go, never all of it at once.
  * Resolves with the name it was saved under, or null when they backed out.
  */
 export async function saveFileAs(blob: Blob, name: string): Promise<{ name: string } | null> {
@@ -107,7 +111,8 @@ export async function saveFileAs(blob: Blob, name: string): Promise<{ name: stri
   const { AndroidWritable, PhFolders } = await import('./folders')
   const out = new AndroidWritable(picked.uri)
   try {
-    await out.write(blob)
+    for (let at = 0; at < blob.size; at += SAVE_PIECE)
+      await out.write(blob.slice(at, at + SAVE_PIECE))
     await out.close()
   }
   catch (err) {

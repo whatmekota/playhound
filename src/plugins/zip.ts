@@ -2,8 +2,11 @@
  * Just enough of a zip reader to unpack a plugin: stored and deflated
  * entries, read through the central directory, inflated with the browser's
  * own DecompressionStream. No zip64, no encryption, no spanning; a plugin
- * that needs those is doing something else.
+ * that needs those is doing something else. (A backup, hundreds of MB, is
+ * read a file at a time instead: lib/zip.)
  */
+
+import { inflate } from '~/lib/zip'
 
 const EOCD_SIG = 0x06054B50
 const CEN_SIG = 0x02014B50
@@ -14,31 +17,6 @@ const MAX_TOTAL = 64 * 1024 * 1024
 export interface ZipEntry {
   path: string
   data: Uint8Array
-}
-
-async function inflate(raw: Uint8Array): Promise<Uint8Array> {
-  const reader = new ReadableStream<Uint8Array>({
-    start(c) {
-      c.enqueue(raw)
-      c.close()
-    },
-  }).pipeThrough(new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>).getReader()
-  const parts: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done)
-      break
-    parts.push(value)
-    size += value.length
-  }
-  const out = new Uint8Array(size)
-  let p = 0
-  for (const part of parts) {
-    out.set(part, p)
-    p += part.length
-  }
-  return out
 }
 
 /** Every file in the archive (directories left out), paths with forward slashes. */

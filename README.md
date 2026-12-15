@@ -709,16 +709,20 @@ is wide enough for it.
   holds their settings. The install screen lists what a plugin asks for;
   official plugins (by whatmekota) carry a check mark. A plugin still runs
   inside playhound, so install only ones you trust.
-- **Backup:** **Export** saves one file with everything you made and set:
-  settings, playlists, bookmarks, clips and clip lists, stats, achievements,
-  rules, saved EroScripts views and hide rules, tags, notes and ratings,
-  script tweaks and takes, previews you picked, and your plugins' settings and
-  data (phthreads' matches, your own sounds…). **Import** brings it back on
-  another address, browser or computer, merged with what's there or replacing
-  it. The file holds your keys and sign-ins too (Handy, EroScripts, plugins), so
-  keep it to yourself. Not in it: the app lock's PIN, folder permissions (pick
-  the folder again), caches that are made again (thumbnails, scrub previews),
-  and the plugins themselves: get them again from Settings → Plugins and their
+- **Backup:** **Export** saves one file, `playhound-backup-<date>.zip`, with
+  everything you made and set: settings, playlists, bookmarks, clips and clip
+  lists, stats, achievements, rules, saved EroScripts views and hide rules,
+  tags, notes and ratings, script tweaks and takes, previews you picked, and
+  your plugins' settings and data (phthreads' matches, your own sounds,
+  playmate's models…). The panel shows how much each plugin keeps; plugin
+  files over 5 MB each (a 3D model, say) can be left out with a switch, which
+  starts on when they add up to more than 500 MB. **Import** brings it back
+  on another address, browser or computer, merged with what's there or
+  replacing it, and still reads the `.json` backups from before 2.4.7. The
+  file holds your keys and sign-ins too (Handy, EroScripts, plugins), so keep
+  it to yourself. Not in it: the app lock's PIN, folder permissions (pick the
+  folder again), caches that are made again (thumbnails, scrub previews), and
+  the plugins themselves: get them again from Settings → Plugins and their
   settings and data are waiting for them.
 - **Library:** one folder or several (a collection split across drives),
   search (`tag:name`, `creator:name` and `type:audio` too), filter chips, tags and
