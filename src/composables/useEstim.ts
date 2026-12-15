@@ -17,6 +17,11 @@
  *   Under it, a track's restim volume script, or else the fade while the
  *   stroke holds still (stepStill), only ever takes it down.
  *
+ * Left and right can be swapped (swapLR), for a stim track made the other
+ * way round, or a box wired so: a crossfade (lib/estim SWAP_SEC), the
+ * carrier's mix swapped in the tick and the track's two channels through a
+ * small matrix (straight and crossed gains) in the graph.
+ *
  * restim's scripts ("Track.alpha.funscript"…) reach it from the script
  * player (estimTrack), never a device: alpha and beta place the sensation
  * instead of the stroke, volume sets how loud within the master, and
@@ -45,7 +50,7 @@
 import type { EstimMapping, LevelState, OutputDevice, StereoMix, StillState } from '~/lib/estim'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, reactive, ref, shallowRef } from 'vue'
-import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, QUIET_MS, quietHolds, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, STILL_AFTER_DEFAULT_SEC } from '~/lib/estim'
+import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, QUIET_MS, quietHolds, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, stepSwap, STILL_AFTER_DEFAULT_SEC, swapMix } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { createAxisModel } from '~/lib/recording'
 import { followStep, pastEnd, TRACK_SEEK_WAIT_MS } from '~/lib/stimTracks'
@@ -69,6 +74,8 @@ export interface EstimSettings {
   stillSec: number
   /** How long a start from silence takes, s; never under START_SEC. */
   fadeInSec: number
+  /** Left and right swapped, the stim track's and the signal's alike (stepSwap). */
+  swapLR: boolean
 }
 
 export const ESTIM_DEFAULTS: EstimSettings = {
@@ -80,6 +87,7 @@ export const ESTIM_DEFAULTS: EstimSettings = {
   sinkLabel: '',
   stillSec: STILL_AFTER_DEFAULT_SEC,
   fadeInSec: START_SEC,
+  swapLR: false,
 }
 
 const TICK_MS = 25
@@ -134,10 +142,13 @@ let nodes: {
   rc: GainNode
   rs: GainNode
   master: GainNode
-  /** The stim track's way in, and what its two channels measure. */
+  /** The stim track's way in, and what its two channels measure (as they go out, swapped or not). */
   trk: GainNode
   trkL: AnalyserNode
   trkR: AnalyserNode
+  /** The track's channels straight through (left to left, right to right) and crossed over: the swap. */
+  straight: GainNode[]
+  crossed: GainNode[]
 } | null = null
 let loop: ReturnType<typeof setInterval> | null = null
 let unlisten: (() => void) | null = null
@@ -160,6 +171,8 @@ let hushUntil = 0
 let silentSince: number | null = Number.NEGATIVE_INFINITY
 /** The carrier's mix as last sent: a quiet's fade holds it, so the new one comes in silence. */
 let mixNow: StereoMix = { left: { c: 0, s: 0 }, right: { c: 0, s: 0 } }
+/** How far left and right are swapped now, 0–1: it follows the setting as a crossfade (stepSwap). */
+let swapK = 0
 
 /**
  * Go quiet, as at a break in the video (`from`: when it came): the level to
@@ -304,27 +317,44 @@ function buildGraph(c: AudioContext) {
       trackError.value = `Could not play ${trackFile.name}`
   })
   const source = c.createMediaElementSource(el)
-  const trk = gain()
-  source.connect(trk).connect(master)
-  // Measured as the master hears it: a mono file on both channels.
+  // Two channels whatever the file has: a mono one on both, as it always
+  // played. Then each channel straight through and crossed over, into the
+  // track's own gain: the swap crossfades between the two (stepSwap).
+  const stereo = c.createGain()
+  stereo.channelCount = 2
+  stereo.channelCountMode = 'explicit'
+  stereo.channelInterpretation = 'speakers'
   const split = c.createChannelSplitter(2)
-  try {
-    split.channelInterpretation = 'speakers'
-  }
-  catch {}
+  const merge = c.createChannelMerger(2)
+  source.connect(stereo).connect(split)
+  const straight = [gain(), gain()]
+  const crossed = [gain(), gain()]
+  split.connect(straight[0]!, 0).connect(merge, 0, 0)
+  split.connect(straight[1]!, 1).connect(merge, 0, 1)
+  split.connect(crossed[0]!, 1).connect(merge, 0, 0)
+  split.connect(crossed[1]!, 0).connect(merge, 0, 1)
+  const k = settings().value.swapLR ? 1 : 0
+  for (const g of straight)
+    g.gain.value = 1 - k
+  for (const g of crossed)
+    g.gain.value = k
+  const trk = gain()
+  merge.connect(trk).connect(master)
+  // Measured as it goes out, swapped or not.
+  const out = c.createChannelSplitter(2)
   const trkL = c.createAnalyser()
   const trkR = c.createAnalyser()
   trkL.fftSize = peakBuf.length
   trkR.fftSize = peakBuf.length
-  source.connect(split)
-  split.connect(trkL, 0)
-  split.connect(trkR, 1)
+  merge.connect(out)
+  out.connect(trkL, 0)
+  out.connect(trkR, 1)
   trackEl = el
   // Started together, so the two stay exactly a quarter turn apart.
   const t = c.currentTime + 0.05
   sin.start(t)
   cos.start(t)
-  return { sin, cos, lc, ls, rc, rs, master, trk, trkL, trkR }
+  return { sin, cos, lc, ls, rc, rs, master, trk, trkL, trkR, straight, crossed }
 }
 
 /**
@@ -563,7 +593,9 @@ export function useEstim() {
     // with the video, and the new mix comes in silence.
     if (now >= hushUntil)
       mixNow = sourceNow ? NO_MIX : point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
-    const mix = mixNow
+    // Left and right swapped, or on their way: a crossfade, for the carrier and the track alike.
+    swapK = stepSwap(swapK, !!cfg.swapLR, dt)
+    const mix = swapMix(mixNow, swapK)
     // A volume script says when the track is quiet; without one, a stroke holding still fades out.
     // A stim track is quiet when it is, so neither applies to it.
     still = sourceNow ? MOVING : stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
@@ -576,6 +608,10 @@ export function useEstim() {
     rampTo(nodes.rc.gain, mix.right.c, t, TICK_SEC)
     rampTo(nodes.rs.gain, mix.right.s, t, TICK_SEC)
     rampTo(nodes.trk.gain, sourceNow ? 1 : 0, t, TICK_SEC)
+    for (const x of nodes.straight)
+      rampTo(x.gain, 1 - swapK, t, TICK_SEC)
+    for (const x of nodes.crossed)
+      rampTo(x.gain, swapK, t, TICK_SEC)
     const g = nodes.master.gain
     rampTo(g, out, t, TICK_SEC)
     // Dead man's switch: unless the next update comes (and cancels this), fade out.
@@ -660,6 +696,8 @@ export function useEstim() {
     breakSeen = lastStimBreak().seq
     if (running.value)
       hush(performance.now())
+    else
+      swapK = s.value.swapLR ? 1 : 0
     level = SILENCE
     lastTick = 0
     armed.value = true
@@ -701,6 +739,11 @@ export function useEstim() {
     s.value = { ...s.value, ceiling, volume: Math.min(s.value.volume, ceiling) }
   }
 
+  /** Left and right swapped, or not: a crossfade while it plays, never a jump. */
+  function setSwap(on: boolean) {
+    s.value = { ...s.value, swapLR: !!on }
+  }
+
   const state = computed<'off' | 'starting' | 'on' | 'waiting' | 'stopping'>(() => {
     if (!running.value)
       return 'off'
@@ -732,5 +775,6 @@ export function useEstim() {
     setOutput,
     setVolume,
     setCeiling,
+    setSwap,
   }
 }

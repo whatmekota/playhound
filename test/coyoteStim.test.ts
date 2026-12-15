@@ -15,6 +15,7 @@ import {
   STIM_OFF,
   STRENGTH_RISE_PER_SEC,
   strengthsOf,
+  swapWaves,
   TOGETHER_FLOOR,
   wavesFor,
   waveShare,
@@ -266,6 +267,23 @@ describe('the motion as waveforms', () => {
   it('has a meter of what is going out', () => {
     expect(waveShare(SILENT_WAVE)).toBe(0)
     expect(waveShare({ freq: [10, 10, 10, 10], intensity: [100, 100, 0, 0] })).toBe(0.5)
+  })
+
+  it('swaps A and B as a crossfade: each a blend of the two, never more than the stronger', () => {
+    const w = wavesFor('balance', [0, 0, 0, 0], 0, 1)
+    expect(swapWaves(w, 0)).toBe(w)
+    const swapped = swapWaves(w, 1)
+    expect(swapped.a).toEqual(w.b)
+    expect(swapped.b).toEqual(w.a)
+    for (const k of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+      const mid = swapWaves(w, k)
+      for (let i = 0; i < 4; i++) {
+        const top = Math.max(w.a.intensity[i]!, w.b.intensity[i]!)
+        expect(mid.a.intensity[i]).toBeLessThanOrEqual(top)
+        expect(mid.b.intensity[i]).toBeLessThanOrEqual(top)
+        expect(mid.a.intensity[i]! + mid.b.intensity[i]!).toBeCloseTo(w.a.intensity[i]! + w.b.intensity[i]!, -0.5)
+      }
+    }
   })
 })
 

@@ -114,6 +114,39 @@ export function amplitude(ch: ChannelMix): number {
   return Math.hypot(ch.c, ch.s)
 }
 
+// ─── Left and right swapped ──────────────────────────────────────────────────
+
+/**
+ * Stim tracks don't agree on which channel is which, and rewiring the box is
+ * a pain, so left and right can be swapped (the setting), for a stim track
+ * and for the signal made here alike. The swap crossfades over this long,
+ * even mid-track: each channel blends from what it had to what the other one
+ * had, so neither jumps (no pop) and neither gets louder than the louder of
+ * the two was (a blend of two signals never is). The master volume doesn't
+ * move.
+ */
+export const SWAP_SEC = 0.5
+
+/** Where a swap stands, 0 (as made) to 1 (swapped), one step of `dtSec` toward `swapped`. */
+export function stepSwap(k: number, swapped: boolean, dtSec: number): number {
+  const from = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : swapped ? 1 : 0
+  const dt = Math.max(0, Math.min(0.25, Number.isFinite(dtSec) ? dtSec : 0))
+  const step = dt / SWAP_SEC
+  return swapped ? Math.min(1, from + step) : Math.max(0, from - step)
+}
+
+/** `mix` with its channels `k` of the way to swapped (stepSwap): each channel a blend of the two. */
+export function swapMix(mix: StereoMix, k: number): StereoMix {
+  const w = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0
+  if (w === 0)
+    return mix
+  const blend = (own: ChannelMix, other: ChannelMix): ChannelMix => ({
+    c: (1 - w) * own.c + w * other.c,
+    s: (1 - w) * own.s + w * other.s,
+  })
+  return { left: blend(mix.left, mix.right), right: blend(mix.right, mix.left) }
+}
+
 // ─── restim's scripts ─────────────────────────────────────────────────────────
 
 /**

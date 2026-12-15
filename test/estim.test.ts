@@ -20,7 +20,10 @@ import {
   startDuration,
   stepLevel,
   stepStill,
+  stepSwap,
   STILL_FADE_SEC,
+  SWAP_SEC,
+  swapMix,
   targetLevel,
   threePhaseMix,
 } from '~/lib/estim'
@@ -88,6 +91,42 @@ describe('mixFor', () => {
   it('clamps positions outside 0–1', () => {
     expect(mixFor('balance', -3)).toEqual(mixFor('balance', 0))
     expect(mixFor('threephase', 7)).toEqual(mixFor('threephase', 1))
+  })
+})
+
+describe('left and right swapped', () => {
+  it('swaps the two channels', () => {
+    const m = mixFor('threephase', 0.9)
+    expect(swapMix(m, 0)).toBe(m)
+    expect(swapMix(m, 1)).toEqual({ left: m.right, right: m.left })
+  })
+
+  it('crossfades: each channel a blend of the two, never louder than the louder', () => {
+    for (const mapping of ['threephase', 'balance'] as const) {
+      for (const pos of [0, 0.2, 0.5, 0.8, 1]) {
+        const m = mixFor(mapping, pos)
+        const top = Math.max(amplitude(m.left), amplitude(m.right))
+        for (let k = 0; k <= 1; k += 0.05) {
+          const x = swapMix(m, k)
+          expect(amplitude(x.left)).toBeLessThanOrEqual(top + 1e-9)
+          expect(amplitude(x.right)).toBeLessThanOrEqual(top + 1e-9)
+        }
+      }
+    }
+  })
+
+  it('takes SWAP_SEC to swap, and as long to swap back, a step at a time', () => {
+    let k = 0
+    const seen: number[] = []
+    for (let t = 0; t < SWAP_SEC + 0.1; t += 0.025) {
+      k = stepSwap(k, true, 0.025)
+      seen.push(k)
+    }
+    expect(seen.findIndex(v => v >= 1) * 0.025).toBeCloseTo(SWAP_SEC - 0.025, 5)
+    for (let i = 1; i < seen.length; i++)
+      expect(seen[i]! - seen[i - 1]!).toBeLessThanOrEqual(0.025 / SWAP_SEC + 1e-9)
+    expect(stepSwap(1, false, SWAP_SEC / 2)).toBeCloseTo(0.5)
+    expect(stepSwap(Number.NaN, true, 0)).toBe(1)
   })
 })
 

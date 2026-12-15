@@ -175,6 +175,17 @@ function carrier() {
   return { lc: g(cos, 0), ls: g(sin, 0), rc: g(cos, 1), rs: g(sin, 1) }
 }
 
+/** The stim track's swap: its channels straight through, then crossed over (each left's, then right's). */
+function matrix() {
+  const c = FakeContext.last!
+  const masterNode = c.gains.find(g => g.outputs.includes(c.destination))!
+  // The track's own gain into the master, and the merger into it.
+  const trk = c.gains.find(g => g.outputs.includes(masterNode))!
+  const merge = c.gains.find(g => g.outputs.some(o => o.outputs.includes(trk)))!.outputs[0]!
+  const [s0, s1, x0, x1] = c.gains.filter(g => g.outputs.includes(merge)).map(g => g.gain)
+  return { straight: [s0!, s1!], crossed: [x0!, x1!] }
+}
+
 interface Op { op: 'src' | 'load' | 'seek' | 'pause' | 'play', at: number, master: number, file: string }
 let ops: Op[] = []
 
@@ -473,6 +484,89 @@ describe('a break in the video: e-stim goes quiet first', () => {
     silentSoon(at)
     startsFromSilence(at, at + 2000)
     expect(master().value).toBeGreaterThan(0)
+  })
+})
+
+describe('left and right swapped', () => {
+  /** In no millisecond from `from` to `to` does `p` move by more than `most`. */
+  function smooth(p: { at: (t: number) => number }, from: number, to: number, most: number) {
+    for (let t = from; t < to; t++)
+      expect(Math.abs(p.at((t + 1) / 1000) - p.at(t / 1000)), `${t - from} ms in`).toBeLessThan(most)
+  }
+
+  it('mid-track: the track\'s channels crossfade over, with no jump and no silence, and nothing stops', async () => {
+    const estim = await playingTrack()
+    const { straight, crossed } = matrix()
+    expect(straight.map(g => g.value)).toEqual([1, 1])
+    expect(crossed.map(g => g.value)).toEqual([0, 0])
+    ops = []
+    const at = performance.now()
+    estim.setSwap(true)
+    await run(1000)
+    for (const g of straight)
+      expect(g.value).toBeLessThan(0.01)
+    for (const g of crossed)
+      expect(g.value).toBeGreaterThan(0.99)
+    // A crossfade, not a switch: smooth, and halfway only after a good part of SWAP_SEC.
+    smooth(crossed[0]!, at, at + 1000, 0.01)
+    smooth(straight[0]!, at, at + 1000, 0.01)
+    expect(crossed[0]!.at((at + 150) / 1000)).toBeLessThan(0.5)
+    // The volume never moved, and the track played on untouched.
+    for (let t = at; t <= at + 1000; t += 5)
+      expect(master().at(t / 1000)).toBeCloseTo(LEVEL, 3)
+    expect(ops).toEqual([])
+
+    // And back.
+    estim.setSwap(false)
+    await run(1000)
+    expect(straight[0]!.value).toBeGreaterThan(0.99)
+    expect(crossed[0]!.value).toBeLessThan(0.01)
+  })
+
+  it('the signal made from the stroke swaps sides the same way', async () => {
+    m = await load()
+    const estim = m.useEstim()
+    m.tracks.load('Clip.mp4', [])
+    Object.assign(video, { ms: 0, playing: true, followed: true })
+    await estim.start()
+    // Two channels, the stroke at the bottom: all left.
+    await run(8000, 0)
+    const { lc, rc } = carrier()
+    expect(lc.value).toBeCloseTo(1, 3)
+    expect(rc.value).toBeCloseTo(0, 3)
+    const at = performance.now()
+    estim.setSwap(true)
+    await run(1000, 0)
+    expect(lc.value).toBeCloseTo(0, 2)
+    expect(rc.value).toBeCloseTo(1, 2)
+    smooth(rc, at, at + 1000, 0.01)
+    expect(master().value).toBeCloseTo(LEVEL, 3)
+    // The meter shows it as it goes out.
+    expect(estim.meter.right).toBeGreaterThan(estim.meter.left)
+  })
+
+  it('is remembered, and a later start plays swapped from the first moment', async () => {
+    m = await load()
+    const estim = m.useEstim()
+    expect(estim.settings.value.swapLR).toBe(false)
+    estim.setSwap(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(JSON.parse(localStorage.getItem(KEYS.estim.key)!).swapLR).toBe(true)
+
+    // The next launch.
+    m = await load()
+    const again = m.useEstim()
+    expect(again.settings.value.swapLR).toBe(true)
+    m.tracks.load('Clip.mp4', track('Clip.estim.mp3'))
+    Object.assign(video, { ms: 0, playing: true, followed: true })
+    const from = performance.now()
+    await again.start()
+    await run(100)
+    const { straight, crossed } = matrix()
+    for (let t = from; t <= performance.now(); t += 10) {
+      expect(crossed[0]!.at(t / 1000)).toBe(1)
+      expect(straight[0]!.at(t / 1000)).toBe(0)
+    }
   })
 })
 

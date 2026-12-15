@@ -828,6 +828,11 @@ condition. Turn the box down before you start and raise it slowly.
   and changes speed with the video, and the volume, limit, fades, knob,
   edges and panic hold for it as for the signal. It isn't listed in the
   library by itself.
+- **Swap left and right**, for a stim track (or a box) with its channels the
+  other way round: composers don't agree on which is which, and rewiring is
+  a pain. It applies to stim tracks and the signal made here alike, is
+  remembered, and changes over smoothly (a half-second crossfade, never
+  louder than the louder channel), so flipping it mid-track makes no pop.
 - **Panic** cuts it to silence at once, and it stays off until you press
   Start again. Unplugging its output does the same.
 - **Its own output.** It refuses the system's default output, where the
@@ -856,6 +861,9 @@ since the box takes one connection at a time.
   five seconds. Turn a wheel down and playhound keeps it there.
 - **Silent when nothing moves**, on pause or stop. The intensity knob and
   edges turn it down; the knob past 100% doesn't make it stronger.
+- **Swap A and B** moves what each channel gets to the other, as a short
+  crossfade. Each channel keeps its own max, which belongs to the
+  electrodes on it.
 - **Quiet at every break in the video**, as e-stim audio is: a seek, the end
   or another video silences the waveform from the next update, and it fades
   back in from silence once the video plays. The strengths stay where they

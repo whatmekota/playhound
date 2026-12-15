@@ -230,6 +230,25 @@ export function wavesFor(mapping: CoyoteMapping, samples: readonly number[], spe
   return { a: { freq, intensity: ia }, b: { freq, intensity: ib } }
 }
 
+/**
+ * Both channels' waves `k` of the way to swapped (the "Swap A and B"
+ * setting, crossfaded as e-stim audio's left and right are, lib/estim
+ * stepSwap): each channel's intensity a blend of its own and the other's, so
+ * neither jumps, nor gets more than the stronger of the two had. The
+ * strengths aren't touched: each channel keeps its own max and wheel, which
+ * belong to the electrodes on it.
+ */
+export function swapWaves(w: { a: Wave, b: Wave }, k: number): { a: Wave, b: Wave } {
+  const x = clamp01(k)
+  if (x === 0)
+    return w
+  const blend = (own: Wave, other: Wave): Wave => ({
+    freq: x < 0.5 ? own.freq : other.freq,
+    intensity: own.intensity.map((v, i) => Math.round((1 - x) * v + x * (other.intensity[i] ?? 0))),
+  })
+  return { a: blend(w.a, w.b), b: blend(w.b, w.a) }
+}
+
 /** How much of a wave is going out, 0–1, for a meter. */
 export function waveShare(w: Wave): number {
   let sum = 0

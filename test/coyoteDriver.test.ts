@@ -192,14 +192,51 @@ describe('useCoyote', () => {
     expect(fake.box.writes.length).toBe(n)
   })
 
-  it('remembers the max and the mapping, never whether it was on', async () => {
+  it('remembers the max, the mapping and the swap, never whether it was on', async () => {
     const { co } = await connected()
     co.setMax('a', 35)
     co.setMapping('split')
+    co.setSwap(true)
     await co.start()
     await vi.advanceTimersByTimeAsync(10)
     const saved = JSON.parse(localStorage.getItem(KEYS.coyote.key) ?? '{}')
-    expect(saved).toEqual({ maxA: 35, maxB: 20, mapping: 'split' })
+    expect(saved).toEqual({ maxA: 35, maxB: 20, mapping: 'split', swap: true })
+  })
+
+  it('swap A and B: the waveforms crossfade over, and each channel keeps its own strength', async () => {
+    const { co } = await connected()
+    co.setMax('b', 10)
+    await co.start()
+    // Balance with the stroke at the bottom: all A.
+    const hold = async (ms: number) => {
+      for (let t = 0; t < ms; t += 20) {
+        axisTap?.('L0', 0, 20)
+        await vi.advanceTimersByTimeAsync(20)
+      }
+    }
+    await hold(8000)
+    await vi.advanceTimersByTimeAsync(0)
+    const a = (w: Uint8Array) => Math.max(...w.slice(8, 12))
+    const b = (w: Uint8Array) => Math.max(...w.slice(16, 20))
+    const before = fake.b0s().at(-1)!
+    expect(a(before)).toBeGreaterThan(90)
+    expect(b(before)).toBe(0)
+    expect(fake.box).toMatchObject({ a: 20, b: 10 })
+
+    const n = fake.b0s().length
+    co.setSwap(true)
+    await hold(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    const after = fake.b0s().at(-1)!
+    expect(a(after)).toBe(0)
+    expect(b(after)).toBeGreaterThan(90)
+    // Over several updates, never a jump, never more than A had.
+    const steps = fake.b0s().slice(n)
+    for (let i = 1; i < steps.length; i++) {
+      expect(Math.abs(b(steps[i]!) - b(steps[i - 1]!))).toBeLessThanOrEqual(30)
+      expect(b(steps[i]!)).toBeLessThanOrEqual(a(before))
+    }
+    expect(fake.box).toMatchObject({ a: 20, b: 10 })
   })
 
   it('on Start, rises slowly to the max and never past it', async () => {

@@ -55,6 +55,10 @@ const mapping = computed({
     s.value = { ...s.value, mapping: m }
   },
 })
+const swap = computed({
+  get: () => !!s.value.swapLR,
+  set: (on: boolean) => estim.setSwap(on),
+})
 
 const volume = computed({
   get: () => s.value.volume,
@@ -262,6 +266,12 @@ function stop() {
       <span class="label">Signal</span>
       <UiSegmented v-model="mapping" :options="MAPPINGS" size="xs" block />
     </div>
+
+    <UiSwitch
+      v-model="swap"
+      label="Swap left and right"
+      hint="For a track or a box with left and right the other way round. Changes over smoothly, even mid-track."
+    />
 
     <UiSlider
       v-model="volume"

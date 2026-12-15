@@ -75,6 +75,32 @@ describe('e-stim audio section', () => {
   })
 })
 
+describe('swapping left and right', () => {
+  it('is a switch in the e-stim section, remembered', async () => {
+    const w = await openSection()
+    const sw = w.find('[role="switch"][aria-label="Swap left and right"]')
+    expect(sw.exists()).toBe(true)
+    expect(sw.attributes('aria-checked')).toBe('false')
+    await sw.trigger('click')
+    await nextTick()
+    expect(useEstim().settings.value.swapLR).toBe(true)
+    expect(JSON.parse(localStorage.getItem(KEYS.estim.key) ?? '{}').swapLR).toBe(true)
+    w.unmount()
+  })
+
+  it('is A and B in the Coyote section, remembered', async () => {
+    const w = mount(CoyoteSection, opts)
+    await w.find('header').trigger('click')
+    await nextTick()
+    const sw = w.find('[role="switch"][aria-label="Swap A and B"]')
+    expect(sw.exists()).toBe(true)
+    await sw.trigger('click')
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(KEYS.coyote.key) ?? '{}').swap).toBe(true)
+    w.unmount()
+  })
+})
+
 describe('the Coyote section', () => {
   it('says what it is, how to stay safe, and cannot start without a box', async () => {
     const w = mount(CoyoteSection, opts)
