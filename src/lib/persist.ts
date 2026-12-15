@@ -204,6 +204,7 @@ export const KEYS = {
   setup: def('ph:setup', 'ui', 'First-run setup: still to come, or done'),
   shell: def('ph:ui.shell', 'ui', 'Open views and panels'),
   queueSession: def('ph:queue.session', 'ui', 'Queue to resume'),
+  unreadableScripts: def('ph:library.unreadableScripts', 'ui', 'Scripts that could not be analysed, so they are not offered again'),
   librarySort: def('ph:library.sort', 'ui', 'Library sort'),
   libraryView: def('ph:library.view', 'ui', 'Library grid or list'),
   libraryCard: def('ph:library.cardSize', 'ui', 'Library card size'),

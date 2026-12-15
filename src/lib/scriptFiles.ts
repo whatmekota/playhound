@@ -68,10 +68,12 @@ export type SaveAsResult
  * Android's Save as screen in the Android app; otherwise a download named
  * `suggestedName`. Must be called from a click.
  */
-export async function saveTextAs(text: string, suggestedName: string, startIn?: FileSystemDirectoryHandle | null): Promise<SaveAsResult> {
+export async function saveTextAs(text: string, suggestedName: string, startIn?: FileSystemHandle | null): Promise<SaveAsResult> {
   const r = await saveFile(new Blob([text], { type: 'application/json' }), suggestedName, {
     startIn: startIn ?? undefined,
-    id: 'playhound-scripts',
+    // The dialog remembers the last folder per id, and that would win over
+    // `startIn`: with a folder to start in (the video's), no id.
+    ...(startIn ? {} : { id: 'playhound-scripts' }),
     types: [{ description: 'Funscript', accept: { 'application/json': ['.funscript'] } }],
   })
   if (r.kind === 'saved')

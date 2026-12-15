@@ -34,7 +34,7 @@ export function fileHandleOf(f: File): FileSystemFileHandle | null {
 /** Android (the app or a browser there). */
 export const onAndroid = (userAgent = globalThis.navigator?.userAgent ?? '') => /Android/i.test(userAgent)
 
-export async function openScriptFiles(): Promise<File[]> {
+export async function openScriptFiles(startIn?: FileSystemHandle | null): Promise<File[]> {
   // Not on Android: its WebView has showOpenFilePicker now, and asked for
   // JSON it greys out every .funscript (Android knows no type for them).
   if ('showOpenFilePicker' in window && !onAndroid()) {
@@ -42,6 +42,8 @@ export async function openScriptFiles(): Promise<File[]> {
       const handles = await (window as any).showOpenFilePicker({
         types: [{ description: 'Funscript Files', accept: { 'application/json': ['.funscript'] } }],
         multiple: true,
+        // The video's folder, where its scripts usually are.
+        ...(startIn ? { startIn } : {}),
       })
       return Promise.all(handles.map(async (h: FileSystemFileHandle) => {
         const f = await h.getFile()

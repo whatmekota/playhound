@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useSoundtrack } from '~/composables/useSoundtrack'
 import { useMotionStore } from '~/stores/motionStore'
+import { usePlaybackStore } from '~/stores/playbackStore'
 
 /**
  * The playing video's soundtrack analysis, and a funscript made from it.
@@ -25,6 +26,7 @@ const {
   analyseCurrent,
   makeScript,
   saveScript,
+  saveScriptHere,
   making,
   generated,
   generatedLoaded,
@@ -32,6 +34,8 @@ const {
 } = useSoundtrack()
 
 const motion = useMotionStore()
+/** A video file to save beside (not a stream). */
+const hasFile = computed(() => !!usePlaybackStore().currentFile)
 const pct = (v: number) => `${Math.round(v * 100)}%`
 
 const busy = computed(() => current.value?.status === 'decoding' || current.value?.status === 'analysing')
@@ -105,7 +109,10 @@ const TONE = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', muted: '
           </div>
         </div>
         <div class="flex gap-2 items-center">
-          <UiButton size="xs" variant="primary" icon="i-carbon-download" @click="saveScript">
+          <UiButton v-if="hasFile" v-tip="'Into the video\'s folder, under its name: it loads by itself next time'" size="xs" variant="primary" icon="i-carbon-save" @click="saveScriptHere">
+            Save beside the video
+          </UiButton>
+          <UiButton size="xs" :variant="hasFile ? 'ghost' : 'primary'" icon="i-carbon-download" @click="saveScript">
             Save .funscript
           </UiButton>
           <UiButton size="xs" variant="ghost" icon="i-carbon-renew" :loading="making" @click="makeScript()">
@@ -113,7 +120,7 @@ const TONE = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', muted: '
           </UiButton>
         </div>
         <p class="hint">
-          Put the saved file next to the video, with the same name, and it loads by itself next time.
+          Saved next to the video with the same name, it loads by itself next time.
         </p>
       </div>
 

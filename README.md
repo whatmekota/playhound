@@ -176,7 +176,9 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   panic are on a panel in VR. New: reports welcome.
 - **No script? Use the music.** It finds the beat in the video's soundtrack and
   strokes in time with it, or writes a real `.funscript` from the whole track
-  that you can save and edit. Depth can follow how loud the music is or stay at
+  that you can save and edit (**Save beside the video** puts it in the video's
+  folder under its name, so it loads by itself next time; **Save .funscript**
+  opens in the video's folder too). Depth can follow how loud the music is or stay at
   the deepest, and strokes can centre where you set or start at the bottom.
   MP4, MOV and M4A files over 1 GB or an hour are read in pieces, so any size
   up to six hours works; other formats up to an hour and 1.5 GB. If it hears the beat wrong,

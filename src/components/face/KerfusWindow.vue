@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { KerfusColor } from '~/lib/kerfus'
-import { useElementSize } from '@vueuse/core'
+import { useDevicePixelRatio, useElementSize } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
 import FloatingPanel from '~/components/shell/FloatingPanel.vue'
@@ -30,13 +30,17 @@ const { msg, edging, connected, line } = useFaceFeed({ inline: true })
 const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
 
 /**
- * The dot matrix needs room: 160 dots across, so in a small window it only
- * shimmers. Narrower than this, the lines are drawn plain.
+ * The dot matrix needs room: 160 dots across, so with fewer than about two
+ * and a half screen pixels a dot it only shimmers. Counted in the screen's
+ * own pixels, not CSS ones: a phone fits three or so in each CSS pixel, so a
+ * window across its width has plenty (in CSS pixels it never got there).
+ * Smaller than this, the lines are drawn plain.
  */
-const LED_MIN_W = 400
+const LED_MIN_PX = 400
 const screen = ref<HTMLElement | null>(null)
 const { width } = useElementSize(screen)
-const led = computed(() => cfg.value.led && width.value >= LED_MIN_W)
+const pixelRatio = useDevicePixelRatio().pixelRatio
+const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= LED_MIN_PX)
 </script>
 
 <template>

@@ -1,11 +1,12 @@
 import type { ScriptSummary } from '~/lib/idb'
 import type { VideoEntry } from '~/stores/libraryStore'
-import { refThrottled } from '@vueuse/core'
+import { refThrottled, useLocalStorage } from '@vueuse/core'
 import { computed, ref, toRaw } from 'vue'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { toast } from '~/composables/useToast'
 import { plural } from '~/lib/entryInfo'
 import { summaryDb } from '~/lib/idb'
+import { KEYS } from '~/lib/persist'
 import { whenIdle } from '~/lib/thumbs'
 import { useLibraryStore } from '~/stores/libraryStore'
 
@@ -24,6 +25,35 @@ const wanted = new Map<string, VideoEntry[]>()
 const failed = new Set<string>()
 /** Bumped when `failed` grows, so coverage notices. */
 const failedTick = ref(0)
+
+/**
+ * The same, kept between sessions: a video's name → its script files as they
+ * were when they wouldn't read (name, size, date). Without it the count came
+ * back after every start ("Analyse all scripts (2)") and the button found
+ * nothing to do. A script that's changed since is tried again.
+ */
+let unreadable: ReturnType<typeof useLocalStorage<Record<string, string>>> | null = null
+function unreadableScripts() {
+  unreadable ??= useLocalStorage<Record<string, string>>(KEYS.unreadableScripts.key, {})
+  return unreadable
+}
+function scriptSignature(entry: VideoEntry): string {
+  return (entry.scriptFiles ?? []).map(f => `${f.name}:${f.size}:${f.lastModified}`).join('|')
+}
+/** Whether this video's script is known not to analyse, this session or an earlier one with the same files. */
+function isFailed(entry: VideoEntry): boolean {
+  if (failed.has(entry.name))
+    return true
+  const sig = unreadableScripts().value[entry.name]
+  return sig !== undefined && sig === scriptSignature(entry)
+}
+function markFailed(entry: VideoEntry) {
+  failed.add(entry.name)
+  const map = unreadableScripts()
+  const sig = scriptSignature(entry)
+  if (map.value[entry.name] !== sig)
+    map.value = { ...map.value, [entry.name]: sig }
+}
 let pumping = false
 
 export function useScriptSummaries() {
@@ -54,7 +84,7 @@ export function useScriptSummaries() {
         continue
       if (peek(v.name))
         done++
-      else if (failed.has(v.name))
+      else if (isFailed(v))
         continue
       total++
     }
@@ -71,7 +101,7 @@ export function useScriptSummaries() {
     const lists = [...wanted.values()].reverse()
     for (const list of lists) {
       for (const e of list) {
-        if (e.hasScript && !failed.has(e.name) && !peek(e.name))
+        if (e.hasScript && !isFailed(e) && !peek(e.name))
           return e
       }
     }
@@ -103,7 +133,7 @@ export function useScriptSummaries() {
         else
           s = await director.summarise(entry)
         if (!s) {
-          failed.add(entry.name)
+          markFailed(entry)
           failedTick.value++
         }
         // Breathe between parses so a run of long scripts never adds up to jank.
@@ -139,13 +169,24 @@ export function useScriptSummaries() {
     await director.sweep()
     if (sweepToastShown) {
       // Whatever the sweep went through and could not read is not worth offering again.
+      const unread: string[] = []
       for (const v of library.videos) {
-        if (v.hasScript && !peek(v.name))
-          failed.add(v.name)
+        if (v.hasScript && !peek(v.name)) {
+          markFailed(v)
+          unread.push(v.name)
+        }
       }
       failedTick.value++
       const n = count().done - before
-      toast.success('Scripts analysed', { detail: n > 0 ? `${plural(n, 'new script')} profiled` : 'Everything was already analysed', key: 'analyse' })
+      const done = n > 0 ? `${plural(n, 'new script')} profiled` : 'Everything else was already analysed'
+      if (unread.length) {
+        // Say which, so they can be looked at (a broken or empty .funscript, usually).
+        const names = unread.slice(0, 3).join(', ') + (unread.length > 3 ? ` and ${unread.length - 3} more` : '')
+        toast.warn(`${plural(unread.length, 'script')} couldn't be read`, { detail: `${names}. ${done}.`, key: 'analyse', duration: 12_000 })
+      }
+      else {
+        toast.success('Scripts analysed', { detail: n > 0 ? done : 'Everything was already analysed', key: 'analyse' })
+      }
     }
   }
 
