@@ -309,6 +309,46 @@ export function isLive(lastCommandAt: number, now: number): boolean {
   return Number.isFinite(lastCommandAt) && now - lastCommandAt <= LIVE_MS
 }
 
+// ─── Breaks in the video ──────────────────────────────────────────────────────
+
+/**
+ * At a break in the video (a seek, a pause, the end, another video or none),
+ * whatever drives the output jumps: a stim track to another spot or another
+ * file, the stroke and restim's scripts to wherever the video is now. Played
+ * as it comes, the jump is a pop or a crackle, and the box makes it louder.
+ * So the output goes quiet first: the master falls to silence within this
+ * long (one update's ramp), and nothing that would jump moves until it has
+ * (no seek, pause or new file for the track, no new mix). It then stays
+ * silent while the video doesn't play (quietHolds), and comes back with the
+ * usual start from silence (stepLevel, the user's fade-in), never at the
+ * level it left at.
+ */
+export const QUIET_MS = 60
+
+/** The video's clock as the script player last read it (composables/stimQuiet). */
+export interface VideoReading {
+  /** Where the video is, ms, and its rate. */
+  ms: number
+  rate: number
+  /** It plays (not paused, seeking or stalled). */
+  playing: boolean
+  /** When it was read, ms (performance.now()). */
+  at: number
+}
+
+/**
+ * Whether the quiet after a break at `since` (ms) still holds at `now`: while
+ * the script player follows the video (its clock is fresh, LIVE_MS) and the
+ * video hasn't played since. The video playing again ends it. So does the
+ * player no longer following one (paused, ended, closed): with no video
+ * playing, whatever moves the stroke next (the motion generator, a plugin)
+ * starts from silence like any other start.
+ */
+export function quietHolds(since: number, now: number, video: VideoReading): boolean {
+  const fresh = now - video.at <= LIVE_MS
+  return fresh && !(video.playing && video.at > since)
+}
+
 /**
  * If the page stops updating the audio (a hung tab, a hidden browser tab),
  * the master volume fades out on its own: each update holds the level for

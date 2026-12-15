@@ -801,8 +801,14 @@ condition. Turn the box down before you start and raise it slowly.
   seconds (longer if you set a longer fade-in), and the volume never rises
   faster than 10% of full scale a second.
 - **A limit you set.** Nothing goes above it, whatever drives the stroke.
-- **Fades out fast** (under half a second) on pause, stop, or when nothing
-  moves the stroke. The intensity knob and edges turn it down too.
+- **Fades out fast** (under half a second) on stop, or when nothing moves
+  the stroke. The intensity knob and edges turn it down too.
+- **Goes quiet at every break in the video.** A seek, a pause, the end, or
+  another video (or none) fades it to silence within a few hundredths of a
+  second, before the stim track or the stroke jumps: a jump played out loud
+  is a pop or a crackle through the box. It stays silent until the video
+  plays again, then fades in from silence as after Start, never straight
+  back to where it was. An A–B loop's jump back counts as a seek.
 - **Fades out when the stroke holds still**, after two seconds by default
   (or the time you set, or never), and back in when it moves: a script
   resting at the bottom is a place, not silence.
@@ -850,6 +856,10 @@ since the box takes one connection at a time.
   five seconds. Turn a wheel down and playhound keeps it there.
 - **Silent when nothing moves**, on pause or stop. The intensity knob and
   edges turn it down; the knob past 100% doesn't make it stronger.
+- **Quiet at every break in the video**, as e-stim audio is: a seek, the end
+  or another video silences the waveform from the next update, and it fades
+  back in from silence once the video plays. The strengths stay where they
+  are.
 - **Panic, a lost link, or playhound closing or going out of sight** set both
   channels to 0 at once.
 

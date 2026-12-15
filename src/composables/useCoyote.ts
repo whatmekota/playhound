@@ -23,12 +23,13 @@ import {
   STRENGTH_MAX,
 } from '~/lib/coyote'
 import { boxMoved, nextSpeedLevel, stepStim, STIM_OFF, strengthsOf, wavesFor, waveShare } from '~/lib/coyoteStim'
-import { isLive } from '~/lib/estim'
+import { isLive, quietHolds } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { MISSING } from '~/lib/platform'
 import { createAxisModel } from '~/lib/recording'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { lastStimBreak, stimVideo } from './stimQuiet'
 import { addAxisListener } from './useTCode'
 
 /**
@@ -51,6 +52,11 @@ import { addAxisListener } from './useTCode'
  * - Stop, panic (coyotePanic, from useSafety), the page going out of sight,
  *   the link failing and closing all set both strengths to 0 with a silent
  *   waveform at once, then keep sending silence until the box says 0.
+ * - A break in the video (a seek, a pause, the end, another video or none;
+ *   stimQuiet) silences the waveform from the next update, as e-stim audio
+ *   goes quiet: silent until the video plays again, then the slow start from
+ *   silence. The strengths stay where they are: they are the box's volume,
+ *   and the waveform is what jumps with the video.
  * - The box's wheels: its B1 reports are its real strength, shown as is;
  *   turned down, that is the new top until the max slider moves. The box
  *   itself will not go past the soft limit, and the max is never raised
@@ -142,6 +148,9 @@ let quietTicks = 0
 let failures = 0
 let speed = 0
 let lastPos: number | null = null
+/** The last break in the video it went quiet for (lastStimBreak().seq), and since when the quiet holds (quietHolds; null: none). */
+let breakSeen = 0
+let quietFrom: number | null = null
 
 const stroke = createAxisModel()
 let lastCommandAt = Number.NEGATIVE_INFINITY
@@ -245,7 +254,19 @@ function tick() {
     return
   }
   const s = settings().value
-  const live = isLive(lastCommandAt, now)
+  // A break in the video: the waveform silent from this update, and back
+  // from silence (ENV_START_SEC) once the video plays again.
+  const brk = lastStimBreak()
+  if (brk.seq !== breakSeen) {
+    breakSeen = brk.seq
+    quietFrom = brk.at
+    stim = { ...stim, env: 0, starting: false }
+    // The jump itself is no stroke: the speed counts from the new place.
+    lastPos = null
+  }
+  if (quietFrom !== null && !quietHolds(quietFrom, now, stimVideo()))
+    quietFrom = null
+  const live = quietFrom === null && isLive(lastCommandAt, now)
   stim = stepStim(stim, {
     armed: armed.value,
     panicked: safety?.panicked ?? false,
@@ -629,6 +650,9 @@ export function useCoyote() {
       return false
     stoppedBy.value = null
     stim = STIM_OFF
+    // A break that came before it started is no reason to wait.
+    breakSeen = lastStimBreak().seq
+    quietFrom = null
     unlisten ??= addAxisListener(onAxis)
     armed.value = true
     ensureLoop()

@@ -135,6 +135,22 @@ describe('a video played from a link after a scripted one', () => {
     expect(engine.shouldRun.value).toBe(true)
   })
 
+  it('is a break for e-stim, as any other video or none is: it goes quiet until the new one plays', async () => {
+    const { lastStimBreak } = await import('../src/composables/stimQuiet')
+    const pb = usePlaybackStore()
+    const seq = () => lastStimBreak().seq
+    let before = seq()
+    await pb.playStream('Some video', 'https://example.com/video.mp4')
+    expect(seq()).toBeGreaterThan(before)
+    before = seq()
+    await pb.play(scripted)
+    expect(seq()).toBeGreaterThan(before)
+    // Closed, with nothing after it.
+    before = seq()
+    expect(pb.releaseCurrent()).not.toBeNull()
+    expect(seq()).toBeGreaterThan(before)
+  })
+
   it('keeps the scripts its caller loaded for it (an EroScripts post played with its scripts)', async () => {
     const pb = usePlaybackStore()
     useScriptStore().setScripts([stroke()])

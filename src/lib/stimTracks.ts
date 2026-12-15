@@ -107,7 +107,7 @@ export interface FollowInput {
   target: number
   rate: number
   playing: boolean
-  /** The output has faded to silence, so a pause makes no click. */
+  /** The output has faded to silence, so a pause, a jump or a start makes no click. */
   silent: boolean
   /** Now, and when the last jump may be judged again, ms. */
   now: number
@@ -121,6 +121,7 @@ export function pastEnd(target: number, duration: number): boolean {
 
 export type FollowStep
   = | { do: 'none' }
+    | { do: 'quiet' }
     | { do: 'pause' }
     | { do: 'seek', to: number, rate: number }
     | { do: 'play', rate: number }
@@ -135,6 +136,10 @@ export type FollowStep
  * the fade ran on); a smaller one closes by playing up to 3% faster or
  * slower, which no one feels; the two sound outputs' clocks drift apart by
  * about that much over a long video. Past the track's end it rests.
+ *
+ * A jump or a start played out loud is a pop, so both wait for silence: with
+ * the output sounding, the step is 'quiet' (fade out fast first, lib/estim
+ * QUIET_MS), and the jump comes on a later tick.
  */
 export function followStep(i: FollowInput): FollowStep {
   if (!i.playing || pastEnd(i.target, i.duration))
@@ -143,9 +148,9 @@ export function followStep(i: FollowInput): FollowStep {
     return { do: 'none' }
   const gap = i.at - i.target
   if (Math.abs(gap) > TRACK_SEEK_SEC)
-    return { do: 'seek', to: Math.max(0, i.target), rate: i.rate }
+    return i.silent ? { do: 'seek', to: Math.max(0, i.target), rate: i.rate } : { do: 'quiet' }
   if (i.paused)
-    return { do: 'play', rate: i.rate }
+    return i.silent ? { do: 'play', rate: i.rate } : { do: 'quiet' }
   const nudge = Math.abs(gap) < TRACK_CLOSE_SEC ? 0 : Math.max(-TRACK_NUDGE_MAX, Math.min(TRACK_NUDGE_MAX, gap * 0.3))
   return { do: 'rate', rate: i.rate * (1 - nudge) }
 }

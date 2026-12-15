@@ -86,12 +86,20 @@ describe('keeping to the video', () => {
   })
 
   it('jumps over a big gap, then waits for the jump to land', () => {
-    expect(step({ at: 0, paused: true, target: 95 })).toEqual({ do: 'seek', to: 95, rate: 1 })
+    expect(step({ at: 0, paused: true, target: 95, silent: true })).toEqual({ do: 'seek', to: 95, rate: 1 })
     expect(step({ at: 0, target: 95, now: 1000, seekWaitUntil: 1300 })).toEqual({ do: 'none' })
   })
 
-  it('starts a paused track that is in place', () => {
-    expect(step({ paused: true })).toEqual({ do: 'play', rate: 1 })
+  it('jumps only in silence: sounding, it asks for a quiet first (a jump played out loud is a pop)', () => {
+    expect(step({ at: 10, target: 95 })).toEqual({ do: 'quiet' })
+    expect(step({ at: 10, target: 95, silent: true })).toEqual({ do: 'seek', to: 95, rate: 1 })
+    // A seek back is a jump too.
+    expect(step({ at: 95, target: 10 })).toEqual({ do: 'quiet' })
+  })
+
+  it('starts a paused track that is in place, in silence', () => {
+    expect(step({ paused: true, silent: true })).toEqual({ do: 'play', rate: 1 })
+    expect(step({ paused: true })).toEqual({ do: 'quiet' })
   })
 
   it('plays on through the fade when the video stops, then pauses', () => {

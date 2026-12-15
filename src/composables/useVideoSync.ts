@@ -17,8 +17,9 @@ import { capMove, ceilingPerMs, motionFilters } from '~/plugins/filters'
 import { useMotionStore } from '~/stores/motionStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { quietStim, stimClock } from './stimQuiet'
 import { useButtplug } from './useButtplug'
-import { estimClock, estimTrack } from './useEstim'
+import { estimTrack } from './useEstim'
 import { useHandy } from './useHandy'
 import { useTCode } from './useTCode'
 
@@ -214,9 +215,11 @@ export function useVideoSync() {
 
   function stop() {
     syncing.value = false
-    // A stim track stops with the video, without waiting for the clock to go stale.
+    // A stim track stops with the video, without waiting for the clock to go
+    // stale, and e-stim goes quiet at once (a pause, the end, a reload).
     if (videoEl)
-      estimClock(videoEl.currentTime * 1000 - waitMs(videoEl.playbackRate), videoEl.playbackRate, false)
+      stimClock(videoEl.currentTime * 1000 - waitMs(videoEl.playbackRate), videoEl.playbackRate, false)
+    quietStim()
     prevStrokePos = null
     prevTs = 0
     prevVideoMs = -1
@@ -336,7 +339,7 @@ export function useVideoSync() {
     const timeMs = clock.read(rawMs, now, speed, !hold && !videoEl.paused && !videoEl.seeking)
     // A stim track keeps to the video's own time (useEstim), as it is heard:
     // late by the headphone delay, like the sound.
-    estimClock(rawMs - waitMs(speed), speed, !hold && !videoEl.paused && !videoEl.seeking)
+    stimClock(rawMs - waitMs(speed), speed, !hold && !videoEl.paused && !videoEl.seeking)
     const dtSec = prevTs ? Math.min(0.1, (now - prevTs) / 1000) : 0
     prevTs = now
     let strokePos: number | null = null
@@ -408,7 +411,19 @@ export function useVideoSync() {
     rafId = requestFrame(tick, DEVICE_BACKSTOP_MS)
   }
 
+  /**
+   * A seek has begun: e-stim goes quiet before the stroke, restim's scripts
+   * and the stim track jump with the video (stimQuiet). A jump played out
+   * loud through a stim box is a pop.
+   */
+  function onSeeking() {
+    quietStim()
+  }
+
   function onSeeked() {
+    // Again on landing: the fade-in waits for the video to play from there.
+    // (A video playing in another app only says it has seeked.)
+    quietStim()
     bpSegmentAt = Number.NaN
     clock.reset()
     // After seek, immediately send current position without waiting for next RAF
@@ -440,5 +455,5 @@ export function useVideoSync() {
     stop()
   })
 
-  return { attach, start, stop, onSeeked, syncing }
+  return { attach, start, stop, onSeeking, onSeeked, syncing }
 }

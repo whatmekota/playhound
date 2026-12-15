@@ -258,6 +258,43 @@ describe('useCoyote', () => {
     expect(co.coyote.running).toBe(false)
   })
 
+  it('a break in the video (a seek, the end, another video): silent from the next update, strengths kept, and back from silence once it plays', async () => {
+    const { co } = await connected()
+    const quiet = await import('~/composables/stimQuiet')
+    await co.start()
+    await strokeFor(8000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.box).toMatchObject({ a: 20, b: 20 })
+    const intensities = (ws: Uint8Array[]) => ws.flatMap(w => [...w.slice(8, 12), ...w.slice(16, 20)])
+    const loud = Math.max(...intensities(fake.b0s().slice(-10)))
+    expect(loud).toBeGreaterThan(50)
+
+    // A seek: the video is read but not playing for a moment, and the stroke jumps.
+    quiet.quietStim()
+    const n = fake.b0s().length
+    for (let t = 0; t < 400; t += 20) {
+      quiet.stimClock(90_000, 1, false)
+      axisTap?.('L0', 1, 20)
+      await vi.advanceTimersByTimeAsync(20)
+    }
+    const during = fake.b0s().slice(n)
+    expect(during.length).toBeGreaterThan(2)
+    expect(during.every(isSilent)).toBe(true)
+    // The strengths are the box's volume: they stay.
+    expect(fake.box).toMatchObject({ a: 20, b: 20 })
+
+    // It plays from there: the feeling fades back in from silence, as after Start.
+    const m = fake.b0s().length
+    for (let t = 0; t < 1000; t += 20) {
+      quiet.stimClock(90_000 + t, 1, true)
+      axisTap?.('L0', 0.5 - 0.5 * Math.cos((t / 1000) * Math.PI * 2), 20)
+      await vi.advanceTimersByTimeAsync(20)
+    }
+    const back = Math.max(...intensities(fake.b0s().slice(m)))
+    expect(back).toBeGreaterThan(0)
+    expect(back).toBeLessThan(loud * 0.4)
+  })
+
   it('refuses to start while panicked', async () => {
     const { co } = await connected()
     const { useSafetyStore } = await import('~/stores/safetyStore')

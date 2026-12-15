@@ -316,7 +316,7 @@ function stop() {
                 <UiSelect v-model="stillAfter" label="Stroke holds still" :options="STILL_CHOICES" />
               </div>
               <p class="hint">
-                Fade in: how long a start from silence takes, after Start and after a pause. Stroke holds still: the signal
+                Fade in: how long a start from silence takes, after Start, a pause, a seek or another video. Stroke holds still: the signal
                 fades out when the stroke stops moving for that long, and back in when it moves. A track with its own volume
                 script decides that itself.
               </p>
@@ -366,8 +366,8 @@ function stop() {
       Follows the stroke from the script, the motion generator or a plugin, scaled by the intensity knob
       ({{ pct(control.effectiveIntensity) }} now) and edges. A track made for restim follows its own scripts instead
       (.volume, .alpha, .beta and .frequency next to the video), and a stim track plays itself, knob and edges
-      included. Fades out when the stroke holds still, on pause and stop, and cuts out at once on panic. Off every
-      time the app starts.
+      included. Fades out when the stroke holds still and on stop, goes silent in a blink on a pause, a seek or another
+      video (and fades back in once it plays), and cuts out at once on panic. Off every time the app starts.
     </p>
   </UiSection>
 </template>

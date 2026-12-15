@@ -13,6 +13,7 @@ import {
   mixForPoint,
   MOVING,
   outputProblem,
+  quietHolds,
   RESTIM_RANGES,
   SILENCE,
   START_SEC,
@@ -212,6 +213,30 @@ describe('isLive', () => {
     expect(isLive(1000, 1000 + LIVE_MS)).toBe(true)
     expect(isLive(1000, 1000 + LIVE_MS + 1)).toBe(false)
     expect(isLive(Number.NEGATIVE_INFINITY, 0)).toBe(false)
+  })
+})
+
+describe('quietHolds (after a break in the video)', () => {
+  const at = (playing: boolean, readAt: number) => ({ ms: 0, rate: 1, playing, at: readAt })
+
+  it('holds while the video is followed but has not played since the break', () => {
+    // A seek: the player still reads the clock every frame, seeking or about to play.
+    expect(quietHolds(1000, 1010, at(false, 1005))).toBe(true)
+    // Read playing, but before the break.
+    expect(quietHolds(1000, 1010, at(true, 990))).toBe(true)
+    // Another video, loading for a while: still read, still not playing.
+    expect(quietHolds(1000, 4000, at(false, 3990))).toBe(true)
+  })
+
+  it('ends once the video plays after the break', () => {
+    expect(quietHolds(1000, 1030, at(true, 1020))).toBe(false)
+  })
+
+  it('ends when no video is followed any more (paused, ended, closed)', () => {
+    expect(quietHolds(1000, 1000 + LIVE_MS, at(false, 1000))).toBe(true)
+    expect(quietHolds(1000, 1001 + LIVE_MS, at(false, 1000))).toBe(false)
+    // Never a video at all: nothing to wait for.
+    expect(quietHolds(1000, 1010, at(false, Number.NEGATIVE_INFINITY))).toBe(false)
   })
 })
 

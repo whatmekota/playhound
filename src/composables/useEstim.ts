@@ -26,7 +26,14 @@
  * lib/stimTracks, stimTrackStore) plays in place of all that, through the
  * same master, so the volume, the limit, the fades and panic hold for it as
  * they do for the carrier. It plays in an <audio> whose sound goes only into
- * this graph, and keeps to the video's time (estimClock, followStep).
+ * this graph, and keeps to the video's time (stimClock, followStep).
+ * - A break in the video (a seek, a pause, the end, another video or none;
+ *   stimQuiet) fades the master to silence fast, in tens of milliseconds
+ *   (QUIET_MS), and holds everything that would jump until it has: the mix,
+ *   the carrier, and the stim track's place, file and source. A pop or a
+ *   crackle is a jump played out loud. It stays silent until the video plays
+ *   again, then starts from silence with the fade-in. The track's <audio> is
+ *   only ever paused, moved or given another file in silence.
  * - Each update also schedules a fade to silence half a second later, so if
  *   the page stops updating (hung, or a hidden browser tab) the output fades
  *   out by itself.
@@ -35,16 +42,17 @@
  * - The chosen output disappearing (unplugged) does the same.
  */
 
-import type { EstimMapping, LevelState, OutputDevice, StillState } from '~/lib/estim'
+import type { EstimMapping, LevelState, OutputDevice, StereoMix, StillState } from '~/lib/estim'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, reactive, ref, shallowRef } from 'vue'
-import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, STILL_AFTER_DEFAULT_SEC } from '~/lib/estim'
+import { CARRIER_DEFAULT_HZ, clampCarrier, DEADMAN_FADE_SEC, DEADMAN_HOLD_SEC, fromScript, isLive, LIVE_MS, mixFor, mixForPoint, MOVING, outputProblem, QUIET_MS, quietHolds, RESTIM_RANGES, SILENCE, SILENT, START_SEC, stepLevel, stepStill, STILL_AFTER_DEFAULT_SEC } from '~/lib/estim'
 import { KEYS } from '~/lib/persist'
 import { createAxisModel } from '~/lib/recording'
 import { followStep, pastEnd, TRACK_SEEK_WAIT_MS } from '~/lib/stimTracks'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStimTrackStore } from '~/stores/stimTrackStore'
+import { lastStimBreak, stimVideo } from './stimQuiet'
 import { addAxisListener } from './useTCode'
 
 export interface EstimSettings {
@@ -140,12 +148,36 @@ const stroke = createAxisModel()
 let lastCommandAt = Number.NEGATIVE_INFINITY
 let still: StillState = MOVING
 
-/** The video's time as the script player last read it, ms, for a stim track to keep to. */
-let video = { ms: 0, rate: 1, playing: false, at: Number.NEGATIVE_INFINITY }
+// ─── Going quiet (stimQuiet, lib/estim QUIET_MS) ─────────────────────────────
 
-/** The script player's reading of the video's clock, every frame while it plays (and once when it stops). */
-export function estimClock(ms: number, rate: number, playing: boolean) {
-  video = { ms, rate, playing, at: performance.now() }
+/** The last break in the video this output went quiet for (lastStimBreak().seq). */
+let breakSeen = 0
+/** A quiet that holds: since when (ms), while the video doesn't play (quietHolds); null when there is none. */
+let quietFrom: number | null = null
+/** Until when a quiet's fast fade plays, ms: the mix, the carrier and the stim track hold still meanwhile. */
+let hushUntil = 0
+/** Since when the master's level is silent, ms; null while it sounds. */
+let silentSince: number | null = Number.NEGATIVE_INFINITY
+/** The carrier's mix as last sent: a quiet's fade holds it, so the new one comes in silence. */
+let mixNow: StereoMix = { left: { c: 0, s: 0 }, right: { c: 0, s: 0 } }
+
+/**
+ * Go quiet, as at a break in the video (`from`: when it came): the level to
+ * silence, which this update's ramp takes the master to within QUIET_MS, and
+ * the next rise a start from silence. Nothing that would jump moves until
+ * the master has got there (settled).
+ */
+function hush(now: number, from = now) {
+  if (level.level > SILENT || silentSince === null)
+    silentSince = now
+  level = SILENCE
+  hushUntil = Math.max(hushUntil, silentSince + QUIET_MS)
+  quietFrom = from
+}
+
+/** Silent long enough for the master to be at 0: the stim track may pause, jump, start or change file. */
+function settled(now: number) {
+  return silentSince !== null && now - silentSince >= QUIET_MS
 }
 
 /** The stim track's player (made with the graph), the file in it, and its URL. */
@@ -329,7 +361,11 @@ function stopLoop() {
   running.value = false
   level = SILENCE
   still = MOVING
-  // The track rests, and lets go of its file (a file in use may refuse a rename).
+  quietFrom = null
+  hushUntil = 0
+  silentSince = Number.NEGATIVE_INFINITY
+  // The track rests, and lets go of its file (a file in use may refuse a
+  // rename). Silent by now: Stop waits for it, and panic has cut the sound.
   setTrackFile(null)
   sourceNow = null
   meter.level = 0
@@ -411,23 +447,51 @@ export function useEstim() {
     lastTick = now
     const cfg = s.value
     const restim = trackNow(now)
+    const video = stimVideo()
+
+    // A break in the video (a seek, a pause, the end, another video): quiet.
+    const brk = lastStimBreak()
+    if (brk.seq !== breakSeen) {
+      breakSeen = brk.seq
+      hush(now, brk.at)
+    }
+    // The stim track's file (another video's, a choice in the panel) changes
+    // only in silence: going quiet first if it sounds.
+    if (tracks.current !== trackFile) {
+      if (settled(now))
+        setTrackFile(tracks.current)
+      else if (now >= hushUntil)
+        hush(now)
+    }
+    // What drives the output likewise: the track, or the carrier (none
+    // chosen, or the track would not play). Each starts from silence.
+    const source = trackFile && !trackError.value ? trackFile : null
+    if (source !== sourceNow) {
+      if (settled(now)) {
+        sourceNow = source
+        level = SILENCE
+      }
+      else if (now >= hushUntil) {
+        hush(now)
+      }
+    }
+    const hushing = now < hushUntil
+    // After a break: silent until the video plays again (or no video plays).
+    const held = quietFrom !== null && (hushing || quietHolds(quietFrom, now, video))
+    if (!held)
+      quietFrom = null
 
     // A stim track, when there is one that plays: it sounds while the video plays.
-    setTrackFile(tracks.current)
-    const el = trackFile && !trackError.value ? trackEl : null
+    const el = sourceNow && sourceNow === trackFile && !trackError.value ? trackEl : null
     const videoOn = now - video.at <= LIVE_MS && video.playing
     const target = (video.ms + (videoOn ? (now - video.at) * video.rate : 0)) / 1000
     const trackReady = !!el && el.readyState >= 1
-    const live = el
-      ? videoOn && trackReady && !pastEnd(target, el.duration)
-      : isLive(lastCommandAt, now) || Object.values(restim).some(v => v !== null)
-    // Another source (a track chosen while running, another track, or the
-    // carrier again after one failed) starts from silence, as Start does.
-    const source = el ? trackFile : null
-    if (source !== sourceNow) {
-      sourceNow = source
-      level = SILENCE
-    }
+    // Sounding only once it plays where the video is: never at the level it
+    // left at, after a jump or a pause (it starts from silence then).
+    const trackPlays = !!el && trackReady && !el.paused && !el.seeking && now >= trackSeekWait
+    const live = !held && (el
+      ? videoOn && trackPlays && !pastEnd(target, el.duration)
+      : !sourceNow && (isLive(lastCommandAt, now) || Object.values(restim).some(v => v !== null)))
     level = stepLevel(level, {
       armed: armed.value,
       panicked: safety.panicked,
@@ -441,8 +505,14 @@ export function useEstim() {
       estimPanic('panic')
       return
     }
+    if (level.level > SILENT)
+      silentSince = null
+    else
+      silentSince ??= now
 
-    if (el) {
+    // The track keeps to the video, but never moves while it sounds: a pause,
+    // a jump or a start waits for silence (followStep asks for a quiet).
+    if (el && !hushing) {
       const step = followStep({
         at: el.currentTime,
         paused: el.paused,
@@ -450,7 +520,7 @@ export function useEstim() {
         target,
         rate: video.rate,
         playing: videoOn && trackReady,
-        silent: level.level <= SILENT,
+        silent: settled(now),
         now,
         seekWaitUntil: trackSeekWait,
       })
@@ -463,7 +533,10 @@ export function useEstim() {
         if (e?.name !== 'AbortError' && trackFile)
           trackError.value = `Could not play ${trackFile.name}: ${e?.message ?? e}`
       })
-      if (step.do === 'pause') {
+      if (step.do === 'quiet') {
+        hush(now)
+      }
+      else if (step.do === 'pause') {
         el.pause()
       }
       else if (step.do === 'seek') {
@@ -485,12 +558,16 @@ export function useEstim() {
     const pos = stroke.at(now)
     // The track's alpha and beta place it when it has them; the stroke otherwise.
     const point = restim.alpha !== null || restim.beta !== null ? { alpha: restim.alpha ?? 0, beta: restim.beta ?? 0 } : null
-    // A stim track has the output: no carrier under it.
-    const mix = el ? NO_MIX : point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
+    // A stim track has the output: no carrier under it. While a quiet fades
+    // the mix holds where it was: the stroke and the track's scripts jump
+    // with the video, and the new mix comes in silence.
+    if (now >= hushUntil)
+      mixNow = sourceNow ? NO_MIX : point ? mixForPoint(cfg.mapping, point.alpha, point.beta) : mixFor(cfg.mapping, pos)
+    const mix = mixNow
     // A volume script says when the track is quiet; without one, a stroke holding still fades out.
     // A stim track is quiet when it is, so neither applies to it.
-    still = el ? MOVING : stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
-    const out = level.level * (el ? 1 : (restim.volume ?? still.gain))
+    still = sourceNow ? MOVING : stepStill(still, point ? [(point.alpha + 1) / 2, (point.beta + 1) / 2] : [pos], now, restim.volume === null ? cfg.stillSec : 0, dt)
+    const out = level.level * (sourceNow ? 1 : (restim.volume ?? still.gain))
     const t = ctx.currentTime
     // Gains move to the next update's values over one update: smooth, and a
     // blend of two mixes never exceeds the louder of them.
@@ -498,14 +575,14 @@ export function useEstim() {
     rampTo(nodes.ls.gain, mix.left.s, t, TICK_SEC)
     rampTo(nodes.rc.gain, mix.right.c, t, TICK_SEC)
     rampTo(nodes.rs.gain, mix.right.s, t, TICK_SEC)
-    rampTo(nodes.trk.gain, el ? 1 : 0, t, TICK_SEC)
+    rampTo(nodes.trk.gain, sourceNow ? 1 : 0, t, TICK_SEC)
     const g = nodes.master.gain
     rampTo(g, out, t, TICK_SEC)
     // Dead man's switch: unless the next update comes (and cancels this), fade out.
     g.setTargetAtTime(0, t + DEADMAN_HOLD_SEC, DEADMAN_FADE_SEC / 3)
 
     const hz = clampCarrier(restim.carrierHz ?? cfg.carrierHz)
-    if (Math.abs(nodes.sin.frequency.value - hz) > 0.5) {
+    if (now >= hushUntil && Math.abs(nodes.sin.frequency.value - hz) > 0.5) {
       // Both together, so they keep their quarter turn.
       for (const o of [nodes.sin, nodes.cos])
         rampTo(o.frequency, hz, t, 0.2)
@@ -513,15 +590,15 @@ export function useEstim() {
 
     if (++tickCount % METER_EVERY === 0) {
       meter.level = out
-      meter.left = (el ? peakOf(nodes.trkL) : Math.hypot(mix.left.c, mix.left.s)) * out
-      meter.right = (el ? peakOf(nodes.trkR) : Math.hypot(mix.right.c, mix.right.s)) * out
+      meter.left = (sourceNow ? peakOf(nodes.trkL) : Math.hypot(mix.left.c, mix.left.s)) * out
+      meter.right = (sourceNow ? peakOf(nodes.trkR) : Math.hypot(mix.right.c, mix.right.s)) * out
       meter.starting = level.starting
       meter.live = live
       meter.position = pos
-      meter.still = !el && restim.volume === null && still.gain < 1
+      meter.still = !sourceNow && restim.volume === null && still.gain < 1
       meter.carrierHz = hz
-      meter.file = !!el
-      const following = el ? [] : [restim.volume !== null && 'volume', restim.alpha !== null && 'alpha', restim.beta !== null && 'beta', restim.carrierHz !== null && 'carrier'].filter((x): x is string => !!x)
+      meter.file = !!sourceNow
+      const following = sourceNow ? [] : [restim.volume !== null && 'volume', restim.alpha !== null && 'alpha', restim.beta !== null && 'beta', restim.carrierHz !== null && 'carrier'].filter((x): x is string => !!x)
       if (following.join() !== meter.track.join())
         meter.track = following
     }
@@ -530,7 +607,7 @@ export function useEstim() {
     // scheduled has played. Suspending in the same tick stopped the output
     // mid-fade, about a quarter of the level, a small click at every Stop.
     // (Panic still cuts and suspends at once: estimPanic.)
-    if (!armed.value && level.level <= SILENT) {
+    if (!armed.value && settled(now)) {
       stopLoop()
       const c = ctx
       setTimeout(() => {
@@ -578,6 +655,11 @@ export function useEstim() {
     if (safety.panicked)
       return false
     stoppedBy.value = null
+    // A break that came before it started is no reason to wait. Started again
+    // while a Stop still fades out: quiet first, it may still sound.
+    breakSeen = lastStimBreak().seq
+    if (running.value)
+      hush(performance.now())
     level = SILENCE
     lastTick = 0
     armed.value = true
