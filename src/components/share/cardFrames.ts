@@ -1,6 +1,7 @@
 import type { Pic } from './drawCard'
+import type { VrHint } from '~/lib/vrFormat'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
-import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
+import { flatPictureRect, looksVrFrame, vrShaped } from '~/lib/vrFormat'
 
 /**
  * Frames for a share card, from the video's own source in a hidden <video>
@@ -25,6 +26,36 @@ export interface FrameMedia {
   cross: boolean
   /** Given back when the grabber is done (an object URL made for it). */
   release?: () => void
+  /**
+   * A VR video's view as the user left it (or a flat one: null); undefined
+   * when nobody knows, and the frame's name and shape decide.
+   */
+  vr?: VrHint | null
+}
+
+/**
+ * Whether a frame `w` × `h` is VR, and how: what the source says (the user's
+ * choice for the video, or the library's guess, which a frame not shaped like
+ * VR overrules unless the user made it), else a frame that holds two eyes by
+ * its name and shape, laid out as those say.
+ */
+export function vrOf(media: Pick<FrameMedia, 'name' | 'vr'>, w: number, h: number): VrHint | null {
+  if (media.vr !== undefined)
+    return media.vr && (media.vr.sure || vrShaped(w, h)) ? media.vr : null
+  return looksVrFrame(media.name, w, h) ? {} : null
+}
+
+/** `pic` cut to `rect` (in its pixels): one eye of a VR frame, the middle of it. */
+export function cropPic(pic: Pic, rect: { sx: number, sy: number, sw: number, sh: number }): Pic {
+  if (rect.sx === 0 && rect.sy === 0 && rect.sw === pic.w && rect.sh === pic.h)
+    return pic
+  const w = Math.max(1, Math.round(rect.sw))
+  const h = Math.max(1, Math.round(rect.sh))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  c.getContext('2d')?.drawImage(pic.img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, w, h)
+  return { img: c, w, h }
 }
 
 const META_TIMEOUT_MS = 15_000
@@ -99,9 +130,9 @@ export async function openGrabber(media: FrameMedia): Promise<FrameGrabber | nul
     return null
   }
 
-  // VR: one eye (the left half, or the top of top-bottom), not the seam.
-  const vr = looksVrFrame(media.name, v.videoWidth, v.videoHeight)
-  const eye = vr ? oneEyeRect(media.name, v.videoWidth, v.videoHeight, true) : { sx: 0, sy: 0, sw: v.videoWidth, sh: v.videoHeight }
+  // VR: one eye (not the seam between them), and the middle of it, which
+  // looks like a plain picture where the whole eye is a fisheye bulge.
+  const eye = flatPictureRect(media.name, v.videoWidth, v.videoHeight, vrOf(media, v.videoWidth, v.videoHeight))
   const draw = (maxWidth: number): Pic | null => {
     const sw = eye.sw
     const sh = eye.sh

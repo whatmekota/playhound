@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guessVrFormat, guessVrLayout, looksSbsBySize, looksTbBySize, looksVrFrame, oneEyeRect, vrFormat } from '~/lib/vrFormat'
+import { flatPictureRect, guessVrFormat, guessVrLayout, looksSbsBySize, looksTbBySize, looksVrFrame, oneEyeRect, vrFormat, vrShaped } from '~/lib/vrFormat'
 
 describe('guessVrFormat', () => {
   it.each([
@@ -78,5 +78,63 @@ describe('one eye for pictures', () => {
     expect(looksVrFrame('anything.mp4', 4096, 4096)).toBe(true)
     expect(looksVrFrame('clip_TB.mp4', 2880, 2880)).toBe(true)
     expect(looksVrFrame('toi ou moi.mp4', 1920, 1080)).toBe(false)
+  })
+})
+
+describe('flatPictureRect', () => {
+  it('leaves a flat video whole', () => {
+    expect(flatPictureRect('clip.mp4', 1920, 1080, null)).toEqual({ sx: 0, sy: 0, sw: 1920, sh: 1080 })
+  })
+
+  it('takes the middle of the left eye of side by side: about 55% of a 180° eye across', () => {
+    const r = flatPictureRect('scene_180_LR.mp4', 5760, 2880, {})
+    // The left eye is 2880 square; 100° of its 180° is 1600 across.
+    expect(r.sw).toBeCloseTo(1600)
+    expect(r.sx).toBeCloseTo((2880 - 1600) / 2)
+    expect(r.sx + r.sw).toBeLessThan(2880)
+    // As tall as 4:3 upright at most, centred.
+    expect(r.sh).toBeCloseTo(1600 / 0.75)
+    expect(r.sy).toBeCloseTo((2880 - r.sh) / 2)
+  })
+
+  it('takes the right eye when the user picked it for the video', () => {
+    const r = flatPictureRect('scene.mp4', 5760, 2880, { layout: 'sbs', eye: 'right' })
+    expect(r.sx).toBeGreaterThan(2880)
+    expect(r.sx + r.sw).toBeLessThan(5760)
+  })
+
+  it('takes the middle of the top eye of top-bottom, narrower for 360°', () => {
+    // Two 360° eyes, each 4096 × 2048, stacked into a square.
+    const r = flatPictureRect('tour_360_TB.mp4', 4096, 4096, {})
+    expect(r.sy + r.sh).toBeLessThanOrEqual(2048)
+    expect(r.sw).toBeCloseTo(4096 * 0.278, -1)
+    expect(r.sx).toBeCloseTo((4096 - r.sw) / 2)
+    expect(r.sy).toBeCloseTo((2048 - r.sh) / 2)
+  })
+
+  it('follows the layout and format the user set over what the name says', () => {
+    const r = flatPictureRect('scene_LR.mp4', 4000, 4000, { layout: 'tb', format: 'fe200' })
+    expect(r.sy + r.sh).toBeLessThanOrEqual(2000)
+    expect(r.sw).toBeCloseTo(2000)
+  })
+
+  it('crops a mono VR frame without halving it', () => {
+    const r = flatPictureRect('tour_360_mono_vr.mp4', 4096, 2048, {})
+    expect(r.sw).toBeCloseTo(4096 * 0.278, -1)
+    expect(r.sx).toBeCloseTo((4096 - r.sw) / 2)
+  })
+})
+
+describe('vrShaped', () => {
+  it('takes 2:1, square, 1:2 and big frames for VR, not a flat 16:9 or a phone video', () => {
+    expect(vrShaped(5760, 2880)).toBe(true)
+    expect(vrShaped(2048, 1024)).toBe(true)
+    expect(vrShaped(4096, 4096)).toBe(true)
+    expect(vrShaped(1920, 3840)).toBe(true)
+    expect(vrShaped(3840, 2160)).toBe(true)
+    expect(vrShaped(1280, 720)).toBe(false)
+    expect(vrShaped(1080, 1920)).toBe(false)
+    expect(vrShaped(960, 1440)).toBe(false)
+    expect(vrShaped(0, 0)).toBe(false)
   })
 })

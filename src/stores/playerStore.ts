@@ -165,6 +165,11 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  /** What the user set for a video's VR view (on or off, layout, format, eye), or null for nothing yet. */
+  function vrChoiceOf(name: string): Readonly<VrChoice> | null {
+    return vrChoices.get(name) ?? null
+  }
+
   // UI state
   const controlsVisible = ref(true)
   const controlsTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
@@ -296,6 +301,7 @@ export const usePlayerStore = defineStore('player', () => {
     vrAuto,
     applyVr,
     vrViewOf,
+    vrChoiceOf,
     setVrChoice,
     renameVrChoice,
     controlsVisible,
