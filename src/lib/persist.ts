@@ -215,7 +215,7 @@ export const KEYS = {
   playerControls: def('ph:ui.player.controls', 'setting', 'Player controls: the dock\'s, and the phone\'s bar and strip'),
   fsUpNext: def('ph:ui.player.fsUpNext', 'ui', 'Fullscreen up-next sheet'),
   scriptEditor: def('ph:ui.scriptEditor', 'ui', 'Script editor snapping, speed warning and height'),
-  shareCard: def('ph:ui.shareCard', 'ui', 'Share card look, size, colours, frame and pictures'),
+  shareCard: def('ph:ui.shareCard', 'ui', 'Share card look, size, colours, rows, numbers, logo, frame and pictures'),
   eroscriptsView: def('ph:ui.eroscripts.view', 'ui', 'EroScripts grid or list'),
   eroscriptsLastVisit: def('ph:ui.eroscripts.lastVisit', 'ui', 'When EroScripts was last opened, for its New badges'),
   organizerSort: def('ph:ui.organizer.sort', 'ui', 'Organizer sort'),

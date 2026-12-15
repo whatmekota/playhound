@@ -13,7 +13,7 @@ import { authorChapters, GAP_NAME } from '~/lib/chapters'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { isAudioName } from '~/lib/mediaFiles'
 import { creatorOf, titleFromName } from '~/lib/shareCard'
-import { isVrVideo } from '~/lib/tags'
+import { autoTags, isVrVideo, manualTags, normalizeTags } from '~/lib/tags'
 import { flatPictureRect, looksVrFrame } from '~/lib/vrFormat'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -29,6 +29,8 @@ import { cropPic, vrOf } from './cardFrames'
 export interface CardSource {
   title: string
   creator: string
+  /** Tags to offer as pills: the video's own, then a few playhound works out (vr, long, …). */
+  tags: string[]
   durationMs: number
   axes: CardAxis[]
   chapters: CardChapter[]
@@ -78,6 +80,13 @@ function entryVr(entry: VideoEntry): VrHint | null {
   if (!(choice?.on ?? isVrVideo(entry)))
     return null
   return { layout: choice?.layout ?? null, format: choice?.format ?? null, eye: choice?.eye ?? null, sure: choice?.on === true }
+}
+
+/** Tags to offer: the video's own first, then the ones playhound works out that say something on a card. */
+function tagsOf(entry: VideoEntry | null, metadata: unknown): string[] {
+  const own = entry ? manualTags(entry) : normalizeTags((metadata as { tags?: unknown[] } | null)?.tags)
+  const auto = entry ? autoTags(entry).filter(t => t !== 'unscripted' && t !== 'audio') : []
+  return [...new Set([...own, ...auto])]
 }
 
 interface RawAxis { channel: string, label: string, actions: Action[] }
@@ -148,7 +157,8 @@ async function fromLoaded(): Promise<CardSource | null> {
     : null
   return {
     title: titleFromName(videoName),
-    creator: creatorOf(metadata),
+    creator: creatorOf(metadata) || entry?.userMeta?.creator?.trim() || entry?.scriptMeta?.creator?.trim() || '',
+    tags: tagsOf(entry, metadata),
     durationMs,
     axes,
     chapters: chaptersOf(axes, metadata, durationMs),
@@ -200,7 +210,8 @@ async function fromEntry(entry: VideoEntry): Promise<CardSource | null> {
   const vr = entryVr(entry)
   return {
     title: titleFromName(entry.name),
-    creator: creatorOf(metadata),
+    creator: creatorOf(metadata) || entry.userMeta?.creator?.trim() || entry.scriptMeta?.creator?.trim() || '',
+    tags: tagsOf(entry, metadata),
     durationMs,
     axes,
     chapters: chaptersOf(axes, metadata, durationMs),
