@@ -302,6 +302,7 @@ function render() {
   drawCard(card, {
     title: title.value.trim() || src.title || 'Untitled',
     creator: creator.value,
+    tags: [],
     durationMs: src.durationMs,
     axes: src.axes,
     chapters: src.chapters,
