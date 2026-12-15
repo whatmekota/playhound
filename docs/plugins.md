@@ -737,13 +737,19 @@ all keep. There's no fixed limit beyond the browser's own quota (a share of
 the free disk), but keep it to what the plugin needs. It goes when the
 plugin is removed.
 
-**In a backup** _(playhound 2.4.6)_. **Backup → Export** takes every plugin's
-settings and storage along (bytes, Blobs and Files as base64, Dates, Maps and
-Sets as what they were), and **Import** writes them back, merged key by key.
+**In a backup** _(playhound 2.4.6; a zip since 2.4.7)_. **Backup → Export**
+takes every plugin's settings and storage along (Dates, Maps and Sets as what
+they were; ArrayBuffers, typed arrays, Blobs and Files as files of their own in
+the zip, byte for byte), and **Import** writes them back, merged key by key.
 The plugin's code isn't in the file: after a restore its settings and data
 wait until it's installed again. A value with no written form (a folder
-handle, a crypto key) leaves that one key out. The file is the user's to
-keep, but it's plain JSON: `password` fields go in it like any other setting.
+handle, a crypto key) leaves that one key out. The user can also leave large
+plugin files out: each value over 5 MB (the switch starts on when they add up
+to more than 500 MB). So keep each big download or model under a key of its
+own, not inside a bigger object, and don't count on a key your own index
+lists being there after a restore: fetch it again or drop it from the list.
+The file is the user's to keep, but nothing in it is encrypted: `password`
+fields go in it like any other setting.
 
 ## API 8
 

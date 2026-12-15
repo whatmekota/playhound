@@ -548,6 +548,31 @@ export const pluginDb = {
       valsReq.onerror = () => reject(valsReq.error)
     })
   },
+  /**
+   * Each record whose key starts with `prefix`, one at a time through a
+   * cursor, so a plugin's big files are never all in memory together (the
+   * Backup panel's sizes). `fn` runs inside the transaction: it can't wait.
+   */
+  async each(prefix: string, fn: (key: string, value: unknown) => void): Promise<void> {
+    await openDB()
+    return new Promise((resolve, reject) => {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uFFFF`)
+      const req = db!.transaction('plugins', 'readonly').objectStore('plugins').openCursor(range)
+      req.onsuccess = () => {
+        const cursor = req.result
+        if (!cursor)
+          return resolve()
+        try {
+          fn(String(cursor.key), cursor.value)
+        }
+        catch (err) {
+          return reject(err)
+        }
+        cursor.continue()
+      }
+      req.onerror = () => reject(req.error)
+    })
+  },
   /** Several at once, in one transaction (a restore). */
   putMany: (records: readonly [string, unknown][]) => putMany('plugins', records),
 }

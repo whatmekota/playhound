@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { Backup, RestoreResult, StorageInventory } from '~/lib/backup'
+import type { Backup, BackupFiles, PluginSize, RestoreResult, StorageInventory } from '~/lib/backup'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { toast } from '~/composables/useToast'
-import { createBackup, inventory, restoreBackup, saveBackup, summarize } from '~/lib/backup'
+import { backupErrorMessage, buildBackup, inventory, LARGE_PLUGIN_VALUE, LEAVE_OUT_ABOVE, leftOutOf, openBackup, pluginSizes, restoreBackup, saveBackup, summarize } from '~/lib/backup'
 import { onAndroid } from '~/lib/browserApi'
 
 const inv = ref<StorageInventory | null>(null)
@@ -53,21 +53,70 @@ async function refresh() {
   finally {
     refreshing.value = false
   }
+  void measurePlugins()
 }
 onMounted(refresh)
+
+// ─── Plugins' sizes, and leaving their large files out ───────────────────────
+/** How much each plugin keeps; measured after the rest is up (it reads every value). */
+const sizes = ref<PluginSize[] | null>(null)
+/** Leave plugin values over 5 MB out of the backup. */
+const leaveOut = ref(false)
+/** The user flipped it: their choice stands from then on. */
+const leaveOutChosen = ref(false)
+function chooseLeaveOut(on: boolean) {
+  leaveOut.value = on
+  leaveOutChosen.value = true
+}
+
+async function measurePlugins() {
+  let list: PluginSize[] = []
+  try {
+    list = await pluginSizes()
+  }
+  catch {}
+  sizes.value = list
+  // Until the user picks, on only when they add up to a lot.
+  if (!leaveOutChosen.value)
+    leaveOut.value = list.reduce((n, p) => n + p.largeBytes, 0) > LEAVE_OUT_ABOVE
+}
+
+const large = computed(() => {
+  const list = (sizes.value ?? []).filter(p => p.large)
+  return { list, files: list.reduce((n, p) => n + p.large, 0), bytes: list.reduce((n, p) => n + p.largeBytes, 0) }
+})
+const largeLabel = computed(() => {
+  const l = large.value.list
+  const who = l.length === 1 ? l[0].name : l.length === 2 ? `${l[0].name} and ${l[1].name}` : `${l.length} plugins`
+  return `Leave out large plugin files (${who}, ${fmtBytes(large.value.bytes)})`
+})
+const largeHint = computed(() => {
+  const what = `Files over ${LARGE_PLUGIN_VALUE / 1024 / 1024} MB each, such as a 3D model.`
+  return large.value.bytes > LEAVE_OUT_ABOVE
+    ? `${what} Together they're over ${LEAVE_OUT_ABOVE / 1024 / 1024} MB, so they start left out: a file that big is slow to save and may not fit on a phone.`
+    : `${what} The rest of the plugin's data still goes in; add those files again in the plugin after a restore.`
+})
 
 async function doExport() {
   exporting.value = true
   error.value = null
   try {
-    const r = await saveBackup(await createBackup())
+    const asked = leaveOut.value && large.value.files > 0
+    const file = await buildBackup({ leaveOutLarge: asked })
+    const r = await saveBackup(file)
+    if (r.kind === 'cancelled')
+      return
+    const detail = `${r.name} · ${fmtBytes(file.blob.size)}`
     if (r.kind === 'saved')
-      toast.success('Backup saved', { detail: r.name, icon: 'i-carbon-save' })
+      toast.success('Backup saved', { detail, icon: 'i-carbon-save' })
     else if (r.kind === 'download')
-      toast.success('Backup downloaded', { detail: r.name, icon: 'i-carbon-download' })
+      toast.success('Backup downloaded', { detail, icon: 'i-carbon-download' })
+    // Left out without being asked: a value too big for this device to write down.
+    if (!asked && file.leftOut.length)
+      toast.warn(`${file.leftOut.length} large plugin ${file.leftOut.length === 1 ? 'file was' : 'files were'} too big to go in`, { detail: 'Add them again in the plugin after a restore.' })
   }
-  catch (e: any) {
-    error.value = e?.message ?? 'Export failed'
+  catch (e) {
+    error.value = backupErrorMessage(e, 'export')
   }
   finally {
     exporting.value = false
@@ -76,7 +125,7 @@ async function doExport() {
 
 // ─── Import: pick, inspect, confirm, restore ─────────────────────────────────
 // Shallow: a deep ref would hand restoreBackup reactive proxies, which IndexedDB cannot store.
-const pending = shallowRef<{ name: string, data: Backup } | null>(null)
+const pending = shallowRef<{ name: string, data: Backup, files: BackupFiles | null } | null>(null)
 const confirmOpen = ref(false)
 const mode = ref<'merge' | 'replace'>('merge')
 const restoring = ref(false)
@@ -90,15 +139,20 @@ const pendingSummary = computed(() => {
     when: b._exportedAt ? new Date(b._exportedAt).toLocaleString() : 'unknown',
     from: b._origin ?? 'unknown',
     sameOrigin: b._origin === origin,
+    leftOut: leftOutOf(b),
   }
 })
+
+/** Plugins whose large files the restored backup was made without. */
+const restoredLeftOut = ref<string[]>([])
 
 function pickImport() {
   const input = document.createElement('input')
   input.type = 'file'
   // Android greys out files whose type it does not know; the file is checked once read.
+  // A .zip since 2.4.7, a .json before: both restore.
   if (!onAndroid())
-    input.accept = '.json,application/json'
+    input.accept = '.zip,.json,application/zip,application/json'
   input.onchange = async () => {
     const file = input.files?.[0]
     if (!file)
@@ -106,15 +160,13 @@ function pickImport() {
     error.value = null
     result.value = null
     try {
-      const data = JSON.parse(await file.text()) as Backup
-      if (!data || data._app !== 'playhound' || typeof data.local !== 'object')
-        throw new Error('That file is not a playhound backup')
-      pending.value = { name: file.name, data }
+      const { data, files } = await openBackup(file)
+      pending.value = { name: file.name, data, files }
       mode.value = 'merge'
       confirmOpen.value = true
     }
-    catch (e: any) {
-      error.value = e instanceof SyntaxError ? 'That file is not valid JSON' : (e?.message ?? 'Could not read the file')
+    catch (e) {
+      error.value = backupErrorMessage(e, 'import')
     }
   }
   input.click()
@@ -125,13 +177,14 @@ async function confirmRestore() {
     return
   restoring.value = true
   try {
-    result.value = await restoreBackup(pending.value.data, mode.value)
+    restoredLeftOut.value = leftOutOf(pending.value.data).map(p => p.name)
+    result.value = await restoreBackup(pending.value.data, mode.value, pending.value.files)
     confirmOpen.value = false
     pending.value = null
     await refresh()
   }
-  catch (e: any) {
-    error.value = e?.message ?? 'Import failed'
+  catch (e) {
+    error.value = backupErrorMessage(e, 'import')
     confirmOpen.value = false
   }
   finally {
@@ -153,6 +206,8 @@ const toGet = computed(() => {
 })
 
 function fmtBytes(n: number) {
+  if (n >= 1024 * 1024 * 1024)
+    return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
   if (n >= 1024 * 1024)
     return `${(n / 1024 / 1024).toFixed(1)} MB`
   return n >= 1024 ? `${(n / 1024).toFixed(1)} kB` : `${n} B`
@@ -214,6 +269,17 @@ function fmtBytes(n: number) {
             none
           </UiBadge>
         </li>
+        <!-- How much each plugin keeps: what it adds to a backup -->
+        <template v-if="inv?.plugins">
+          <li v-if="!sizes" class="pl-6 flex h-6 items-center">
+            <span class="skeleton rounded h-3 w-32" />
+          </li>
+          <li v-for="p in sizes ?? []" :key="p.id" class="text-[12px] pl-6 flex gap-2 h-6 items-center">
+            <span class="text-fg-muted flex-1 truncate">{{ p.name }}</span>
+            <span v-if="p.large" class="text-[11px] text-fg-faint">{{ p.large }} large {{ p.large === 1 ? 'file' : 'files' }}</span>
+            <span class="text-fg-faint num">{{ fmtBytes(p.bytes) }}</span>
+          </li>
+        </template>
       </ul>
     </UiSection>
 
@@ -262,12 +328,13 @@ function fmtBytes(n: number) {
     <!-- Back up / restore -->
     <UiSection title="Back up" icon="i-carbon-data-backup">
       <p class="hint">
-        One file with settings, playlists, bookmarks, clips, stats, tags, video notes, script patterns, and your
+        One file (a .zip) with settings, playlists, bookmarks, clips, stats, tags, video notes, script patterns, and your
         plugins' settings and data. Keep a copy before changing ports or browsers.
       </p>
       <p class="hint">
         It holds your keys and sign-ins too (Handy, EroScripts, plugins), so keep it to yourself.
       </p>
+      <UiSwitch v-if="large.files" :model-value="leaveOut" size="sm" :label="largeLabel" :hint="largeHint" :disabled="exporting" @update:model-value="chooseLeaveOut" />
       <div class="gap-2 grid grid-cols-2">
         <UiButton variant="primary" icon="i-carbon-download" :loading="exporting" :disabled="!hasData" @click="doExport">
           Export
@@ -292,6 +359,9 @@ function fmtBytes(n: number) {
           </p>
           <p v-if="result.plugins" class="hint">
             With the settings and data of {{ result.plugins }} {{ result.plugins === 1 ? 'plugin' : 'plugins' }}.
+          </p>
+          <p v-if="restoredLeftOut.length" class="hint">
+            Large files of {{ restoredLeftOut.join(', ') }} were left out of this backup: add them again in the plugin.
           </p>
           <p v-if="toGet.store.length" class="hint">
             Get {{ toGet.store.join(', ') }} again from Settings → Plugins after the reload: {{ toGet.store.length === 1 ? 'its' : 'their' }}
@@ -351,6 +421,11 @@ function fmtBytes(n: number) {
             </span>
           </div>
         </div>
+
+        <p v-if="pendingSummary.leftOut.length" class="hint -mt-1">
+          Made without large plugin files:
+          {{ pendingSummary.leftOut.map(p => `${p.name} (${p.files} ${p.files === 1 ? 'file' : 'files'}, ${fmtBytes(p.bytes)})`).join(', ') }}.
+        </p>
 
         <UiSegmented
           v-model="mode"
