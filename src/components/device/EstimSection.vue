@@ -93,14 +93,16 @@ const stillAfter = computed({
 const carrierFromTrack = computed(() => estim.meter.track.includes('carrier'))
 const [TRACK_HZ_MIN, TRACK_HZ_MAX] = RESTIM_RANGES.frequency
 
-// ── Stim track ───────────────────────────────────────────────────────────────
+// ── What plays: the scripts, or an audio track ──────────────────────────────
+// playhound finds both by itself, next to the video. The choice reads as
+// such: "Stim track" with "None" read as if a script had to be loaded here.
 
 /** The select's value for a file picked by hand (no file name looks like it). */
 const PICKED = '\u0000picked'
 const TRACK_OPTIONS = computed(() => [
-  { value: '', label: tracks.found.length ? 'None: follow the stroke' : 'None' },
-  ...tracks.found.map(t => ({ value: t.file.name, label: t.file.name })),
-  ...(tracks.picked ? [{ value: PICKED, label: `${tracks.picked.name} (picked)` }] : []),
+  { value: '', label: 'Scripts: made live from the funscripts' },
+  ...tracks.found.map(t => ({ value: t.file.name, label: `Audio track: ${t.file.name}` })),
+  ...(tracks.picked ? [{ value: PICKED, label: `Audio track: ${tracks.picked.name} (picked)` }] : []),
 ])
 const trackChoice = computed({
   get: () => (tracks.picked ? PICKED : tracks.current?.name ?? ''),
@@ -120,10 +122,14 @@ function onTrackFile(e: Event) {
 }
 const trackHint = computed(() => {
   if (!tracks.videoName)
-    return 'Play a video first.'
+    return 'Play a video: its scripts, and an audio track made for the box if there is one, are found by themselves.'
+  if (tracks.picked)
+    return 'Picked for this video. Plays in step with it instead of the scripts; your volume and limit still apply.'
   if (tracks.current)
-    return 'Plays on this output in step with the video, in place of the stroke. Your volume and limit still apply.'
-  return 'An audio file made for your box next to the video ("Clip.estim.mp3") plays here in step with it.'
+    return 'Found next to the video. Plays in step with it instead of the scripts; your volume and limit still apply.'
+  if (tracks.found.length)
+    return 'Made as it plays from the scripts found with the video. The audio track found next to it is in the list too.'
+  return 'Made as it plays from the scripts found with the video. Nothing to load: an audio track next to it ("Clip.estim.mp3") is found too.'
 })
 
 const limitsOpen = ref(false)
@@ -144,7 +150,7 @@ const stateLine = computed<{ tone: 'ok' | 'info' | 'warn' | 'idle' | 'danger', t
       return { tone: 'info', text: `Fading in from silence (about ${Math.round(startDuration(Math.min(s.value.volume, s.value.ceiling), s.value.fadeInSec))} s)` }
     case 'on':
       if (estim.meter.file)
-        return { tone: 'ok', text: `Playing the stim track ${tracks.current?.name ?? ''}` }
+        return { tone: 'ok', text: `Playing the audio track ${tracks.current?.name ?? ''}` }
       if (estim.meter.still)
         return { tone: 'idle', text: 'The stroke holds still, so it fades out until it moves' }
       if (estim.meter.track.length)
@@ -236,11 +242,19 @@ function stop() {
     </div>
 
     <div class="flex flex-col gap-1">
-      <UiSelect v-model="trackChoice" label="Stim track" :options="TRACK_OPTIONS" size="md" :disabled="!tracks.videoName" />
+      <UiSelect v-model="trackChoice" label="Plays" :options="TRACK_OPTIONS" size="md" :disabled="!tracks.videoName" />
       <div class="flex gap-1 items-center">
         <span class="hint flex-1 min-w-0">{{ trackHint }}</span>
-        <UiButton size="xs" variant="ghost" icon="i-carbon-document-audio" :disabled="!tracks.videoName" @click="trackInput?.click()">
-          Pick a file…
+        <UiButton
+          v-tip="'Play an audio file of your own on the box, for this video'"
+          size="xs"
+          variant="ghost"
+          icon="i-carbon-document-audio"
+          class="shrink-0"
+          :disabled="!tracks.videoName"
+          @click="trackInput?.click()"
+        >
+          Other file…
         </UiButton>
         <input ref="trackInput" type="file" :accept="TRACK_ACCEPT" class="hidden" @change="onTrackFile">
       </div>
@@ -249,7 +263,7 @@ function stop() {
         :key="t.file.name"
         class="text-[12px] text-fg-muted px-2.5 py-2 rounded-[var(--radius-md)] bg-info/8 flex flex-wrap gap-2 ring-1 ring-info/20 items-center"
       >
-        <span class="flex-1 min-w-40">{{ t.file.name }} is named like this video. Is it a stim track?</span>
+        <span class="flex-1 min-w-40">{{ t.file.name }} is named like this video. Is it an audio track for your box?</span>
         <UiButton size="xs" variant="secondary" @click="tracks.choose(t.file.name)">
           Use it
         </UiButton>
@@ -258,7 +272,7 @@ function stop() {
         </UiButton>
       </div>
       <p v-if="estim.trackError.value" class="text-[12px] text-danger">
-        {{ estim.trackError.value }}. Following the stroke instead.
+        {{ estim.trackError.value }}. Playing from the scripts instead.
       </p>
     </div>
 
@@ -375,7 +389,7 @@ function stop() {
     <p class="hint">
       Follows the stroke from the script, the motion generator or a plugin, scaled by the intensity knob
       ({{ pct(control.effectiveIntensity) }} now) and edges. A track made for restim follows its own scripts instead
-      (.volume, .alpha, .beta and .frequency next to the video), and a stim track plays itself, knob and edges
+      (.volume, .alpha, .beta and .frequency next to the video), and an audio track plays itself, knob and edges
       included. Fades out when the stroke holds still and on stop, goes silent in a blink on a pause, a seek or another
       video (and fades back in once it plays), and cuts out at once on panic. Off every time the app starts.
     </p>

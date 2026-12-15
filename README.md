@@ -818,13 +818,16 @@ condition. Turn the box down before you start and raise it slowly.
   carrier, 600–1200 Hz, digitalparkinglot's restim settings). They only
   shape the e-stim signal, never a device, and your volume and limit still
   cap them. restim's pulse scripts aren't played yet.
-- **Stim tracks**: an audio file made for your box, next to the video in
-  the same folder, plays on the e-stim output in step with the video, in
-  place of the signal made from the stroke. A name that says so is used by
-  itself (`Clip.estim.mp3`, `Clip (e-stim).wav`, `Clip_stim.flac`); a file
-  only named like the video (`Clip.mp3`) is offered first, as it could be
-  the soundtrack. Pick another, none, or any file under **Stim track** in
-  the e-stim panel; the choice is remembered per video. It pauses, jumps
+- **Stim tracks** (an **Audio track** in the panel): an audio file made
+  for your box, next to the video in the same folder, plays on the e-stim
+  output in step with the video, in place of the signal made from the
+  stroke. There's nothing to load: playhound finds the video's scripts and
+  its audio track by itself. A name that says so is used by itself
+  (`Clip.estim.mp3`, `Clip (e-stim).wav`, `Clip_stim.flac`); a file only
+  named like the video (`Clip.mp3`) is offered first, as it could be the
+  soundtrack. Under **Plays** in the e-stim panel, choose **Scripts** (the
+  signal made live from the funscripts) or an **Audio track**, or
+  **Other file…** for one of your own; the choice is remembered per video. It pauses, jumps
   and changes speed with the video, and the volume, limit, fades, knob,
   edges and panic hold for it as for the signal. It isn't listed in the
   library by itself.
