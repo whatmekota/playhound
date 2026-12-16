@@ -48,16 +48,18 @@ export function setAxisTap(fn: AxisTap | null) {
  * More listeners on the same positions, for outputs that follow the motion
  * themselves (e-stim audio). Returns a function that removes it.
  */
-const axisListeners = new Set<AxisTap>()
-export function addAxisListener(fn: AxisTap): () => void {
+export type PositionAhead = (ms: number) => number
+type AxisListener = (channel: string, position: number, intervalMs: number, ahead?: PositionAhead) => void
+const axisListeners = new Set<AxisListener>()
+export function addAxisListener(fn: AxisListener): () => void {
   axisListeners.add(fn)
   return () => void axisListeners.delete(fn)
 }
 
-function track(channel: string, position: number, limits: AxisLimits, intervalMs: number) {
+function track(channel: string, position: number, limits: AxisLimits, intervalMs: number, ahead?: PositionAhead) {
   axisTap?.(channel, position, intervalMs)
   for (const fn of axisListeners)
-    fn(channel, position, intervalMs)
+    fn(channel, position, intervalMs, ahead)
   axisPosition[channel] = Math.max(0, Math.min(1, position))
   let p = limits.invert ? 1 - position : position
   p = limits.min + p * (limits.max - limits.min)
@@ -97,7 +99,7 @@ export function useTCode() {
     channel: string,
     position: number,
     interval: number,
-    opts: { reported?: number, force?: boolean } = {},
+    opts: { reported?: number, force?: boolean, ahead?: PositionAhead } = {},
   ) {
     const axisCfg = deviceStore.axisConfigs[channel]
     const ver = deviceStore.tcodeVersion
@@ -107,7 +109,7 @@ export function useTCode() {
 
     const cmd = encodeTCode({ channel, position, interval }, limits, ver)
     // A script's frame command aims ahead; `reported` is where it is now.
-    track(channel, opts.reported ?? position, limits, opts.reported === undefined ? interval : 0)
+    track(channel, opts.reported ?? position, limits, opts.reported === undefined ? interval : 0, opts.ahead)
 
     logCommand(cmd)
     emuInstance?.write(cmd)

@@ -124,8 +124,8 @@ function scripted(p: OfsPlayer) {
       <p v-if="!state.players.length" class="hint">
         playhound announces itself over Funlink: open RustyFunPlayer and accept its offer to connect. Any other player
         that speaks the OpenFunscripter WebSocket API (MultiFunPlayer's OFS source, for one) connects to the address
-        above. A video with scripts goes to the player as it is, and it keeps time itself; anything else that moves
-        the device (music, the motion generator, plugins) follows {{ LIVE_LEAD_MS }} ms behind.
+        above. A video with scripts goes to the player as it is, and it keeps time itself; generated strokes are projected
+        ahead to stay in sync. Direct input and plugin commands still use a {{ LIVE_LEAD_MS }} ms buffer.
       </p>
     </template>
   </div>
