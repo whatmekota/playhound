@@ -82,7 +82,7 @@ export const useAchievementStore = defineStore('achievements', () => {
   watch(saved, v => localStorage.setItem(KEYS.achievements.key, JSON.stringify(v)), { deep: true })
 
   /** The tab Stats opens on: an earned notice's "See" goes straight to the gallery. */
-  const statsTab = ref<'overview' | 'achievements'>('overview')
+  const statsTab = ref<'overview' | 'history' | 'achievements'>('overview')
 
   const earnedCount = computed(() => ACHIEVEMENTS.filter(a => saved.value.unlocked[a.id]).length)
   const pluginEarnedCount = computed(() => Object.values(saved.value.plugins).reduce((n, p) => n + p.defs.filter(d => p.unlocked[d.id]).length, 0))

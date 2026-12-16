@@ -82,7 +82,26 @@ export interface SessionHistory {
   /** When logging began. */
   since: number
   sessions: SessionLog[]
+  /** When each device was connected (since 2.4.8): a session's toys, and how long a device was on. */
+  links?: DeviceLink[]
 }
+
+export type LinkKind = 'tcode' | 'tcode-net' | 'intiface' | 'handy' | 'coyote' | 'autoblow' | 'heart'
+
+/** A device that was connected from `from` to `to` (wall clock, ms). */
+export interface DeviceLink {
+  kind: LinkKind
+  name: string
+  from: number
+  /** While still connected, when that was last written. */
+  to: number
+  /** Still connected when written. */
+  open?: boolean
+}
+
+export const MAX_LINKS = 1000
+
+const LINK_KINDS: readonly LinkKind[] = ['tcode', 'tcode-net', 'intiface', 'handy', 'coyote', 'autoblow', 'heart']
 
 /** A quarter of an hour with nothing playing and nothing called ends a session. A paused video counts as nothing playing. */
 export const SESSION_GAP_MS = 15 * 60_000
@@ -96,6 +115,14 @@ export function emptyHistory(now = Date.now()): SessionHistory {
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+export function normaliseLinks(raw: unknown): DeviceLink[] {
+  if (!Array.isArray(raw))
+    return []
+  return raw
+    .filter((l): l is DeviceLink => !!l && LINK_KINDS.includes(l.kind) && typeof l.name === 'string' && isNum(l.from) && isNum(l.to) && l.to >= l.from)
+    .slice(-MAX_LINKS)
+}
+
 /** Whatever storage holds, as a history that is safe to read. */
 export function normaliseHistory(raw: unknown, now = Date.now()): SessionHistory {
   const r = raw as Partial<SessionHistory> | null
@@ -103,7 +130,8 @@ export function normaliseHistory(raw: unknown, now = Date.now()): SessionHistory
     return emptyHistory(now)
   const sessions = r.sessions.filter((s): s is SessionLog =>
     !!s && isNum(s.start) && isNum(s.end) && Array.isArray(s.plays) && Array.isArray(s.edges) && Array.isArray(s.finishes))
-  return { since: isNum(r.since) ? r.since : now, sessions: sessions.slice(-MAX_SESSIONS) }
+  const links = normaliseLinks(r.links)
+  return { since: isNum(r.since) ? r.since : now, sessions: sessions.slice(-MAX_SESSIONS), ...(links.length ? { links } : {}) }
 }
 
 /**

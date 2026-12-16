@@ -61,6 +61,7 @@ import { useSafety } from '~/composables/useSafety'
 import { useScriptPulse } from '~/composables/useScriptPulse'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSessionAudio } from '~/composables/useSessionAudio'
+import { startSessionHistory } from '~/composables/useSessionHistory'
 import { useSettings } from '~/composables/useSettings'
 import { useStageTransport } from '~/composables/useStageTransport'
 import { startSystemBars } from '~/composables/useSystemBars'
@@ -185,6 +186,8 @@ useDiscordPresence()
 startOfsServer()
 // Achievements look at all of the above, so they start last.
 startAchievements()
+// Stats → History: each session's graph and when devices were connected.
+startSessionHistory()
 
 // Panic needs to reach video, audio and the device at once.
 const { toggle: togglePanic, resume: resumePanic, panic: engagePanic, release: releasePanic } = useSafety({

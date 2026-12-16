@@ -17,6 +17,7 @@ import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { dayKey, useStatsStore } from '~/stores/statsStore'
 import AchievementsGallery from './AchievementsGallery.vue'
+import StatsHistory from './StatsHistory.vue'
 import StatsInsights from './StatsInsights.vue'
 
 defineOptions({ name: 'StatsView' })
@@ -25,6 +26,7 @@ const stats = useStatsStore()
 const achievements = useAchievementStore()
 const tabs = computed(() => [
   { value: 'overview' as const, label: 'Overview', icon: 'i-carbon-chart-bar' },
+  { value: 'history' as const, label: 'History', icon: 'i-carbon-calendar' },
   { value: 'achievements' as const, label: 'Achievements', icon: 'i-carbon-trophy', badge: `${achievements.earnedCount + achievements.pluginEarnedCount}/${ACHIEVEMENTS.length + achievements.pluginTotal}` },
 ])
 const achFacts = computed(() => (achievements.statsTab === 'achievements' ? currentAchievementFacts() : null))
@@ -275,6 +277,11 @@ function fmtDay(ts: number, long = false) {
     <div v-if="achievements.statsTab === 'achievements'" class="scroll-y flex-1 overflow-x-hidden">
       <div class="mx-auto px-6 pb-[240px] pt-5 max-w-[1120px] animate-rise">
         <AchievementsGallery :facts="achFacts" />
+      </div>
+    </div>
+    <div v-else-if="achievements.statsTab === 'history'" class="scroll-y flex-1 overflow-x-hidden">
+      <div class="mx-auto px-6 pb-[240px] pt-5 max-w-[1120px] animate-rise">
+        <StatsHistory />
       </div>
     </div>
     <div v-else class="scroll-y flex-1 overflow-x-hidden">
@@ -531,7 +538,7 @@ function fmtDay(ts: number, long = false) {
 
     <UiModal v-model:open="confirmClear" title="Clear all stats?" icon="i-carbon-trash-can" width="420px">
       <p class="text-[13px] text-fg-muted leading-relaxed">
-        Watch time, plays, the daily history, the session log and every recorded finish are deleted from this browser.
+        Watch time, plays, the daily history, the session log with each session's graph, and every recorded finish are deleted from this browser.
         Export a backup first if you might want them back.
       </p>
       <template #footer>

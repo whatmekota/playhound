@@ -1,7 +1,8 @@
-import type { SessionFinish, SessionHistory, SessionLog } from '~/lib/sessionLog'
+import type { LinkKind, SessionFinish, SessionHistory, SessionLog } from '~/lib/sessionLog'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { heartRate, heartSparkline } from '~/composables/useHeartRate'
+import { traceDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
 import {
   addHeart,
@@ -9,6 +10,7 @@ import {
   emptyHeartAcc,
   emptyHistory,
   foldHeart,
+  MAX_LINKS,
   normaliseHistory,
   pushCapped,
   sessionAt,
@@ -80,6 +82,10 @@ export const useStatsStore = defineStore('stats', () => {
   if (storedHistory === null)
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(history.value))
   watch(history, v => localStorage.setItem(SESSIONS_KEY, JSON.stringify(v)), { deep: true })
+  // A device still connected when the app closed: it let go then, at the last
+  // time it was written (linkTouch keeps that within a minute).
+  for (const l of history.value.links ?? [])
+    delete l.open
   const heartAcc = emptyHeartAcc()
   /** Bumped on every finish marked, for whoever wants to react (rules). */
   const finishSeq = ref(0)
@@ -240,6 +246,54 @@ export const useStatsStore = defineStore('stats', () => {
     }
   }
 
+  // ─── Device links ──────────────────────────────────────────────────────────
+  // When each device was connected, for the History tab (a session's toys,
+  // how long a device was on). useSessionHistory follows the devices.
+
+  /** A device connected. */
+  function linkUp(kind: LinkKind, name: string, now = Date.now()) {
+    const links = (history.value.links ??= [])
+    if (links.some(l => l.open && l.kind === kind && l.name === name))
+      return
+    links.push({ kind, name, from: now, to: now, open: true })
+    if (links.length > MAX_LINKS)
+      links.splice(0, links.length - MAX_LINKS)
+  }
+
+  /** A device let go; without a name, every one of that kind. */
+  function linkDown(kind: LinkKind, name?: string, now = Date.now()) {
+    for (const l of history.value.links ?? []) {
+      if (l.open && l.kind === kind && (name === undefined || l.name === name)) {
+        l.to = Math.max(l.from, now)
+        delete l.open
+      }
+    }
+  }
+
+  /** Still connected: written now, so a crash loses at most the time since. */
+  function linkTouch(now = Date.now()) {
+    for (const l of history.value.links ?? []) {
+      if (l.open)
+        l.to = Math.max(l.from, now)
+    }
+  }
+
+  /**
+   * Take a session out of the history (one logged by mistake), with its
+   * graph. Not the one still going: what happens next would join the one
+   * before it.
+   */
+  function deleteSession(start: number, now = Date.now()): boolean {
+    if (sessionStartedAt(now) === start)
+      return false
+    const i = history.value.sessions.findIndex(x => x.start === start)
+    if (i < 0)
+      return false
+    history.value.sessions.splice(i, 1)
+    void traceDb.del(start).catch(() => {})
+    return true
+  }
+
   // ─── Edges ─────────────────────────────────────────────────────────────────
   // Whoever calls an edge — a key, the phone, a heart-rate guard, a programme
   // — goes through the session control log, so follow that rather than ask
@@ -289,7 +343,12 @@ export const useStatsStore = defineStore('stats', () => {
   function clearAll() {
     stats.value = {}
     daily.value = {}
+    // Devices connected now stay in the log from here on.
+    const open = (history.value.links ?? []).filter(l => l.open).map(l => ({ ...l, from: Date.now(), to: Date.now() }))
     history.value = emptyHistory()
+    if (open.length)
+      history.value.links = open
+    void traceDb.clear().catch(() => {})
   }
 
   // Closing the app with a video playing would lose its watch time, and
@@ -325,6 +384,10 @@ export const useStatsStore = defineStore('stats', () => {
     endSession,
     recordFinish,
     removeFinish,
+    linkUp,
+    linkDown,
+    linkTouch,
+    deleteSession,
     edgesFor,
     allStats,
     sessionStartedAt,

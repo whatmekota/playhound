@@ -15,12 +15,13 @@ import type { TopicRecord } from './topicIndex'
  *                 packages don't: they come again from their source. Also fp:<name>|<size>|<mtime>:
  *                 video fingerprints for plugins, and store:*, the plugin store's cache.
  *   "topics"    — key: forum topic id, value: TopicRecord (what the EroScripts lists showed, plus the user's hidden and seen marks)
+ *   "traces"    — key: a session's start (ms, as a string), value: SessionTrace (its graph in Stats → History)
  */
 
 // Storage identifier, not a brand string. Renaming it would orphan every
 // user's playlists, video metadata and saved directory handles.
 const DB_NAME = 'mwhoplayer'
-const DB_VERSION = 9
+const DB_VERSION = 10
 let db: IDBDatabase | null = null
 
 function openDB(): Promise<IDBDatabase> {
@@ -57,6 +58,9 @@ function openDB(): Promise<IDBDatabase> {
       // v9: the EroScripts topic index (see lib/topicIndex).
       if (!d.objectStoreNames.contains('topics'))
         d.createObjectStore('topics')
+      // v10: each session's samples (see lib/sessionTrace).
+      if (!d.objectStoreNames.contains('traces'))
+        d.createObjectStore('traces')
     }
     req.onsuccess = () => {
       db = req.result
@@ -131,6 +135,34 @@ export async function idbSet(store: string, key: string, value: unknown): Promis
     req.onsuccess = () => resolve()
     req.onerror = () => reject(req.error)
   })
+}
+
+/** Every key in a store. */
+async function idbKeys(store: string): Promise<string[]> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const req = tx(store, 'readonly').getAllKeys()
+    req.onsuccess = () => resolve((req.result ?? []).map(String))
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function idbClear(store: string): Promise<void> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const req = tx(store, 'readwrite').clear()
+    req.onsuccess = () => resolve()
+    req.onerror = () => reject(req.error)
+  })
+}
+
+/** Each session's samples, keyed by its start (lib/sessionTrace). Values are checked by the reader. */
+export const traceDb = {
+  get: (start: number) => idbGet<unknown>('traces', String(start)),
+  set: (start: number, trace: unknown) => idbSet('traces', String(start), trace),
+  del: (start: number) => idbDel('traces', String(start)),
+  keys: () => idbKeys('traces'),
+  clear: () => idbClear('traces'),
 }
 
 export const thumbDb = {
@@ -233,7 +265,7 @@ export interface VideoMeta {
  * objects, which are neither serialisable nor valid outside the origin that
  * created them. Folders have to be re-picked after a move.
  */
-export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries', 'topics'] as const
+export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries', 'topics', 'traces'] as const
 export type BackupStore = typeof BACKUP_STORES[number]
 
 export async function exportStore(name: BackupStore): Promise<[string, unknown][]> {

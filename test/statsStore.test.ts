@@ -182,3 +182,52 @@ describe('session log', () => {
     expect(stats.history.sessions).toEqual([])
   })
 })
+
+describe('session history', () => {
+  const MIN = 60_000
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 16, 21, 0, 0))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('logs when a device connects and lets go, and closes one left open by a crash', () => {
+    const stats = useStatsStore()
+    const t0 = Date.now()
+    stats.linkUp('tcode', 'OSR')
+    stats.linkUp('tcode', 'OSR')
+    vi.advanceTimersByTime(MIN)
+    stats.linkTouch()
+    stats.linkUp('heart', 'Polar')
+    vi.advanceTimersByTime(MIN)
+    stats.linkDown('tcode')
+    expect(stats.history.links).toEqual([
+      { kind: 'tcode', name: 'OSR', from: t0, to: t0 + 2 * MIN },
+      { kind: 'heart', name: 'Polar', from: t0 + MIN, to: t0 + MIN, open: true },
+    ])
+
+    // The app closes with the monitor still connected; it let go when last written.
+    localStorage.setItem('ph:stats.sessions', JSON.stringify(stats.history))
+    setActivePinia(createPinia())
+    expect(useStatsStore().history.links![1]).toEqual({ kind: 'heart', name: 'Polar', from: t0 + MIN, to: t0 + MIN })
+  })
+
+  it('deletes a session, but not the one still going', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    vi.advanceTimersByTime(10 * MIN)
+    stats.endSession()
+    vi.advanceTimersByTime(60 * MIN)
+    stats.startSession('b.mp4', true)
+    vi.advanceTimersByTime(MIN)
+    const [first, second] = stats.history.sessions
+    expect(stats.deleteSession(second.start)).toBe(false)
+    expect(stats.deleteSession(first.start)).toBe(true)
+    expect(stats.history.sessions.map(s => s.start)).toEqual([second.start])
+    expect(stats.deleteSession(first.start)).toBe(false)
+  })
+})

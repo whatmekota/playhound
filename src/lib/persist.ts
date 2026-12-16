@@ -62,6 +62,7 @@ export const KEYS = {
   stats: def('ph:stats', 'data', 'Watch stats'),
   statsDaily: def('ph:stats.daily', 'data', 'Watch time per day'),
   statsSessions: def('ph:stats.sessions', 'data', 'Sessions: when each ran, its edges and finishes'),
+  statsTracePending: def('ph:stats.trace-pending', 'data', 'The running session\'s graph, kept here while the app closes'),
   achievements: def('ph:achievements', 'data', 'Achievements earned, by playhound and by plugins'),
   achievementCounts: def('ph:achievements.counts', 'data', 'What achievements count: edits saved, devices connected…'),
   rules: def('ph:rules', 'data', 'Rules'),
