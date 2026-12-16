@@ -31,9 +31,12 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * past 100%, and commands as buttons on the player; 12 moving the stroke
  * point by point (motion.direct); 13 the extra axes, driven live; 14 the
  * user's rest position on every axis; 15 a floating window of its own
- * (ui.floating). Plugins written for older ones run as before.
+ * (ui.floating); 16 the dock's buttons for a plugin's page (playback.stage),
+ * the beat of a web page's music (music.browserBeat), a page without the
+ * idle dock, and browser keys in a web view. Plugins written for older ones
+ * run as before.
  */
-export const PLUGIN_API = 15
+export const PLUGIN_API = 16
 
 export interface PermissionInfo {
   id: PluginPermission
