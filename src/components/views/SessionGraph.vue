@@ -121,6 +121,8 @@ const holdPath = computed(() => {
   return d
 })
 
+const edgeLegend = computed(() => `${props.session.edges.length === 1 ? 'Edge' : 'Edges'}${holdPath.value ? ', and how far it held things back' : ''}`)
+
 const bpmTicks = computed(() => {
   const { lo, hi } = bpmScale.value
   const stepB = hi - lo > 60 ? 20 : 10
@@ -323,9 +325,7 @@ function fmtElapsed(sec: number) {
           <span class="rounded-full bg-info h-0.5 w-3.5" />Intensity
         </li>
         <li v-if="session.edges.length" class="flex gap-1.5 items-center">
-          <span class="rounded-full bg-warn h-2 w-2" />{{ session.edges.length === 1 ? 'Edge' : 'Edges' }}<template v-if="holdPath">
-            , and how far it held things back
-          </template>
+          <span class="rounded-full bg-warn h-2 w-2" />{{ edgeLegend }}
         </li>
         <li v-if="session.finishes.length" class="flex gap-1.5 items-center">
           <span class="rounded-full bg-danger h-2.5 w-2.5 ring-2 ring-danger/30" />{{ session.finishes.length === 1 ? 'Finish' : 'Finishes' }}
