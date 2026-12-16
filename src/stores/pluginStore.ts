@@ -14,9 +14,11 @@ import { heartReading, onHeartReading, supplyHeartRate } from '~/composables/use
 import { generatorStroke } from '~/composables/useMotionEngine'
 import { analyseActions, scriptAnalysisKey } from '~/composables/useScriptAnalysis'
 import { analyseSoundtrack, soundtrackProgress } from '~/composables/useSoundtrack'
+import { bindStageTransport } from '~/composables/useStageTransport'
 import { proxiedStream } from '~/composables/useStreams'
 import { addAxisListener, axisOutput, axisPosition } from '~/composables/useTCode'
 import { toast } from '~/composables/useToast'
+import { getBeatGrid, isPageBeatReady } from '~/composables/useVideoBeat'
 import { AXIS_MAP, extractSuffix } from '~/lib/axisMap'
 import { ANALYSIS_VERSION } from '~/lib/beatTrack'
 import { desktop } from '~/lib/browserApi'
@@ -58,7 +60,7 @@ import { openSocket, socketsAvailable } from '~/plugins/socket'
 import { addNewDefaults, COMMUNITY_INDEX_URL, COMMUNITY_SOURCES, DEFAULT_SOURCES, fetchRelease, newer, parseRepo, readStoreIndex, setCommunitySources, setTrustedOwners, SourceError } from '~/plugins/sources'
 import { parseStage, stageOf } from '~/plugins/stage'
 import { loadReleases, saveReleases } from '~/plugins/storeCache'
-import { createWebview } from '~/plugins/webview'
+import { audiblePage, createWebview } from '~/plugins/webview'
 import { stripCommonRoot, unzip } from '~/plugins/zip'
 import { useAchievementStore } from '~/stores/achievementStore'
 import { useClipStore } from '~/stores/clipStore'
@@ -2448,6 +2450,14 @@ export const usePluginStore = defineStore('plugins', () => {
         }),
       },
       music: {
+        browserBeat: gate('session', 'music.browserBeat', (): ReturnType<NonNullable<PluginContext['music']['browserBeat']>> => {
+          if (motion.source !== 'music')
+            return { state: 'select-music', beats: 0, bpm: 0 }
+          if (safety.panicked || audiblePage.value === null || player.isPlaying)
+            return { state: 'quiet', beats: 0, bpm: 0 }
+          const grid = isPageBeatReady() ? getBeatGrid() : null
+          return grid ? { state: 'locked', beats: grid.beats, bpm: grid.bpm, energy: grid.energy, confidence: grid.confidence } : { state: 'listening', beats: 0, bpm: 0 }
+        }),
         analyse: analyseMusic,
         script: scriptForMusic,
         plan: planForMusic,
@@ -2456,6 +2466,14 @@ export const usePluginStore = defineStore('plugins', () => {
         save: saveFile,
       },
       playback: {
+        stage: gate('external', 'playback.stage', gate('session', 'playback.stage', (controls: Parameters<typeof bindStageTransport>[1]) => {
+          const binding = bindStageTransport(id, controls)
+          const stop = watch(() => player.isMuted ? 0 : player.volume, level => controls.volume(level), { immediate: true })
+          return { refresh: binding.refresh, release: later(() => {
+            stop()
+            binding.release()
+          }) }
+        })),
         play: gate('playback', 'playback.play', async (videoId: string) => {
           const entry = library.videos.find(v => v.name === videoId)
           if (!entry)

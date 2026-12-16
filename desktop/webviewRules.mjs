@@ -234,3 +234,31 @@ export function forwardedKey(input) {
 export function plainUserAgent(ua) {
   return String(ua).replace(/\s(?:Electron|playhound)\/\S+/gi, '')
 }
+
+// YouTube Music stopped getting playable segments after its first buffer
+// with the session's reduced UA. Keep Electron's actual identity there.
+export function pageUserAgent(url, nativeUA) {
+  try {
+    const { hostname } = new URL(url)
+    if (/(?:^|\.)(?:youtube|youtube-nocookie)\.com$/.test(hostname) || hostname === 'youtu.be')
+      return nativeUA
+  }
+  catch {}
+  return plainUserAgent(nativeUA)
+}
+
+/** Only browser commands cross the page boundary. Leave ordinary typing and site shortcuts alone. */
+export function browserChord(input) {
+  if (input?.type !== 'keyDown' || input.isAutoRepeat || input.isComposing)
+    return null
+  const { code, shift, alt, control, meta } = input
+  if (alt)
+    return !shift && !control && !meta && ['ArrowLeft', 'ArrowRight', 'Home'].includes(code) ? `alt:${code}` : null
+  if (!control && !meta)
+    return code === 'F5' && !shift ? 'plain:F5' : null
+  if (control && meta)
+    return null
+  if (shift)
+    return ['Tab', 'KeyT', 'Equal'].includes(code) ? `shift:${code}` : null
+  return /^(?:Key[TWLRD]|Tab|PageUp|PageDown|Digit\d|Minus|Equal|NumpadAdd|NumpadSubtract)$/.test(code) ? `ctrl:${code}` : null
+}

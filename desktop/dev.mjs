@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import electron from 'electron'
 import { createServer } from 'vite'
 import { ensureIcons } from './icons.mjs'
+import { prepareUblock } from './prepareUblock.mjs'
 import { probe } from './serve.mjs'
 
 /**
@@ -20,6 +21,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const url = 'http://localhost:6969'
 
 ensureIcons(root, fileURLToPath(new URL('../.desktop/icons', import.meta.url)))
+await prepareUblock().catch(err => console.warn('[app] uBlock Origin unavailable', err))
 
 let vite = null
 const running = await probe(url)

@@ -18,6 +18,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useBinauralBeats } from './useBinauralBeats'
 import { getAnalysedGrid, isAnalysedGridReady, useSoundtrack } from './useSoundtrack'
+import { useStageTransport } from './useStageTransport'
 
 /** Proportional gain steering the pulse onto the beat. */
 const PHASE_GAIN = 0.3
@@ -342,9 +343,11 @@ export function useVideoBeat() {
   const safety = useSafetyStore()
   const { setPulse, getPulseClock } = useBinauralBeats()
   // Panic silences the page; its own mute does not reach sound taken from it.
-  watch(() => safety.panicked, (on) => {
+  const stage = useStageTransport()
+  const pageVolume = computed(() => safety.panicked || (stage.value && player.isMuted) ? 0 : stage.value ? player.volume : 1)
+  watch(pageVolume, (level) => {
     if (pageGain)
-      pageGain.gain.value = on ? 0 : 1
+      pageGain.gain.value = level
   })
   // Installs the soundtrack analysis wiring (once); the grid above reads it.
   useSoundtrack()
@@ -596,7 +599,7 @@ export function useVideoBeat() {
       source.connect(node)
       // Taking the sound took it off the speakers: put it back.
       const gain = audioCtx.createGain()
-      gain.gain.value = safety.panicked ? 0 : 1
+      gain.gain.value = pageVolume.value
       source.connect(gain).connect(audioCtx.destination)
       pageGain = gain
       pageCtx = audioCtx

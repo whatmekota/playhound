@@ -11,6 +11,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
 import { useUiStore } from '~/stores/uiStore'
 import { useScriptAnalysis } from './useScriptAnalysis'
+import { useStageTransport } from './useStageTransport'
 import { toast } from './useToast'
 
 /** One knob step from a key, a d-pad press or the phone. */
@@ -41,6 +42,7 @@ let noticeSeq = 0
  */
 export function useSessionActions() {
   const ctl = useSessionControlStore()
+  const stage = useStageTransport()
   const player = usePlayerStore()
   const playback = usePlaybackStore()
   const ui = useUiStore()
@@ -63,8 +65,8 @@ export function useSessionActions() {
       return
     }
     ctl.edge(source, {
-      videoTime: player.videoUrl ? player.currentTime : null,
-      videoName: videoName.value,
+      videoTime: stage.value && !playback.external ? null : player.videoUrl ? player.currentTime : null,
+      videoName: stage.value?.title ?? videoName.value,
     })
   }
 
@@ -135,6 +137,23 @@ export function useSessionActions() {
    * counts in Stats; the toast can take it back after a mis-click.
    */
   function came() {
+    if (stage.value) {
+      const name = stage.value.title
+      let timestamp: number | undefined
+      const undo = stage.value.mark(() => {
+        if (timestamp !== undefined) {
+          stats.removeFinish(name, timestamp)
+          timestamp = undefined
+        }
+      })
+      if (undo) {
+        const event = stats.recordFinish(name, playback.external ? player.currentTime : 0, playback.external ? scriptHere() : {})
+        timestamp = event.ts
+        ctl.noteFinish({ at: event.ts, videoTime: playback.external ? event.at : null, videoName: name })
+        toast('Marked 💦', { detail: name, icon: 'i-carbon-rain-drop', key: 'came', action: { label: 'Undo', run: undo } })
+      }
+      return
+    }
     const name = videoName.value
     if (!name || !player.videoUrl)
       return

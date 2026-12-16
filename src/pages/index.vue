@@ -62,6 +62,7 @@ import { useScriptPulse } from '~/composables/useScriptPulse'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSessionAudio } from '~/composables/useSessionAudio'
 import { useSettings } from '~/composables/useSettings'
+import { useStageTransport } from '~/composables/useStageTransport'
 import { startSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
 import { startUiScale } from '~/composables/useUiScale'
@@ -304,7 +305,11 @@ function onBeforeUnload(e: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 // Popped out, the video is in its own window; the corner stays empty.
-const playerVisible = computed(() => ui.onPlayer || (!!player.videoUrl && !miniDismissed.value && !popout.active.value))
+const stageTransport = useStageTransport()
+const hideIdleDock = computed(() => ui.view === 'plugin' && !player.videoUrl && !stageTransport.value
+  && plugins.pages.some(p => p.manifest.id === ui.pluginView && p.page?.hideIdleDock))
+const showingExternalOwner = computed(() => ui.view === 'plugin' && !!playback.external && playback.external.owner === ui.pluginView)
+const playerVisible = computed(() => ui.onPlayer || (!!player.videoUrl && !showingExternalOwner.value && !miniDismissed.value && !popout.active.value))
 
 const MINI_W = 352
 const MINI_MARGIN = 16
@@ -597,7 +602,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <UpdateBanner v-if="isAndroidApp && !phoneFs" />
 
     <div class="flex flex-1 min-h-0" :class="besideUpright ? 'flex-col' : ''">
-      <AppNav v-if="!compact" @open="openSingleVideo" />
+      <AppNav v-if="!compact" :style="hideIdleDock ? { marginBottom: 'var(--dock-h)' } : undefined" @open="openSingleVideo" />
 
       <!-- Stage -->
       <main
@@ -672,7 +677,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <!-- The emulator docked above the player bar, upright -->
     <div v-if="emuDocked && !rail" id="ph-emu-dock-strip" class="emu-dock-strip border-t border-edge shrink-0" />
 
-    <NowPlayingBar v-if="!compact" />
+    <NowPlayingBar v-if="!compact" v-show="!hideIdleDock" />
     <CompactDock v-else />
     <MobileNav v-if="compact && !phoneFs" :rail="rail" @open="openSingleVideo" />
 

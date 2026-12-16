@@ -111,6 +111,12 @@ function hasBox(e: Entry): boolean {
   const el = e.el
   if (e.destroyed || !el || !el.isConnected || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })))
     return false
+  // A leaving stage stays connected during the shell's out-in transition.
+  if (el.closest('.plugin-page')) {
+    const ui = useUiStore()
+    if (ui.view !== 'plugin' || ui.pluginView !== e.owner)
+      return false
+  }
   const b = el.getBoundingClientRect()
   return b.width > 0 && b.height > 0
 }
@@ -141,6 +147,7 @@ function blank(): WebViewState {
     fullscreen: false,
     focused: false,
     shown: false,
+    ublock: undefined,
   }
 }
 
@@ -254,6 +261,21 @@ function listen(web: NonNullable<typeof desktop>['web'] & object) {
   // desktop app has already hidden the views for a panic key, and handed the
   // keyboard back.
   web.onKey((key) => {
+    if (key.startsWith('browser:')) {
+      const [, id, mod, code] = key.split(':')
+      const view = byId.get(Number(id))
+      if (view?.el && view.sent && !safety.panicked && hasBox(view)) {
+        view.el.dispatchEvent(new KeyboardEvent('keydown', {
+          code,
+          bubbles: true,
+          cancelable: true,
+          altKey: mod === 'alt',
+          ctrlKey: mod === 'ctrl' || mod === 'shift',
+          shiftKey: mod === 'shift',
+        }))
+      }
+      return
+    }
     const init: KeyboardEventInit = { key: key === 'Backquote' ? '`' : key === 'KeyK' ? 'k' : 'Escape', code: key, bubbles: true, cancelable: true }
     if (key === 'KeyK') {
       init.ctrlKey = desktop?.platform !== 'darwin'
@@ -278,6 +300,10 @@ function listen(web: NonNullable<typeof desktop>['web'] & object) {
   // components of their own: the command palette, and the "drop to play"
   // cover (a file dragged over a page would otherwise land in the page).
   const ui = useUiStore()
+  watch(() => [ui.view, ui.pluginView], () => {
+    layoutAll()
+    schedule()
+  }, { flush: 'sync' })
   useOccluder(() => ui.paletteOpen)
   useOccluder(() => ui.dragging)
   watch(occluderCount, () => {
@@ -338,12 +364,16 @@ export function createWebview(owner: string, opts: WebViewOptions = {}): WebView
     }
     e.id = res.id
     byId.set(res.id, e)
+    if (res.ublock !== undefined)
+      patch(e, { ublock: res.ublock })
     for (const fn of e.queue.splice(0))
       fn(res.id)
     layoutAll()
     schedule()
   })
 
+  if (opts.browserShortcuts)
+    run(id => web.nav(id, 'shortcuts'))
   if (opts.zoom !== undefined)
     run(id => web.nav(id, 'zoom', opts.zoom))
   if (opts.url !== undefined)
