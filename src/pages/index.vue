@@ -468,11 +468,12 @@ function runShellAction(action: ShellAction) {
     }
     case 'save-clip': saveLoopAsClip(); break
     case 'star': {
-      const entry = playback.currentEntry
-      if (!entry)
+      if (!playback.canStar)
         return
-      library.toggleStar(entry)
-      toast(entry.starred ? 'Starred' : 'Unstarred', { icon: entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star', key: 'star' })
+      playback.toggleStar()
+      if (!playback.currentEntry)
+        break
+      toast(playback.starred ? 'Starred' : 'Unstarred', { icon: playback.starred ? 'i-carbon-star-filled' : 'i-carbon-star', key: 'star' })
       break
     }
     case 'next': transport.next(); break

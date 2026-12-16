@@ -41,7 +41,6 @@ import { vrFormat } from '~/lib/vrFormat'
 import { vPictureFx } from '~/plugins/pictureFx'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
-import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
@@ -80,7 +79,6 @@ const playback = usePlaybackStore()
 const queue = useQueueStore()
 const clipRun = useClipRunStore()
 const scriptStore = useScriptStore()
-const library = useLibraryStore()
 const ui = useUiStore()
 const safety = useSafetyStore()
 const hotkeys = useHotkeyStore()
@@ -1252,11 +1250,6 @@ const volumeModel = computed({
 const timeText = computed(() => formatTime(player.currentTime, '0:00'))
 const durationText = computed(() => formatTime(player.videoDuration, '0:00'))
 
-function toggleStar() {
-  if (playback.currentEntry)
-    library.toggleStar(playback.currentEntry)
-}
-
 // ─── Mini progress line ──────────────────────────────────────────────────────
 const miniBar = ref<HTMLElement | null>(null)
 const { redraw: redrawMiniBar } = useSmoothPlayhead((t) => {
@@ -1565,16 +1558,16 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                    place (kept per video); an audio file's choice is kept for every track. -->
               <PictureSwitcher v-if="hasMedia" v-model:busy="pictureBusy" />
               <UiIconButton
-                v-if="playback.currentEntry"
-                :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
-                :label="playback.currentEntry.starred ? 'Unstar' : 'Star'"
+                v-if="playback.canStar"
+                :icon="playback.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
+                :label="playback.starred ? 'Unstar' : 'Star'"
                 :kbd="hotkeys.tip('star')"
                 variant="glass"
                 size="md"
                 tip="bottom"
                 class="pointer-events-auto"
-                :class="playback.currentEntry.starred ? '!text-warn' : ''"
-                @click="toggleStar"
+                :class="playback.starred ? '!text-warn' : ''"
+                @click="playback.toggleStar()"
               />
               <!-- Menus open over <body>, which fullscreen does not show. -->
               <NowPlayingActions v-if="!player.isFullscreen" v-model:busy="menusBusy" :entry="playback.currentEntry" />

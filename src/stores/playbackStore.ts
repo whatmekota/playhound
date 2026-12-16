@@ -136,6 +136,11 @@ export interface ExternalOptions {
   onCommand?: (c: ExternalCommand) => void
 }
 
+export interface StreamStar {
+  saved: () => boolean
+  toggle: () => void
+}
+
 export const usePlaybackStore = defineStore('playback', () => {
   const player = usePlayerStore()
   const queue = useQueueStore()
@@ -160,6 +165,17 @@ export const usePlaybackStore = defineStore('playback', () => {
   // Another video, or none: e-stim goes quiet, and stays so until the new
   // one plays (stimQuiet). The old one's stim track and stroke stop mid-sound.
   watch(trackSeq, () => quietStim(), { flush: 'sync' })
+  // Streams have no library entry. Keep the source's save action only for this track.
+  const streamStar = shallowRef<StreamStar | null>(null)
+  watch(trackSeq, () => { streamStar.value = null }, { flush: 'sync' })
+  const canStar = computed(() => !!currentEntry.value || !!streamStar.value)
+  const starred = computed(() => currentEntry.value?.starred ?? streamStar.value?.saved() ?? false)
+  function toggleStar() {
+    if (currentEntry.value)
+      library.toggleStar(currentEntry.value)
+    else
+      streamStar.value?.toggle()
+  }
   /** Set while something else owns "next" (see PlaybackTakeover). */
   const takeover = shallowRef<PlaybackTakeover | null>(null)
   /** The video playing in another app that playhound follows, if one is (playExternal). */
@@ -713,7 +729,7 @@ export const usePlaybackStore = defineStore('playback', () => {
    * that loaded this stream's own scripts first says so with `keepScripts`.
    * The queue is left alone: a stream is not a library entry.
    */
-  async function playStream(name: string, url: string, kind: 'file' | 'hls' = 'file', opts: { keepScripts?: boolean } = {}) {
+  async function playStream(name: string, url: string, kind: 'file' | 'hls' = 'file', opts: { keepScripts?: boolean, star?: StreamStar } = {}) {
     if (!await mayLeave('Play another video'))
       return
     ++loadToken
@@ -734,6 +750,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     if (!opts.keepScripts)
       scripts.clearScripts()
     trackSeq.value++
+    streamStar.value = opts.star ?? null
     // This stream's tweaks, for the scripts the caller loaded or any loaded later.
     void scripts.useTweaksFor(name)
     for (const s of scripts.scripts) {
@@ -942,6 +959,9 @@ export const usePlaybackStore = defineStore('playback', () => {
     currentFile,
     loading,
     trackSeq,
+    canStar,
+    starred,
+    toggleStar,
     takeover,
     scriptMetadata,
     bindPlayer,

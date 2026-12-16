@@ -40,7 +40,7 @@ function run(fn: () => void) {
 }
 
 const pct = computed(() => Math.round(control.intensityScale * 100))
-const starred = computed(() => !!q.playback.currentEntry?.starred)
+const starred = computed(() => q.playback.starred)
 const muted = computed(() => player.isMuted || player.volume === 0)
 
 // ─── Intensity slider: drag up and down from where the finger lands ─────────

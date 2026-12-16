@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { nextChapter, prevChapter } from '~/lib/chapters'
 import { nextSpeed, nextTempo, TEMPO_ICON } from '~/lib/playerControls'
 import { formatTime } from '~/lib/time'
-import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useProgrammeStore } from '~/stores/programmeStore'
@@ -25,7 +24,6 @@ export const speedText = (s: number) => `${s === 0.5 ? '½' : s === 0.75 ? '¾' 
 export function useQuickControls() {
   const player = usePlayerStore()
   const playback = usePlaybackStore()
-  const library = useLibraryStore()
   const control = useSessionControlStore()
   const prog = useProgrammeStore()
   const session = useSessionActions()
@@ -51,7 +49,7 @@ export function useQuickControls() {
       case 'edge': return control.settings.enabled
       case 'chapters': return session.chapters.value.length > 1
       case 'reel': return inReel.value
-      case 'star': return !!playback.currentEntry
+      case 'star': return playback.canStar
       case 'tempo': return !!scripts.primaryScript
       default: return true
     }
@@ -127,11 +125,12 @@ export function useQuickControls() {
   }
 
   function toggleStar() {
-    const e = playback.currentEntry
-    if (!e)
+    if (!playback.canStar)
       return
-    library.toggleStar(e)
-    session.notify({ icon: e.starred ? 'i-carbon-star-filled' : 'i-carbon-star', text: e.starred ? 'Starred' : 'Unstarred' }, 'star')
+    playback.toggleStar()
+    if (!playback.currentEntry)
+      return
+    session.notify({ icon: playback.starred ? 'i-carbon-star-filled' : 'i-carbon-star', text: playback.starred ? 'Starred' : 'Unstarred' }, 'star')
   }
 
   return {

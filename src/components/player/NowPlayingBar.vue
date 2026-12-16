@@ -140,11 +140,6 @@ watch(() => [playback.trackSeq, playback.currentEntry?.thumbnailUrl] as const, (
     void ensureThumb(e).catch(() => {})
 }, { immediate: true })
 
-function toggleStar() {
-  if (playback.currentEntry)
-    library.toggleStar(playback.currentEntry)
-}
-
 // ─── Chapters ────────────────────────────────────────────────────────────────
 const { analysis, source } = useScriptAnalysis()
 const chapters = computed(() => chaptersForScript(source.value, player.videoDuration, analysis.value?.peaks, playback.scriptMetadata))
@@ -644,13 +639,13 @@ function onDockMenu(e: MouseEvent) {
             </div>
           </button>
           <UiIconButton
-            v-if="playback.currentEntry && show('star')"
-            :icon="playback.currentEntry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
-            :label="playback.currentEntry.starred ? 'Unstar' : 'Star'"
+            v-if="playback.canStar && show('star')"
+            :icon="playback.starred ? 'i-carbon-star-filled' : 'i-carbon-star'"
+            :label="playback.starred ? 'Unstar' : 'Star'"
             :kbd="hotkeys.tip('star')"
             size="sm"
-            :class="playback.currentEntry.starred ? '!text-warn' : ''"
-            @click="toggleStar"
+            :class="playback.starred ? '!text-warn' : ''"
+            @click="playback.toggleStar()"
           />
           <UiIconButton
             v-if="clipRun.active"

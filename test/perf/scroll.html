@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>EroScripts scroll benchmark</title>
+<div id="app" style="height: 100vh"></div>
+<script type="module">
+  import { createApp } from 'vue'
+  import { createPinia } from 'pinia'
+  import { vTip } from '../../src/directives/tip'
+  import View from '../../src/components/views/EroScriptsView.vue'
+  import '../../src/styles/main.css'
+  import 'uno.css'
+
+  const mode = new URLSearchParams(location.search).get('mode') === 'list' ? 'list' : 'grid'
+  localStorage.setItem('ph:ui.eroscripts.view', mode)
+  const topics = Array.from({ length: 600 }, (_, i) => ({
+    id: 100000 + i,
+    title: 'Sample topic ' + i + ' — ' + 'motion and music '.repeat((i % 4) + 1),
+    slug: 'sample-' + i,
+    category_id: 14,
+    views: 1000 + i,
+    like_count: i,
+    created_at: '2026-03-01T10:00:00Z',
+    tags: ['music', 'motion', 'multi-axis'],
+    image_url:
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="hsl(${i % 360},40%,35%)"/><text x="50" y="160" fill="white" font-size="54">Preview ${i}</text></svg>`,
+      ),
+  }))
+  const original = window.fetch
+  window.fetch = (url, opts) =>
+    String(url).startsWith('http://localhost:7071')
+      ? Promise.resolve(
+          Response.json({
+            topic_list: {
+              topics,
+              top_tags: ['music', 'motion', 'multi-axis'].map((name, id) => ({ id, name, slug: name })),
+            },
+            users: [],
+          }),
+        )
+      : original(url, opts)
+  createApp(View).use(createPinia()).directive('tip', vTip).mount('#app')
+
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  window.runScroll = async () => {
+    const cards = document.querySelectorAll('[data-topic-id]')
+    const box = cards[0]?.closest('.scroll-y')
+    if (!box || cards.length !== topics.length || box.scrollHeight < box.clientHeight + 3200)
+      throw new Error('Expected 600 scrollable topics')
+    box.scrollTop = 0
+    await document.fonts.ready
+    const idle = [await frame()]
+    for (let i = 0; i < 30; i++) idle.push(await frame())
+    const period = idle
+      .slice(1)
+      .map((t, i) => t - idle[i])
+      .sort((a, b) => a - b)[15]
+    const stamps = [await frame()]
+    const positions = []
+    for (let i = 1; i <= 360; i++) {
+      box.scrollTop = 16 * Math.min(i, 360 - i)
+      stamps.push(await frame())
+      positions.push(box.scrollTop)
+    }
+    const intervals = stamps.slice(1).map((t, i) => t - stamps[i])
+    await frame()
+    const missed = intervals.reduce((n, dt) => n + Math.max(0, Math.round(dt / period) - 1), 0)
+    return {
+      mode,
+      topics: cards.length,
+      width: innerWidth,
+      height: innerHeight,
+      visibility: document.visibilityState,
+      distance: Math.max(...positions),
+      period,
+      missed,
+      worst: Math.max(...intervals),
+      intervals,
+    }
+  }
+</script>

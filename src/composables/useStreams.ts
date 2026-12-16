@@ -1,4 +1,5 @@
 import type { ResolvedStream, StreamSource } from '~/lib/streamHosts'
+import type { StreamStar } from '~/stores/playbackStore'
 import { ref } from 'vue'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { friendlyResolveError } from '~/lib/streamHosts'
@@ -106,6 +107,6 @@ export async function proxiedStream(url: string, headers: Record<string, string>
  * Play one resolved source. The scripts loaded now are unloaded (they are the
  * last video's) unless `keepScripts`: the caller loaded this stream's own.
  */
-export function playSource(title: string, source: StreamSource, opts: { keepScripts?: boolean } = {}) {
+export function playSource(title: string, source: StreamSource, opts: { keepScripts?: boolean, star?: StreamStar } = {}) {
   return usePlaybackStore().playStream(title, source.url, source.kind, opts)
 }
