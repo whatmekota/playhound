@@ -60,6 +60,12 @@ app.setAppUserModelId('local.playhound')
 // Nothing here is a web page the user stumbled on: let audio start without
 // a click, so the phone remote can resume a session on a desktop nobody touched.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// Chromium ships Web Bluetooth switched on for Windows, macOS and Android
+// only; on Linux it sits behind a flag, so navigator.bluetooth didn't exist
+// and the Handy, the Coyote and heart-rate monitors said "Web Bluetooth
+// unavailable" in the desktop app. It still needs BlueZ (bluetoothd) running.
+if (process.platform === 'linux')
+  app.commandLine.appendSwitch('enable-blink-features', 'WebBluetooth')
 
 // ── Small persisted state (window bounds, last theme colour, serial port) ────
 

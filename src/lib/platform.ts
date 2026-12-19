@@ -26,6 +26,8 @@ export { isAndroidApp }
  * Serial; the app puts its own on navigator (android/shims.ts), so there
  * these only show if that failed.
  */
+const linuxDesktop = desktop?.platform === 'linux'
+
 export const MISSING = isAndroidApp
   ? {
       bluetooth: 'Bluetooth did not start in the app. Close playhound and open it again; the Handy also works over WiFi.',
@@ -35,14 +37,24 @@ export const MISSING = isAndroidApp
       serialShort: 'USB did not start: reopen the app',
       streaming: 'This site needs yt-dlp, which only runs in the desktop app.',
     }
-  : {
-      bluetooth: 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app.',
-      bluetoothShort: 'Use Chrome, Edge or the desktop app',
-      heartRate: 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app.',
-      serial: 'This browser cannot talk to USB serial devices. Open playhound in Chrome or Edge, or use the network or Intiface.',
-      serialShort: 'Use Chrome or Edge for a USB device',
-      streaming: 'Streaming needs the playhound app (or start.bat) running on this computer',
-    }
+  : linuxDesktop
+    // The app turns Web Bluetooth on for Linux; missing anyway, BlueZ is the usual reason.
+    ? {
+        bluetooth: 'Bluetooth did not start in the app. Check that bluetoothd (BlueZ) is running and Bluetooth is on, then reopen playhound; the Handy also works over WiFi.',
+        bluetoothShort: 'Bluetooth did not start: is bluetoothd running?',
+        heartRate: 'Bluetooth did not start in the app. Check that bluetoothd (BlueZ) is running and Bluetooth is on, then reopen playhound.',
+        serial: 'USB did not start in the app. Close playhound and open it again, or use TCode over the network.',
+        serialShort: 'USB did not start: reopen the app',
+        streaming: 'Streaming needs the playhound app (or start.bat) running on this computer',
+      }
+    : {
+        bluetooth: 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app.',
+        bluetoothShort: 'Use Chrome, Edge or the desktop app',
+        heartRate: 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app.',
+        serial: 'This browser cannot talk to USB serial devices. Open playhound in Chrome or Edge, or use the network or Intiface.',
+        serialShort: 'Use Chrome or Edge for a USB device',
+        streaming: 'Streaming needs the playhound app (or start.bat) running on this computer',
+      }
 
 /**
  * A screen with no mouse and no keyboard to speak of (a phone, a tablet):
