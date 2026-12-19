@@ -428,8 +428,8 @@ Open the **Device** panel (**D**):
 | **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                             |
 | **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy; on Script position, Generated motion or an axis, **Strongest at the bottom** turns it over. A video's own vibe script plays over the stroke script: `.vib`, or `.vibe1` and `.vibe2` for a toy with two motors (the Lovense Edge 2, say), and then each motor plays its own.                                                                   |
 | **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections. |
-| **E-stim audio**         | Experimental and new: the signal is checked against restim's maths, but not yet on many boxes, so reports are welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                          |
-| **DG-LAB Coyote 3**      | Experimental and new, not tried on a real box yet: reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                    |
+| **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                              |
+| **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                        |
 | **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.          |
 | **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -861,11 +861,14 @@ both with tests.
 
 ### DG-LAB Coyote 3
 
-**Experimental and new: not tried on a real box yet.** It follows DG-LAB's own
-published protocol, checked byte for byte against its examples. Tell us how it
-goes. 18+, and the same rules as above: never above the waist or across the
-chest, never with a pacemaker or a heart condition. Close the DG-LAB app first,
-since the box takes one connection at a time.
+**New, and tried on a real box.** It follows DG-LAB's own published protocol,
+checked byte for byte against its examples, and a forum tester has run it on
+their Coyote 3: the connection and the sync held up. Finding a strength that
+feels even takes care, since one spot can feel weaker than the rest, so start
+low and raise each channel slowly. Tell us how it goes. 18+, and the same rules
+as above: never above the waist or across the chest, never with a pacemaker or
+a heart condition. Close the DG-LAB app first, since the box takes one
+connection at a time.
 
 - **Off at every connect.** Both channels go to 0 and you press **Start** each
   time; being on is never remembered.
@@ -1116,18 +1119,17 @@ Conventions that keep it in one piece:
 
 This is a personal project, built for and tested on one setup (Windows, Chrome,
 an OSR2). Forum testers have since run the Handy on real hardware: a Handy 2
-over WiFi and Bluetooth, and a Handy 1 over WiFi, and vibrators through
-Intiface work too. The macOS app has been tried
-on an Apple silicon Mac; the Linux app is built but untested. Still waiting on
-real hardware:
+over WiFi and Bluetooth, and a Handy 1 over WiFi. Vibrators through Intiface
+work too, and so does e-stim: the audio output on real stim boxes, restim
+following playhound, and the DG-LAB Coyote 3 on a real box. The macOS app has
+been tried on an Apple silicon Mac; the Linux app is built but untested. Still
+waiting on real hardware:
 
 - the Handy's Live mode and generated motion over WiFi (fixed in 1.4.0, not yet
   confirmed)
 - the Handy through Intiface
 - an ESP32 OSR build over the network, new in 2.2 (restim has been checked:
   it follows playhound over WebSocket and UDP)
-- e-stim audio on a real stim box, new in 2.2: the signal is checked against
-  restim's own maths, but how it feels is up to you
 - the Autoblow VacuGlide 2 and VacuPump: written from Autoblow's API reference
   and tested against a pretend cloud only
 - the headset player, new in 2.3, on a real headset: so far it has only met
