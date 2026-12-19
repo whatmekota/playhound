@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { liveTrace, startSessionHistory } from '../src/composables/useSessionHistory'
+import { liveTrace, setTraceContext, startSessionHistory, traceRuleFired } from '../src/composables/useSessionHistory'
 import { useTCode } from '../src/composables/useTCode'
 import { TRACE_STEP_MS, TRACE_TAIL_MS } from '../src/lib/sessionTrace'
 import { useDeviceStore } from '../src/stores/deviceStore'
@@ -36,6 +36,8 @@ describe('session history recorder', () => {
     const control = useSessionControlStore()
     const device = useDeviceStore()
     const { sendPosition } = useTCode()
+    let fx: string[] = []
+    setTraceContext(() => ({ act: ['Video'], fx }))
     startSessionHistory()
 
     stats.startSession('a.mp4', true)
@@ -63,6 +65,16 @@ describe('session history recorder', () => {
     expect(tr.speed.at(-1)).toBeGreaterThan(140)
     // Written out every six samples.
     expect(saved.has(String(start))).toBe(true)
+    // What was going on, with each sample; and a rule that fired, on the next one.
+    expect(tr.sets).toEqual([['Video']])
+    expect(tr.act!.every(a => a === 0)).toBe(true)
+    expect(tr.act).toHaveLength(tr.t.length)
+    expect(tr.vibe!.every(v => v === null)).toBe(true)
+    fx = ['Hypno']
+    traceRuleFired('Cool down')
+    await stroke(TRACE_STEP_MS)
+    expect(tr.rules).toMatchObject([{ name: 'Cool down' }])
+    expect(tr.sets![tr.fx!.at(-1)!]).toEqual(['Hypno'])
 
     // An edge holds the next sample back; the knob turned shows as it is.
     control.setIntensityScale(1.5)

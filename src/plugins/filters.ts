@@ -24,6 +24,8 @@ export interface FilterChain {
   setOrder: (owners: string[]) => void
   /** Whether any filter is set. */
   active: () => boolean
+  /** The plugins with a filter set, in run order. */
+  owners: () => string[]
   /** Run a position (0–1) through every filter. */
   apply: (pos: number, axis: string, t: number) => number
 }
@@ -60,6 +62,7 @@ export function createFilterChain(opts: { onChange?: () => void, onError?: (owne
       rebuild()
     },
     active: () => run.length > 0,
+    owners: () => run.map(([owner]) => owner),
     apply(pos, axis, t) {
       let p = pos
       for (const [owner, fn] of run) {

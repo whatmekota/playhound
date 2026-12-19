@@ -388,6 +388,8 @@ export function dayFacts(days: Iterable<string>): Pick<AchievementFacts, 'daysAc
 export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementFacts, 'sessions' | 'longestSessionMs' | 'maxEdgesInSession' | 'maxFinishesInSession' | 'maxVideosInSession' | 'edgesBeforeFinish'
   | 'fastestFinishMs' | 'longestFinishedSessionMs' | 'finishTopSpm' | 'finishLowSpm' | 'heartMax' | 'heartSessions'
   | 'edgeSources' | 'hours' | 'lunchPlays'> {
+  // A session of finishes added by hand didn't run here: it earns nothing.
+  const ran = sessions.filter(s => !s.manual)
   const hours = Array.from({ length: 24 }, () => 0)
   const edgeSources: Record<string, number> = {}
   let longest = 0
@@ -402,11 +404,13 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
   let heartMax = 0
   let heartSessions = 0
   let lunch = 0
-  for (const s of sessions) {
+  for (const s of ran) {
     const len = sessionLength(s)
     longest = Math.max(longest, len)
     maxEdges = Math.max(maxEdges, s.edges.length)
-    maxFinishes = Math.max(maxFinishes, s.finishes.length)
+    // Finishes added by hand afterwards (Stats → History) earn nothing.
+    const finishes = s.finishes.filter(f => !f.manual)
+    maxFinishes = Math.max(maxFinishes, finishes.length)
     maxVideos = Math.max(maxVideos, new Set(s.plays.map(p => p.video)).size)
     for (const e of s.edges)
       edgeSources[e.source ?? 'key'] = (edgeSources[e.source ?? 'key'] ?? 0) + 1
@@ -416,14 +420,14 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
       if (d.getHours() === 12 && d.getDay() >= 1 && d.getDay() <= 5)
         lunch++
     }
-    if (s.finishes.length) {
-      const first = Math.min(...s.finishes.map(f => f.ts))
+    if (finishes.length) {
+      const first = Math.min(...finishes.map(f => f.ts))
       beforeFinish = Math.max(beforeFinish, s.edges.filter(e => e.ts < first).length)
       const toFinish = toFirstFinish(s)
       if (toFinish !== null)
         fastest = fastest === null ? toFinish : Math.min(fastest, toFinish)
       longestFinished = Math.max(longestFinished, len)
-      for (const f of s.finishes) {
+      for (const f of finishes) {
         if (f.spm && f.spm > 0) {
           top = Math.max(top, f.spm)
           low = low === null ? f.spm : Math.min(low, f.spm)
@@ -436,7 +440,7 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
     }
   }
   return {
-    sessions: sessions.length,
+    sessions: ran.length,
     longestSessionMs: longest,
     maxEdgesInSession: maxEdges,
     maxFinishesInSession: maxFinishes,

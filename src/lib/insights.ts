@@ -605,8 +605,9 @@ function pace(sessions: readonly SessionLog[], out: PendingInsight[]): Insight |
 
 export function buildInsights(input: InsightInput, open = false): InsightReport {
   const pending: PendingInsight[] = []
-  const sessions = input.history.sessions
-  const done = completedSessions(input.history, input.now, open)
+  // Finishes added by hand have no playing time, pace or heart rate to go by.
+  const sessions = input.history.sessions.filter(s => !s.manual)
+  const done = completedSessions(input.history, input.now, open).filter(s => !s.manual)
   const found = [
     weekCompare(input),
     timeToFinish(sessions, pending),

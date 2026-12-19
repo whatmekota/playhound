@@ -10,6 +10,12 @@
  * IndexedDB (one record per session, keyed by its start): the log is written
  * whole on every change, and a long session's samples would slow every write.
  *
+ * Since 2.4.9 a sample also says what was going on (what drove the session,
+ * the effects on, script modifiers, how heart rate steered, what vibration
+ * followed) as indexes into short lists of labels, how strong the vibration
+ * was, and the rules that fired. Those are optional: a trace from before has
+ * none, and one carried on after an update gets them from then on.
+ *
  * Also here: when each device was connected (device links), the month grid
  * and the marks on its days, and a session's figures set against the rest.
  * Vue-free so it is unit tested directly.
@@ -57,7 +63,55 @@ export interface SessionTrace {
   /** How fast the stroke moved, funscript units a second (a full stroke each way every second is 200). */
   speed: number[]
   videos: string[]
+  /**
+   * Vibration sent to the toys, percent: the strongest toy, averaged over
+   * the step; null with no vibrator connected. Since 2.4.9, like the rest
+   * below; samples from before are filled in as nothing.
+   */
+  vibe?: (number | null)[]
+  /** What drove the session: an index into `sets`, -1 with nothing. */
+  act?: number[]
+  /** The effects on. */
+  fx?: number[]
+  /** Script modifiers in play. */
+  mod?: number[]
+  /** How heart rate steered. */
+  steer?: number[]
+  /** What vibration followed, and what it did during an edge. */
+  vmode?: number[]
+  /** The lists of labels the columns above point into. */
+  sets?: string[][]
+  /** Rules that fired: seconds from the start, and the rule's name. */
+  rules?: TraceRule[]
 }
+
+export interface TraceRule {
+  t: number
+  name: string
+}
+
+/**
+ * What was going on at a moment, beyond the figures: each a short list of
+ * plain labels, empty with nothing.
+ */
+export interface TraceContext {
+  /** What drove the session: a programme, a plugin, the slideshow, generated motion… */
+  act: string[]
+  /** Binaural beats, hypno, Kerfus… */
+  fx: string[]
+  /** Double strokes, inverted, a range… */
+  mod: string[]
+  /** Intensity up or down as arousal rises, edges from heart rate. */
+  steer: string[]
+  /** What vibration followed, and what it does during an edge. */
+  vmode: string[]
+}
+
+export type ContextColumn = keyof TraceContext
+export const CONTEXT_COLUMNS: readonly ContextColumn[] = ['act', 'fx', 'mod', 'steer', 'vmode']
+/** At most this many different lists of labels, and rule firings, in one trace. */
+export const MAX_SETS = 400
+export const MAX_RULES = 600
 
 export interface TraceSample {
   /** Wall clock, ms. */
@@ -72,6 +126,10 @@ export interface TraceSample {
   pos: number | null
   spm: number
   speed: number
+  /** Vibration, 0–1; null with no vibrator connected. Absent: not recorded. */
+  vibe?: number | null
+  /** What was going on. Absent: not recorded. */
+  ctx?: Partial<TraceContext>
 }
 
 export function emptyTrace(start: number): SessionTrace {
@@ -79,6 +137,8 @@ export function emptyTrace(start: number): SessionTrace {
 }
 
 const COLUMNS = ['t', 'bpm', 'knob', 'hold', 'vid', 'pos', 'spm', 'speed'] as const
+/** Columns a trace has only since 2.4.9. */
+const LATER_COLUMNS = ['vibe', ...CONTEXT_COLUMNS] as const
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const round1 = (v: number) => Math.round(v * 10) / 10
@@ -99,11 +159,49 @@ export function addSample(tr: SessionTrace, s: TraceSample) {
   tr.pos.push(vid >= 0 && s.pos !== null && finite(s.pos) ? round1(Math.max(0, s.pos)) : null)
   tr.spm.push(finite(s.spm) ? Math.max(0, Math.round(s.spm)) : 0)
   tr.speed.push(finite(s.speed) ? Math.max(0, Math.round(s.speed)) : 0)
+  // The later columns, once a sample has something in them (a plain session
+  // stays as small as before); from then on every sample has them, and the
+  // samples before count as nothing there.
+  const some = (s.vibe !== undefined && s.vibe !== null) || CONTEXT_COLUMNS.some(c => !!s.ctx?.[c]?.length)
+  if (some || tr.vibe) {
+    const before = tr.t.length - 1
+    const vibe = (tr.vibe ??= Array.from({ length: before }, () => null))
+    vibe.push(s.vibe !== undefined && s.vibe !== null && finite(s.vibe) ? Math.round(Math.min(1, Math.max(0, s.vibe)) * 100) : null)
+    for (const c of CONTEXT_COLUMNS)
+      (tr[c] ??= Array.from({ length: before }, () => -1)).push(setIndex(tr, s.ctx?.[c]))
+  }
   const excess = tr.t.length - TRACE_MAX
   if (excess > 0) {
     for (const c of COLUMNS)
       tr[c].splice(0, excess)
+    for (const c of LATER_COLUMNS)
+      tr[c]?.splice(0, excess)
+    if (tr.rules?.length)
+      tr.rules = tr.rules.filter(r => r.t >= tr.t[0])
   }
+}
+
+/** A list of labels as an index into the trace's `sets`, adding it the first time; -1 for none. */
+function setIndex(tr: SessionTrace, labels: readonly string[] | undefined): number {
+  const list = (labels ?? []).filter(l => typeof l === 'string' && l)
+  if (!list.length)
+    return -1
+  const sets = (tr.sets ??= [])
+  const key = list.join('\n')
+  const i = sets.findIndex(x => x.join('\n') === key)
+  if (i >= 0)
+    return i
+  if (sets.length >= MAX_SETS)
+    return -1
+  return sets.push(list) - 1
+}
+
+/** A rule that fired at `at` (wall clock, ms). Mutates `tr`. */
+export function addRuleFired(tr: SessionTrace, at: number, name: string) {
+  const rules = (tr.rules ??= [])
+  rules.push({ t: Math.max(0, Math.round((at - tr.start) / 1000)), name: (name || 'A rule').slice(0, 80) })
+  if (rules.length > MAX_RULES)
+    rules.splice(0, rules.length - MAX_RULES)
 }
 
 /** A stored trace that is safe to read, or null when it is not one. */
@@ -115,7 +213,7 @@ export function normaliseTrace(raw: unknown): SessionTrace | null {
   if (!COLUMNS.every(c => Array.isArray(r[c]) && (r[c] as unknown[]).length === n))
     return null
   const videos = Array.isArray(r.videos) ? r.videos.map(v => (typeof v === 'string' ? v : '')) : []
-  return {
+  const out: SessionTrace = {
     start: r.start,
     t: r.t.map(v => (finite(v) ? v : 0)),
     bpm: r.bpm!.map(v => (finite(v) ? v : null)),
@@ -127,6 +225,37 @@ export function normaliseTrace(raw: unknown): SessionTrace | null {
     speed: r.speed!.map(v => (finite(v) ? v : 0)),
     videos,
   }
+  // The later columns, when there are any: as long as the rest, the samples
+  // before they began filled in as nothing (a trace carried on after an update).
+  const fit = <T>(raw: unknown, fill: T, read: (v: unknown) => T): T[] | undefined => {
+    if (!Array.isArray(raw))
+      return undefined
+    const v = raw.slice(Math.max(0, raw.length - n)).map(read)
+    return v.length < n ? [...Array.from({ length: n - v.length }, () => fill), ...v] : v
+  }
+  const sets = Array.isArray(r.sets) ? r.sets.slice(0, MAX_SETS).map(x => (Array.isArray(x) ? x.filter((l): l is string => typeof l === 'string') : [])) : []
+  const vibe = fit<number | null>(r.vibe, null, v => (finite(v) ? Math.min(100, Math.max(0, v)) : null))
+  if (vibe)
+    out.vibe = vibe
+  for (const c of CONTEXT_COLUMNS) {
+    const col = fit<number>(r[c], -1, v => (finite(v) && Number.isInteger(v) && v >= 0 && v < sets.length ? v : -1))
+    if (col)
+      out[c] = col
+  }
+  if (sets.length)
+    out.sets = sets
+  if (Array.isArray(r.rules)) {
+    const rules = r.rules.filter((x): x is TraceRule => !!x && finite(x.t) && typeof x.name === 'string').slice(-MAX_RULES)
+    if (rules.length)
+      out.rules = rules
+  }
+  return out
+}
+
+/** The labels of one column at sample `i`, empty with nothing. */
+export function contextAt(tr: SessionTrace, c: ContextColumn, i: number): string[] {
+  const k = tr[c]?.[i] ?? -1
+  return k >= 0 ? tr.sets?.[k] ?? [] : []
 }
 
 // ─── How the stroke moved ─────────────────────────────────────────────────────
@@ -277,6 +406,82 @@ export function traceSpans(tr: SessionTrace): Span[] {
   return out
 }
 
+export interface ContextSpan {
+  labels: string[]
+  /** Seconds from the session's start. */
+  from: number
+  to: number
+}
+
+/** Runs of the same thing in one column (what drove it, the effects…), as the video strip's spans. */
+export function contextSpans(tr: SessionTrace, c: ContextColumn): ContextSpan[] {
+  const col = tr[c]
+  if (!col)
+    return []
+  const step = TRACE_STEP_MS / 1000
+  const out: ContextSpan[] = []
+  let cur: (ContextSpan & { k: number }) | null = null
+  for (let i = 0; i < tr.t.length; i++) {
+    const k = col[i] ?? -1
+    const t = tr.t[i]
+    if (cur && k === cur.k && t - cur.to <= step * 1.5) {
+      cur.to = t + step
+      continue
+    }
+    cur = null
+    if (k >= 0 && tr.sets?.[k]?.length) {
+      cur = { k, labels: tr.sets[k], from: t, to: t + step }
+      out.push(cur)
+    }
+  }
+  return out.map(({ labels, from, to }) => ({ labels, from, to }))
+}
+
+/** One label, and for how long it was on, seconds. */
+export interface LabelTime { label: string, sec: number }
+
+/** What a session had on, from its samples: each column's labels with their time, the rules that fired, the vibration. */
+export interface TraceUsage {
+  act: LabelTime[]
+  fx: LabelTime[]
+  mod: LabelTime[]
+  steer: LabelTime[]
+  vmode: LabelTime[]
+  /** By name, most first. */
+  rules: { name: string, count: number }[]
+  /** Vibration while a toy buzzed, percent: average and highest; null with none. */
+  vibeMean: number | null
+  vibePeak: number | null
+}
+
+export function traceUsage(tr: SessionTrace | null): TraceUsage {
+  const out: TraceUsage = { act: [], fx: [], mod: [], steer: [], vmode: [], rules: [], vibeMean: null, vibePeak: null }
+  if (!tr)
+    return out
+  const step = TRACE_STEP_MS / 1000
+  for (const c of CONTEXT_COLUMNS) {
+    const col = tr[c]
+    if (!col)
+      continue
+    const by = new Map<string, number>()
+    for (const k of col) {
+      for (const label of k >= 0 ? tr.sets?.[k] ?? [] : [])
+        by.set(label, (by.get(label) ?? 0) + step)
+    }
+    out[c] = [...by].map(([label, sec]) => ({ label, sec })).sort((a, b) => b.sec - a.sec)
+  }
+  const rules = new Map<string, number>()
+  for (const r of tr.rules ?? [])
+    rules.set(r.name, (rules.get(r.name) ?? 0) + 1)
+  out.rules = [...rules].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  const buzz = (tr.vibe ?? []).filter((v): v is number => v !== null && v > 0)
+  if (buzz.length) {
+    out.vibeMean = Math.round(buzz.reduce((a, b) => a + b, 0) / buzz.length)
+    out.vibePeak = Math.max(...buzz)
+  }
+  return out
+}
+
 /** What played when, for a session with no samples (logged before 2.4.8): from its plays, roughly. */
 export function playSpans(s: SessionLog): Span[] {
   return s.plays.map((p) => {
@@ -297,8 +502,11 @@ export interface DaySummary {
   key: string
   /** Time something played, ms. */
   ms: number
+  /** Sessions that ran in the app (not finishes added by hand on their own). */
   sessions: number
   finishes: number
+  /** Of those, added by hand. */
+  manual: number
   edges: number
   /** Most finishes in one session. */
   mostFinishes: number
@@ -309,9 +517,11 @@ export interface DaySummary {
   heart: boolean
   /** The longest session, ms. */
   longest: number
+  /** Sessions with a note. */
+  notes: number
 }
 
-/** Each day with a session, by the day its sessions started. */
+/** Each day with a session (or a finish added by hand), by the day its sessions started. */
 export function daySummaries(h: SessionHistory): Map<string, DaySummary> {
   const out = new Map<string, DaySummary>()
   const links = h.links ?? []
@@ -319,19 +529,24 @@ export function daySummaries(h: SessionHistory): Map<string, DaySummary> {
     const key = dayKey(s.start)
     let d = out.get(key)
     if (!d) {
-      d = { key, ms: 0, sessions: 0, finishes: 0, edges: 0, mostFinishes: 0, mostToys: 0, mostEdges: 0, heart: false, longest: 0 }
+      d = { key, ms: 0, sessions: 0, finishes: 0, manual: 0, edges: 0, mostFinishes: 0, mostToys: 0, mostEdges: 0, heart: false, longest: 0, notes: 0 }
       out.set(key, d)
     }
     const len = sessionLength(s)
     d.ms += len
-    d.sessions++
+    if (!s.manual)
+      d.sessions++
     d.finishes += s.finishes.length
+    d.manual += s.finishes.filter(f => f.manual).length
     d.edges += s.edges.length
     d.mostFinishes = Math.max(d.mostFinishes, s.finishes.length)
     d.mostEdges = Math.max(d.mostEdges, s.edges.length)
-    d.mostToys = Math.max(d.mostToys, toysDuring(links, s.start, s.end).length)
+    if (!s.manual)
+      d.mostToys = Math.max(d.mostToys, toysDuring(links, s.start, s.end).length)
     d.heart ||= !!s.heart
     d.longest = Math.max(d.longest, len)
+    if (s.note?.trim())
+      d.notes++
   }
   return out
 }
@@ -429,8 +644,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * Nothing until there are enough others to go by.
  */
 export function compareSession(s: SessionLog, all: readonly SessionLog[]): string[] {
-  const others = all.filter(o => o !== s && o.start !== s.start)
-  if (others.length < COMPARE_MIN)
+  // Finishes added by hand have nothing to set against the rest.
+  const others = all.filter(o => o !== s && o.start !== s.start && !o.manual)
+  if (s.manual || others.length < COMPARE_MIN)
     return []
   const out: string[] = []
   const len = sessionLength(s)

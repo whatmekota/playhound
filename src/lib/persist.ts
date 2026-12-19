@@ -96,6 +96,7 @@ export const KEYS = {
   autoblowToken: def('ph:autoblow.token', 'setting', 'Autoblow device token'),
   edgeSettings: def('ph:session.edge', 'setting', 'Edges: on or off, how fast, far and long they go, and what vibration does meanwhile'),
   intensityScale: def('ph:session.intensity', 'setting', 'Intensity knob'),
+  finishBack: def('ph:session.finishBack', 'setting', 'Finishes: how many seconds earlier than the key or button a finish is marked'),
   discord: def('ph:discord', 'setting', 'Discord Rich Presence'),
   upNextDelay: def('ph:player.upNextDelay', 'setting', 'Countdown before the next video'),
   libraryPlay: def('ph:library.play', 'setting', 'Whether a video played from the library lines up the rest'),

@@ -242,6 +242,12 @@ const commands = computed<Item[]>(() => {
     loaded && { id: 'cmd:next-peak', kind: 'command', label: 'Jump to the next peak', icon: 'i-carbon-skip-forward-outline', keywords: 'good part intense fast chapter', kbd: hotkeys.capsOf('next-peak'), run: () => session.nextPeak() },
     loaded && { id: 'cmd:finish', kind: 'command', label: 'Finish', hint: 'Jump to the most intense part', icon: 'i-carbon-flash', keywords: 'climax end peak best', kbd: hotkeys.capsOf('finish'), run: () => session.finish() },
     loaded && { id: 'cmd:came', kind: 'command', label: 'I came', hint: 'Mark it on this video', icon: 'i-carbon-rain-drop', keywords: 'came cum finished orgasm mark', kbd: hotkeys.capsOf('came'), run: () => session.came() },
+    { id: 'cmd:finish-back', kind: 'command', label: 'Mark finishes earlier…', hint: control.finishBackSec ? `${control.finishBackSec} s back now · Settings → Edges and finishes` : 'Settings → Edges and finishes', icon: 'i-carbon-rain-drop', keywords: 'came cum finish orgasm mark late earlier back offset delay seconds bookmark', run: () => {
+      ui.settingsSection = 'edges'
+      ui.settingsOpen = true
+      // The setting is the section's last card: bring it into sight once Settings is open.
+      setTimeout(() => document.getElementById('settings-finish-back')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 400)
+    } },
     {
       id: 'cmd:mood',
       kind: 'command',

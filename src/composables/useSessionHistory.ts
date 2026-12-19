@@ -1,9 +1,10 @@
-import type { LinkKind, SessionTrace } from '~/lib/sessionTrace'
+import type { LinkKind, SessionTrace, TraceContext } from '~/lib/sessionTrace'
 import { effectScope, shallowRef, triggerRef, watch } from 'vue'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
 import { traceDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
 import {
+  addRuleFired,
   addSample,
   createMotionMeter,
   emptyTrace,
@@ -42,6 +43,25 @@ import { netIsRestim } from './useTCodeNet'
 /** The running session's samples, for the graph to follow live. */
 export const liveTrace = shallowRef<SessionTrace | null>(null)
 
+/**
+ * What was going on, read with each sample (what drove the session, the
+ * effects on…). Set by useSessionContext, which knows the stores involved;
+ * kept apart so this file needs none of them.
+ */
+let readContext: (() => Partial<TraceContext>) | null = null
+export function setTraceContext(fn: (() => Partial<TraceContext>) | null) {
+  readContext = fn
+}
+
+/** Rules that fired since the last sample, wall clock ms. */
+let rulesFired: { at: number, name: string }[] = []
+/** A rule fired: it goes on the running session's graph with the next sample. */
+export function traceRuleFired(name: string, at = Date.now()) {
+  rulesFired.push({ at, name })
+  if (rulesFired.length > 50)
+    rulesFired.splice(0, rulesFired.length - 50)
+}
+
 /** Written to IndexedDB after this many new samples. */
 const FLUSH_EVERY = 6
 /** How often a connected device's link is written. */
@@ -75,6 +95,26 @@ function run() {
     if (channel === 'L0')
       meterAdd(meter, position)
   })
+
+  // Vibration: the strongest toy, twice a second, averaged into each sample.
+  let vibeSum = 0
+  let vibeN = 0
+  setInterval(() => {
+    const toys = bp.strengthToys.value
+    if (!bp.connected.value || !toys.length)
+      return
+    let top = 0
+    for (const d of toys)
+      top = Math.max(top, bp.levels[d.index] ?? 0)
+    vibeSum += top
+    vibeN++
+  }, 500)
+  function vibeRead(): number | null {
+    const v = vibeN ? vibeSum / vibeN : null
+    vibeSum = 0
+    vibeN = 0
+    return v
+  }
 
   let trace: SessionTrace | null = null
   let loadingFor: number | null = null
@@ -129,20 +169,34 @@ function run() {
     const now = Date.now()
     const pace = meterRead(meter, now - lastTick)
     lastTick = now
+    const vibe = vibeRead()
     const start = stats.sessionStartedAt(now)
     const last = stats.history.sessions.at(-1)
     if (start === null || !last || last.start !== start) {
+      rulesFired = []
       void flush()
       return
     }
     const playing = stats.live !== null
     if (!playing && !motion.running && now - last.end > TRACE_TAIL_MS) {
+      rulesFired = []
       void flush()
       return
     }
     const tr = traceFor(start)
     if (!tr)
       return
+    // A rule that set the session off counts in it too.
+    for (const r of rulesFired) {
+      if (r.at >= start - TRACE_STEP_MS)
+        addRuleFired(tr, r.at, r.name)
+    }
+    rulesFired = []
+    let ctx: Partial<TraceContext> | undefined
+    try {
+      ctx = readContext?.()
+    }
+    catch {}
     let { spm, speed } = pace
     if (!pace.moved && playing) {
       const sp = scriptPace()
@@ -158,6 +212,8 @@ function run() {
       pos: playing ? player.currentTime : null,
       spm,
       speed,
+      vibe,
+      ctx,
     })
     triggerRef(liveTrace)
     if (++dirty >= FLUSH_EVERY)

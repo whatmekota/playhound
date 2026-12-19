@@ -42,6 +42,7 @@ export interface SessionEdge {
 
 export interface SessionFinish {
   ts: number
+  /** '' for one added by hand. */
   video: string
   at: number
   /** The script's stroke rate right there, strokes a minute. */
@@ -53,6 +54,11 @@ export interface SessionFinish {
   peakBpm?: number
   /** How long something had played in the session by then, ms (since 2.4.5). */
   played?: number
+  /**
+   * Added by hand afterwards, for one that happened away from the app (since
+   * 2.4.9): no video, no figures, and it never counts in a video's own stats.
+   */
+  manual?: boolean
 }
 
 export interface SessionHeart {
@@ -76,6 +82,13 @@ export interface SessionLog {
    * video pauses or closes (since 2.4.5, and only once something played).
    */
   played?: number
+  /** What the user wrote about it (since 2.4.9). */
+  note?: string
+  /**
+   * Only finishes added by hand (since 2.4.9): it never ran in the app, so
+   * nothing that happens later joins it, and it has no length.
+   */
+  manual?: boolean
 }
 
 export interface SessionHistory {
@@ -108,6 +121,8 @@ export const SESSION_GAP_MS = 15 * 60_000
 export const MAX_SESSIONS = 500
 /** Per session, so one marathon cannot grow without bound. */
 export const MAX_ITEMS = 300
+/** A session's note, at most. */
+export const NOTE_MAX = 2000
 
 export function emptyHistory(now = Date.now()): SessionHistory {
   return { since: now, sessions: [] }
@@ -130,6 +145,14 @@ export function normaliseHistory(raw: unknown, now = Date.now()): SessionHistory
     return emptyHistory(now)
   const sessions = r.sessions.filter((s): s is SessionLog =>
     !!s && isNum(s.start) && isNum(s.end) && Array.isArray(s.plays) && Array.isArray(s.edges) && Array.isArray(s.finishes))
+  for (const s of sessions) {
+    if (s.note !== undefined && typeof s.note !== 'string')
+      delete s.note
+    else if (s.note !== undefined)
+      s.note = s.note.slice(0, NOTE_MAX)
+    if (s.manual !== undefined && s.manual !== true)
+      delete s.manual
+  }
   const links = normaliseLinks(r.links)
   return { since: isNum(r.since) ? r.since : now, sessions: sessions.slice(-MAX_SESSIONS), ...(links.length ? { links } : {}) }
 }
@@ -137,11 +160,12 @@ export function normaliseHistory(raw: unknown, now = Date.now()): SessionHistory
 /**
  * The session something happening at `now` belongs to: the last one, if it
  * is still going (a video open, or the last thing within the gap), else a
- * new one. Mutates `h`.
+ * new one. Never one of finishes added by hand: those didn't run here, and
+ * what plays next is a session of its own. Mutates `h`.
  */
 export function sessionAt(h: SessionHistory, now: number, open: boolean): SessionLog {
   const last = h.sessions[h.sessions.length - 1]
-  if (last && (open || now - last.end < SESSION_GAP_MS)) {
+  if (last && !last.manual && (open || now - last.end < SESSION_GAP_MS)) {
     last.end = Math.max(last.end, now)
     return last
   }
@@ -155,7 +179,7 @@ export function sessionAt(h: SessionHistory, now: number, open: boolean): Sessio
 /** The running session's start, or null when there is none. */
 export function currentSessionStart(h: SessionHistory, now: number, open: boolean): number | null {
   const last = h.sessions[h.sessions.length - 1]
-  if (!last)
+  if (!last || last.manual)
     return null
   return open || now - last.end < SESSION_GAP_MS ? last.start : null
 }
@@ -201,10 +225,133 @@ export function sessionLength(s: SessionLog): number {
   return s.played ?? Math.max(0, s.end - s.start)
 }
 
-/** How far into the session its first finish came, ms (playing time, as sessionLength); null with none. */
+/**
+ * How far into the session its first finish came, ms (playing time, as
+ * sessionLength); null with none. One added by hand doesn't count: how long
+ * anything had played by then isn't known.
+ */
 export function toFirstFinish(s: SessionLog): number | null {
-  if (!s.finishes.length)
+  const marked = s.finishes.filter(f => !f.manual)
+  if (!marked.length)
     return null
-  const first = s.finishes.reduce((a, f) => (f.ts < a.ts ? f : a))
+  const first = marked.reduce((a, f) => (f.ts < a.ts ? f : a))
   return first.played ?? Math.max(0, first.ts - s.start)
+}
+
+// ─── A finish marked late ─────────────────────────────────────────────────────
+
+/** The setting's most, seconds. */
+export const MAX_FINISH_BACK = 60
+
+/**
+ * When a finish marked now with the setting "Mark finishes this much
+ * earlier" happened: `backSec` before now, but never before the running
+ * session began (the graph would put it outside the session).
+ */
+export function finishMoment(now: number, backSec: number, sessionStart: number | null): number {
+  const back = Math.max(0, Math.min(MAX_FINISH_BACK, isNum(backSec) ? backSec : 0))
+  const ts = Math.round(now - back * 1000)
+  return sessionStart !== null && sessionStart <= now ? Math.max(sessionStart, ts) : ts
+}
+
+/** A stretch of playing, wall clock ms. */
+export interface PlayStretch { from: number, to: number }
+
+/** How long something played between `from` and `to`, ms, from the stretches it played in. */
+export function playedWithin(stretches: readonly PlayStretch[], from: number, to: number): number {
+  let ms = 0
+  for (const s of stretches)
+    ms += Math.max(0, Math.min(to, s.to) - Math.max(from, s.from))
+  return ms
+}
+
+/** A heart reading at a moment, wall clock ms. */
+export interface HeartPoint { at: number, bpm: number }
+
+/** The heart rate at `ts`: the last reading at or before it, when it is no older than `within` ms. */
+export function heartAt(points: readonly HeartPoint[], ts: number, within = 5000): number | null {
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i]
+    if (p.at > ts)
+      continue
+    return ts - p.at <= within ? Math.round(p.bpm) : null
+  }
+  return null
+}
+
+/** The highest heart rate between `from` and `to`; null with no reading in it. */
+export function heartPeak(points: readonly HeartPoint[], from: number, to: number): number | null {
+  let top: number | null = null
+  for (const p of points) {
+    if (p.at >= from && p.at <= to)
+      top = Math.max(top ?? 0, p.bpm)
+  }
+  return top === null ? null : Math.round(top)
+}
+
+// ─── Finishes added by hand ───────────────────────────────────────────────────
+
+/** Where to put a finish at `ts` in a list kept in time order. */
+function insertByTs<T extends { ts: number }>(list: T[], item: T) {
+  let i = list.length
+  while (i > 0 && list[i - 1].ts > item.ts)
+    i--
+  list.splice(i, 0, item)
+  if (list.length > MAX_ITEMS)
+    list.splice(0, list.length - MAX_ITEMS)
+}
+
+/**
+ * A finish that happened away from the app, added afterwards so the calendar
+ * keeps track. It goes into the session that was running then (the one
+ * still going counts up to `now`), or one of finishes added by hand within
+ * the gap before it, or else a new session of its own, marked as added by
+ * hand, in its place by time: never after the running one, which `sessionAt`
+ * goes on joining. `runningStart` is the running session's start, null with
+ * none. Returns the session it went into. Mutates `h`.
+ */
+export function addManualFinish(h: SessionHistory, ts: number, now: number, runningStart: number | null): SessionLog {
+  // Its time is also how it is found again (to take it back): one of its own.
+  while (h.sessions.some(s => s.finishes.some(f => f.ts === ts)))
+    ts++
+  const f: SessionFinish = { ts, video: '', at: 0, manual: true }
+  const ran = h.sessions.find(s => !s.manual && s.start <= ts && (ts <= s.end || (s.start === runningStart && ts <= now)))
+  if (ran) {
+    ran.end = Math.max(ran.end, ts)
+    insertByTs(ran.finishes, f)
+    return ran
+  }
+  // The one just before it, when that is one of finishes added by hand too.
+  const byHand = h.sessions.findLast(s => s.start <= ts)
+  if (byHand?.manual && ts - byHand.end < SESSION_GAP_MS) {
+    byHand.end = Math.max(byHand.end, ts)
+    insertByTs(byHand.finishes, f)
+    return byHand
+  }
+  const s: SessionLog = { start: ts, end: ts, plays: [], edges: [], finishes: [f], played: 0, manual: true }
+  let i = h.sessions.length
+  while (i > 0 && h.sessions[i - 1].start > ts)
+    i--
+  h.sessions.splice(i, 0, s)
+  if (h.sessions.length > MAX_SESSIONS)
+    h.sessions.splice(0, h.sessions.length - MAX_SESSIONS)
+  return s
+}
+
+/**
+ * Take back a finish added by hand. A session of them with none left (and no
+ * note) goes too. Returns whether there was one.
+ */
+export function removeManualFinish(h: SessionHistory, ts: number): boolean {
+  for (let i = 0; i < h.sessions.length; i++) {
+    const s = h.sessions[i]
+    const k = s.finishes.findIndex(f => f.manual && f.ts === ts)
+    if (k < 0)
+      continue
+    s.finishes.splice(k, 1)
+    if (s.manual && !s.finishes.length && !s.note?.trim())
+      h.sessions.splice(i, 1)
+    return true
+  }
+  return false
 }

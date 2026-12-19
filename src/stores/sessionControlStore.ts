@@ -28,6 +28,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { createEdgeEnvelope, EDGE_PRESETS, vibeLevel } from '~/lib/edging'
 import { KEYS } from '~/lib/persist'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
+import { MAX_FINISH_BACK } from '~/lib/sessionLog'
 
 export type EdgeSource = 'key' | 'gamepad' | 'remote' | 'headset' | 'heart' | 'programme' | 'ui' | 'plugin' | 'rule'
 
@@ -76,6 +77,18 @@ export const DEFAULT_EDGE: EdgeSettings = { enabled: true, fallSec: BACK_OFF.fal
 export const useSessionControlStore = defineStore('sessionControl', () => {
   const settings = useLocalStorage<EdgeSettings>(KEYS.edgeSettings.key, { ...DEFAULT_EDGE }, { mergeDefaults: true })
   const intensityScale = useLocalStorage<number>(KEYS.intensityScale.key, 1)
+  /**
+   * How many seconds earlier than the key or button a finish is marked
+   * (Settings → Edges and finishes): nobody reaches the keyboard on time.
+   */
+  const finishBackStored = useLocalStorage<number>(KEYS.finishBack.key, 0)
+  const finishBackSec = computed({
+    get: () => {
+      const v = Number(finishBackStored.value)
+      return Number.isFinite(v) ? Math.min(MAX_FINISH_BACK, Math.max(0, Math.round(v))) : 0
+    },
+    set: (v: number) => { finishBackStored.value = Math.min(MAX_FINISH_BACK, Math.max(0, Math.round(Number(v) || 0))) },
+  })
   /** Who turned the knob last; set just before the knob changes, so a watcher of the knob can tell. */
   const knobBy = ref<KnobHand>('you')
 
@@ -174,6 +187,7 @@ export const useSessionControlStore = defineStore('sessionControl', () => {
   return {
     settings,
     intensityScale,
+    finishBackSec,
     knobBy,
     edges,
     holdBack,

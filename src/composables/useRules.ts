@@ -96,6 +96,15 @@ const SOURCE_WORDS: Record<string, string> = {
   rule: 'rule',
 }
 
+/** Told of every rule that fires (by name), for the session's graph. */
+const firedListeners = new Set<(name: string, at: number) => void>()
+
+/** Hear of each rule that fires, by its name and when (wall clock, ms). Returns how to stop. */
+export function onRuleFired(fn: (name: string, at: number) => void): () => void {
+  firedListeners.add(fn)
+  return () => firedListeners.delete(fn)
+}
+
 let started = false
 let tryRule: (id: string) => void = () => {}
 /** A rule's ramp is moving the intensity knob right now. */
@@ -532,6 +541,12 @@ function start() {
       const results = rule.actions.map(a => perform(a, rule.id, rule.name))
       firedCount.value++
       lastFired.value = { ...lastFired.value, [rule.id]: Date.now() }
+      for (const fn of firedListeners) {
+        try {
+          fn(rule.name, Date.now())
+        }
+        catch {}
+      }
       addLog({
         ruleId: rule.id,
         name: rule.name,

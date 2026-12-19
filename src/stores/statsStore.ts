@@ -1,18 +1,25 @@
-import type { LinkKind, SessionFinish, SessionHistory, SessionLog } from '~/lib/sessionLog'
+import type { LinkKind, PlayStretch, SessionFinish, SessionHistory, SessionLog } from '~/lib/sessionLog'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { heartRate, heartSparkline } from '~/composables/useHeartRate'
+import { heartRate, heartSparkline, heartTimeline } from '~/composables/useHeartRate'
 import { traceDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
 import {
   addHeart,
+  addManualFinish as addManual,
   currentSessionStart,
   emptyHeartAcc,
   emptyHistory,
+  finishMoment,
   foldHeart,
+  heartAt,
+  heartPeak,
   MAX_LINKS,
   normaliseHistory,
+  NOTE_MAX,
+  playedWithin,
   pushCapped,
+  removeManualFinish as removeManual,
   sessionAt,
 } from '~/lib/sessionLog'
 import { dayKey } from '~/lib/time'
@@ -49,7 +56,16 @@ export interface DayStat {
 export interface FinishContext {
   spm?: number
   moment?: number
+  /**
+   * How long ago it happened, seconds ("Mark finishes this much earlier"):
+   * its time, the session's playing time and the heart rate are taken from
+   * then. `atSeconds` is already where the video was then.
+   */
+  back?: number
 }
+
+/** How far back the heart rate's peak before a finish is looked for. */
+const PEAK_WINDOW_MS = 2 * 60_000
 
 function load<T>(key: string): T {
   try { return JSON.parse(localStorage.getItem(key) ?? '{}') }
@@ -69,6 +85,8 @@ export const useStatsStore = defineStore('stats', () => {
   let playRef: { start: number, from: number } | null = null
   /** What is playing now, since when: written to the totals when it pauses or closes. Null while paused. */
   const live = ref<{ videoName: string, since: number } | null>(null)
+  /** The last few stretches something played, for how much of the last minute or so it played (a finish marked late). */
+  let stretches: PlayStretch[] = []
 
   watch(stats, v => localStorage.setItem(STORAGE_KEY, JSON.stringify(v)), { deep: true })
   watch(daily, v => localStorage.setItem(DAILY_KEY, JSON.stringify(v)), { deep: true })
@@ -191,6 +209,7 @@ export const useStatsStore = defineStore('stats', () => {
       return
     const from = playingSince
     const ms = Math.max(0, now - from)
+    stretches = [...stretches.filter(x => now - x.to < 5 * 60_000).slice(-9), { from, to: now }]
     ensureEntry(sessionKey).totalWatchedMs += ms
     logWatched(from, now)
     // Still playing here, so it joins the session it played in.
@@ -211,28 +230,58 @@ export const useStatsStore = defineStore('stats', () => {
   }
 
   function recordFinish(videoName: string, atSeconds: number, ctx: FinishContext = {}): FinishEvent {
+    const now = Date.now()
+    const back = ctx.back ?? 0
+    // Marked late: when it happened, though not before the session began.
+    const ts = back > 0 ? finishMoment(now, back, sessionStartedAt(now)) : now
     const entry = ensureEntry(videoName)
-    const event = { at: atSeconds, ts: Date.now() }
+    const event = { at: atSeconds, ts }
     entry.finishEvents.push(event)
 
-    const f: SessionFinish = { ts: event.ts, video: videoName, at: atSeconds }
+    const f: SessionFinish = { ts, video: videoName, at: atSeconds }
     if (ctx.spm !== undefined && Number.isFinite(ctx.spm))
       f.spm = Math.round(ctx.spm)
     if (ctx.moment !== undefined && Number.isFinite(ctx.moment))
       f.moment = Math.round(ctx.moment * 100) / 100
-    if (heartRate.bpm) {
-      f.bpm = heartRate.bpm
-      const recent = heartSparkline.value
-      if (recent.length)
-        f.peakBpm = Math.round(Math.max(...recent))
+    const heart = heartThen(ts, now)
+    if (heart.bpm) {
+      f.bpm = heart.bpm
+      if (heart.peak)
+        f.peakBpm = heart.peak
     }
-    const s = sessionNow(event.ts)
-    // Into the session by playing time, as its length (sessionLength).
-    if (s.played !== undefined || playingSince !== null)
-      f.played = (s.played ?? 0) + (playingSince !== null ? Math.max(0, event.ts - playingSince) : 0)
+    const s = sessionNow(ts)
+    // Into the session by playing time, as its length (sessionLength), less
+    // what played after it happened.
+    if (s.played !== undefined || playingSince !== null) {
+      const sofar = (s.played ?? 0) + (playingSince !== null ? Math.max(0, now - playingSince) : 0)
+      const since = ts < now ? playedWithin([...stretches, ...(playingSince !== null ? [{ from: playingSince, to: now }] : [])], ts, now) : 0
+      f.played = Math.max(0, sofar - since)
+    }
     pushCapped(s.finishes, f)
     finishSeq.value++
     return event
+  }
+
+  /**
+   * The heart rate at `ts` and its peak over the two minutes before: from the
+   * readings kept a second apart, for a finish marked late; as it is now
+   * when those don't reach back that far, or for one marked now.
+   */
+  function heartThen(ts: number, now: number): { bpm: number | null, peak: number | null } {
+    const recent = heartSparkline.value
+    const peakNow = recent.length ? Math.round(Math.max(...recent)) : null
+    if (now - ts < 1000)
+      return { bpm: heartRate.bpm, peak: peakNow }
+    const points = heartTimeline.value
+    const bpm = heartAt(points, ts)
+    if (bpm !== null)
+      return { bpm, peak: heartPeak(points, ts - PEAK_WINDOW_MS, ts) ?? bpm }
+    // The sparkline has one a second, the newest last.
+    const back = Math.round((now - ts) / 1000)
+    const then = recent.length > back ? recent.slice(0, recent.length - back) : []
+    if (then.length)
+      return { bpm: Math.round(then[then.length - 1]), peak: Math.round(Math.max(...then)) }
+    return { bpm: heartRate.bpm, peak: peakNow }
   }
 
   /** Take back a finish marked by mistake. */
@@ -244,6 +293,33 @@ export const useStatsStore = defineStore('stats', () => {
       if (s.finishes.some(f => f.ts === ts && f.video === videoName))
         s.finishes = s.finishes.filter(f => !(f.ts === ts && f.video === videoName))
     }
+  }
+
+  // ─── By hand ───────────────────────────────────────────────────────────────
+  // Finishes added afterwards (Stats → History), for ones away from the app,
+  // and a note on each session. Only in the session log: a video's own stats
+  // and the rules don't hear of a finish added by hand.
+
+  /** A finish at `ts` (wall clock, ms; not later than now), added by hand. Returns the session it went into. */
+  function addManualFinish(ts: number, now = Date.now()): SessionLog {
+    return addManual(history.value, Math.min(Math.round(ts), now), now, sessionStartedAt(now))
+  }
+
+  /** Take back a finish added by hand; a session of those with nothing left goes too. */
+  function removeManualFinish(ts: number): boolean {
+    return removeManual(history.value, ts)
+  }
+
+  /** What the user wrote about a session. */
+  function setNote(start: number, text: string) {
+    const s = history.value.sessions.find(x => x.start === start)
+    if (!s)
+      return
+    const note = text.slice(0, NOTE_MAX)
+    if (note.trim())
+      s.note = note
+    else
+      delete s.note
   }
 
   // ─── Device links ──────────────────────────────────────────────────────────
@@ -384,6 +460,9 @@ export const useStatsStore = defineStore('stats', () => {
     endSession,
     recordFinish,
     removeFinish,
+    addManualFinish,
+    removeManualFinish,
+    setNote,
     linkUp,
     linkDown,
     linkTouch,

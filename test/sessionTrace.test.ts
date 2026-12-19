@@ -1,8 +1,11 @@
 import type { SessionHistory, SessionLog } from '../src/lib/sessionLog'
 import { describe, expect, it } from 'vitest'
 import {
+  addRuleFired,
   addSample,
   compareSession,
+  contextAt,
+  contextSpans,
   createMotionMeter,
   dayMarks,
   daySummaries,
@@ -21,6 +24,7 @@ import {
   TRACE_STEP_MS,
   traceFigures,
   traceSpans,
+  traceUsage,
 } from '../src/lib/sessionTrace'
 
 const T = new Date(2026, 11, 16, 21, 0, 0).getTime()
@@ -212,5 +216,92 @@ describe('figures from the samples', () => {
     addSample(tr, sample(T + 15_000, { spm: 90, knob: 1.5, bpm: 120 }))
     expect(traceFigures(tr)).toEqual({ meanSpm: 75, peakSpm: 90, meanKnob: 125, maxKnob: 150, minBpm: 80, meanBpm: 100, maxBpm: 120 })
     expect(traceFigures(null).meanSpm).toBeNull()
+  })
+})
+
+describe('what was going on (since 2.4.9)', () => {
+  const ctx = (act: string[] = [], fx: string[] = []) => ({ act, fx, mod: [], steer: [], vmode: [] })
+
+  it('a plain session stays as it was: no new columns until something is on', () => {
+    const tr = emptyTrace(T)
+    addSample(tr, sample(T + 5000, { vibe: null, ctx: ctx() }))
+    expect(tr.vibe).toBeUndefined()
+    expect(tr.act).toBeUndefined()
+    expect(Object.keys(tr).sort()).toEqual(Object.keys(emptyTrace(T)).sort())
+  })
+
+  it('keeps labels by index, the samples before filled in as nothing', () => {
+    const tr = emptyTrace(T)
+    addSample(tr, sample(T + 5000))
+    addSample(tr, sample(T + 10_000, { vibe: 0.426, ctx: ctx(['Programme: Tease'], ['Binaural beats', 'Hypno']) }))
+    addSample(tr, sample(T + 15_000, { vibe: null, ctx: ctx(['Programme: Tease']) }))
+    addSample(tr, sample(T + 20_000))
+    expect(tr.vibe).toEqual([null, 43, null, null])
+    expect(tr.sets).toEqual([['Programme: Tease'], ['Binaural beats', 'Hypno']])
+    expect(tr.act).toEqual([-1, 0, 0, -1])
+    expect(tr.fx).toEqual([-1, 1, -1, -1])
+    expect(tr.mod).toEqual([-1, -1, -1, -1])
+    expect(contextAt(tr, 'fx', 1)).toEqual(['Binaural beats', 'Hypno'])
+    expect(contextAt(tr, 'fx', 0)).toEqual([])
+  })
+
+  it('trims every column together past the cap', () => {
+    const tr = emptyTrace(T)
+    for (let i = 0; i <= TRACE_MAX + 2; i++)
+      addSample(tr, sample(T + i * TRACE_STEP_MS, { vibe: i % 2 ? 0.5 : 0, ctx: ctx(['Video']) }))
+    addRuleFired(tr, T, 'Too early')
+    addSample(tr, sample(T + (TRACE_MAX + 3) * TRACE_STEP_MS, { vibe: 0.5, ctx: ctx(['Video']) }))
+    for (const c of ['vibe', 'act', 'fx', 'mod', 'steer', 'vmode'] as const)
+      expect(tr[c]).toHaveLength(TRACE_MAX)
+    expect(tr.rules).toEqual([])
+  })
+
+  it('reads back a trace from 2.4.8, and one carried on after the update', () => {
+    const old = emptyTrace(T)
+    addSample(old, sample(T + 5000))
+    addSample(old, sample(T + 10_000))
+    const raw = JSON.parse(JSON.stringify(old))
+    expect(normaliseTrace(raw)).toEqual(old)
+    // Its later columns began with the update: shorter than the rest.
+    const carried = normaliseTrace({ ...raw, vibe: [50], act: [0], fx: [7], sets: [['Video']], rules: [{ t: 9, name: 'Cool down' }, { t: 'x' }] })!
+    expect(carried.vibe).toEqual([null, 50])
+    expect(carried.act).toEqual([-1, 0])
+    // An index past the lists reads as nothing.
+    expect(carried.fx).toEqual([-1, -1])
+    expect(carried.mod).toBeUndefined()
+    expect(carried.rules).toEqual([{ t: 9, name: 'Cool down' }])
+  })
+
+  it('makes runs for the strips, and sums what was on for the figures', () => {
+    const tr = emptyTrace(T)
+    const acts = [['Video'], ['Video'], ['Slideshow'], ['Slideshow'], ['Slideshow'], [], ['Video']]
+    acts.forEach((a, i) => addSample(tr, sample(T + (i + 1) * TRACE_STEP_MS, { vibe: i < 2 ? 0.8 : 0.2, ctx: ctx(a, i >= 2 ? ['Hypno'] : []) })))
+    addRuleFired(tr, T + 12_000, 'Cool down')
+    addRuleFired(tr, T + 22_000, 'Cool down')
+    addRuleFired(tr, T + 23_000, 'Tease')
+    expect(contextSpans(tr, 'act').map(s => [s.labels.join(), s.from, s.to])).toEqual([['Video', 5, 15], ['Slideshow', 15, 30], ['Video', 35, 40]])
+    const u = traceUsage(tr)
+    // Longest first; a tie keeps the order they came in.
+    expect(u.act).toEqual([{ label: 'Video', sec: 15 }, { label: 'Slideshow', sec: 15 }])
+    expect(u.fx).toEqual([{ label: 'Hypno', sec: 25 }])
+    expect(u.rules).toEqual([{ name: 'Cool down', count: 2 }, { name: 'Tease', count: 1 }])
+    expect(u.vibeMean).toBe(37)
+    expect(u.vibePeak).toBe(80)
+    expect(traceUsage(null).act).toEqual([])
+  })
+})
+
+describe('days with finishes added by hand and notes', () => {
+  it('counts the finishes, not the session, and the notes', () => {
+    const h: SessionHistory = {
+      since: T,
+      sessions: [
+        session(T, { note: 'good one' }),
+        { start: T + 2 * 3600_000, end: T + 2 * 3600_000, plays: [], edges: [], finishes: [{ ts: T + 2 * 3600_000, video: '', at: 0, manual: true }], played: 0, manual: true },
+      ],
+    }
+    expect(daySummaries(h).get('2026-12-16')).toMatchObject({ sessions: 1, finishes: 1, manual: 1, notes: 1, ms: 30 * MIN })
+    // Nothing to set a session of them against the rest with.
+    expect(compareSession(h.sessions[1], [...h.sessions, session(T - 86_400_000), session(T - 2 * 86_400_000), session(T - 3 * 86_400_000)])).toEqual([])
   })
 })

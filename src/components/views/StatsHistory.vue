@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { SessionLog } from '~/lib/sessionLog'
-import type { DayMark, MonthCell, SessionTrace } from '~/lib/sessionTrace'
+import type { DayMark, DaySummary, LabelTime, MonthCell, SessionTrace } from '~/lib/sessionTrace'
 import { useIntervalFn } from '@vueuse/core'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useCompactLayout } from '~/composables/useCompactLayout'
 import { liveTrace } from '~/composables/useSessionHistory'
+import { toast } from '~/composables/useToast'
 import { traceDb } from '~/lib/idb'
-import { sessionLength, toFirstFinish } from '~/lib/sessionLog'
+import { NOTE_MAX, sessionLength, toFirstFinish } from '~/lib/sessionLog'
 import {
   compareSession,
   dayMarks,
@@ -17,6 +19,7 @@ import {
   toysDuring,
   toyTime,
   traceFigures,
+  traceUsage,
 } from '~/lib/sessionTrace'
 import { dayKey, formatDuration } from '~/lib/time'
 import { useLibraryStore } from '~/stores/libraryStore'
@@ -27,11 +30,15 @@ import SessionGraph from './SessionGraph.vue'
 /**
  * Stats → History: a calendar of the days with sessions (darker for more
  * time, marks for the special ones), then a day's sessions, each as a graph
- * (SessionGraph) with its figures and how it stood against the rest.
+ * (SessionGraph) with its figures, what was on, how it stood against the
+ * rest, and a note of the user's own. A finish that happened away from the
+ * app can be added by hand, so the calendar keeps track of it too.
  */
 defineOptions({ name: 'StatsHistory' })
 
 const stats = useStatsStore()
+/** On a phone the cards come nearly to the screen's edges, and the graph to the card's. */
+const compact = useCompactLayout()
 const library = useLibraryStore()
 const playback = usePlaybackStore()
 
@@ -99,18 +106,28 @@ const MARKS: Record<DayMark, { icon: string, label: string, cls: string }> = {
 }
 const SHADE = [0, 0.24, 0.45, 0.68, 0.95]
 
-interface Cell { cell: MonthCell, level: number, marks: DayMark[], label: string, future: boolean }
+/** A day in words: its sessions and time, its finishes (and how many were added by hand), a note. */
+function dayText(d: DaySummary): string {
+  const parts: string[] = []
+  if (d.sessions)
+    parts.push(`${d.sessions} ${d.sessions === 1 ? 'session' : 'sessions'}, ${formatDuration(d.ms)}`)
+  if (d.finishes)
+    parts.push(`${d.finishes} ${d.finishes === 1 ? 'finish' : 'finishes'}${d.manual ? ` (${d.manual === d.finishes ? 'added by hand' : `${d.manual} added by hand`})` : ''}`)
+  if (d.notes)
+    parts.push(d.notes === 1 ? 'a note' : `${d.notes} notes`)
+  return parts.join(', ')
+}
+
+interface Cell { cell: MonthCell, level: number, marks: DayMark[], label: string, future: boolean, note: boolean }
 const cells = computed(() => weeks.value.map(w => w.map((c): Cell | null => {
   if (!c)
     return null
   const d = summaries.value.get(c.key)
   const marks = d ? dayMarks(d, monthLongest.value) : []
   const date = new Date(c.ts).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
-  const label = d
-    ? `${date}: ${d.sessions} ${d.sessions === 1 ? 'session' : 'sessions'}, ${formatDuration(d.ms)}${d.finishes ? `, ${d.finishes} ${d.finishes === 1 ? 'finish' : 'finishes'}` : ''}${marks.length ? `. ${marks.map(m => MARKS[m].label).join('. ')}` : ''}`
-    : `${date}: nothing`
+  const label = d ? `${date}: ${dayText(d)}${marks.length ? `. ${marks.map(m => MARKS[m].label).join('. ')}` : ''}` : `${date}: nothing`
   // A day with a session is never blank, even one with only edges in it.
-  return { cell: c, level: d ? Math.max(1, shadeLevel(d.ms, scale.value)) : 0, marks, label, future: c.ts > now.value }
+  return { cell: c, level: d ? Math.max(1, shadeLevel(d.ms, scale.value)) : 0, marks, label, future: c.ts > now.value, note: !!d?.notes }
 })))
 
 // ─── The day picked ──────────────────────────────────────────────────────────
@@ -119,11 +136,14 @@ const selectedDay = ref<string | null>(lastSession.value ? dayKey(lastSession.va
 const selectedStart = ref<number | null>(null)
 const todayKey = computed(() => dayKey(now.value))
 
+/** A day the user picked themselves, rather than the latest one shown to start with: a finish added by hand goes on it. */
+const dayPicked = ref(false)
 function pickDay(c: Cell) {
   if (!summaries.value.has(c.cell.key))
     return
   selectedDay.value = c.cell.key
   selectedStart.value = null
+  dayPicked.value = true
 }
 
 const daySessions = computed(() => (selectedDay.value ? sessions.value.filter(s => dayKey(s.start) === selectedDay.value) : []))
@@ -167,6 +187,7 @@ watch([() => session.value?.start, liveTrace], async ([start]) => {
 
 const running = computed(() => !!session.value && stats.sessionStartedAt(now.value) === session.value.start)
 const figures = computed(() => traceFigures(trace.value))
+const usage = computed(() => traceUsage(trace.value))
 const compare = computed(() => (session.value ? compareSession(session.value, sessions.value) : []))
 const sessionToys = computed(() => (session.value ? toysDuring(links.value, session.value.start, session.value.end) : []))
 
@@ -207,9 +228,35 @@ const tiles = computed<Figure[]>(() => {
     out.push({ label: 'Pace', value: `${f.meanSpm}/min`, hint: `strokes a minute, up to ${f.peakSpm}` })
   if (f.meanKnob !== null)
     out.push({ label: 'Intensity', value: `${f.meanKnob}%`, hint: `average, highest ${f.maxKnob}%`, tone: 'info' })
+  const u = usage.value
+  if (u.vibeMean !== null)
+    out.push({ label: 'Vibration', value: `${u.vibeMean}%`, hint: `average, highest ${u.vibePeak}%`, tone: 'accent' })
   if (sessionToys.value.length)
     out.push({ label: sessionToys.value.length === 1 ? 'Toy' : 'Toys', value: String(sessionToys.value.length), hint: sessionToys.value.join(', ') })
   return out
+})
+
+// ─── What was on ─────────────────────────────────────────────────────────────
+
+interface UsageRow { label: string, items: { text: string, sub?: string }[] }
+/** Each label with how long it was on. */
+const timed = (list: LabelTime[]) => list.map(x => ({ text: x.label, sub: formatDuration(x.sec * 1000) }))
+const usageRows = computed<UsageRow[]>(() => {
+  const u = usage.value
+  const rows: UsageRow[] = []
+  if (u.act.length)
+    rows.push({ label: 'Driven by', items: timed(u.act) })
+  if (u.fx.length)
+    rows.push({ label: 'Effects', items: timed(u.fx) })
+  if (u.mod.length)
+    rows.push({ label: 'Modifiers', items: timed(u.mod) })
+  if (u.steer.length)
+    rows.push({ label: 'Heart rate', items: timed(u.steer) })
+  if (u.vmode.length)
+    rows.push({ label: 'Vibration', items: timed(u.vmode) })
+  if (u.rules.length)
+    rows.push({ label: 'Rules fired', items: u.rules.map(r => ({ text: r.name, sub: r.count > 1 ? `×${r.count}` : undefined })) })
+  return rows
 })
 
 const entryFor = (name: string) => library.videos.find(v => v.name === name) ?? null
@@ -225,6 +272,94 @@ function play(name: string, at = 0) {
     void playback.play(e)
 }
 const stripExt = (n: string) => n.replace(/\.[^.]+$/, '')
+
+// ─── A note ──────────────────────────────────────────────────────────────────
+
+const noteDraft = ref('')
+let noteFor: number | null = null
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+/** Written a moment after typing stops, on leaving the field, and before another session shows. */
+function saveNote() {
+  clearTimeout(noteTimer)
+  noteTimer = undefined
+  if (noteFor === null)
+    return
+  const s = sessions.value.find(x => x.start === noteFor)
+  if (s && (s.note ?? '') !== noteDraft.value)
+    stats.setNote(noteFor, noteDraft.value)
+}
+function noteTyped() {
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(saveNote, 600)
+}
+watch(() => session.value?.start, (start) => {
+  saveNote()
+  noteFor = start ?? null
+  noteDraft.value = session.value?.note ?? ''
+}, { immediate: true })
+onBeforeUnmount(saveNote)
+const hasNote = (s: SessionLog) => !!s.note?.trim()
+
+// ─── Finishes added by hand ──────────────────────────────────────────────────
+
+const manualFinishes = computed(() => session.value?.finishes.filter(f => f.manual) ?? [])
+const addOpen = ref(false)
+const addDate = ref('')
+const addTime = ref('')
+const pad2 = (n: number) => String(n).padStart(2, '0')
+/**
+ * Now, or this time of day on the day shown (when that is not today) if the
+ * user picked it or asked from its card, to start from.
+ */
+function openAdd(onDayShown = false) {
+  const d = new Date(now.value)
+  addDate.value = (dayPicked.value || onDayShown) && selectedDay.value && selectedDay.value < todayKey.value ? selectedDay.value : dayKey(d.getTime())
+  addTime.value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  addOpen.value = true
+}
+const addTs = computed(() => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(addDate.value)
+  const t = /^(\d{1,2}):(\d{2})/.exec(addTime.value)
+  if (!m || !t)
+    return null
+  const ts = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(t[1]), Number(t[2])).getTime()
+  return Number.isFinite(ts) ? ts : null
+})
+const addProblem = computed(() => {
+  if (addTs.value === null)
+    return 'Pick a day and a time.'
+  if (addTs.value > Date.now() + 60_000)
+    return 'That hasn\'t happened yet.'
+  return null
+})
+function addFinish() {
+  const ts = addTs.value
+  if (ts === null || addProblem.value)
+    return
+  const s = stats.addManualFinish(ts)
+  addOpen.value = false
+  selectedDay.value = dayKey(s.start)
+  selectedStart.value = s.start
+  const d = new Date(s.start)
+  shown.value = { y: d.getFullYear(), m: d.getMonth() }
+  toast('Finish added', {
+    detail: new Date(ts).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    icon: 'i-carbon-rain-drop',
+    key: 'finish-added',
+  })
+}
+function removeManual(ts: number) {
+  const s = session.value
+  stats.removeManualFinish(ts)
+  // Its session went with it: show the day's last one, or the last day.
+  if (s && !sessions.value.includes(s)) {
+    selectedStart.value = null
+    if (!daySessions.value.length) {
+      const last = sessions.value.at(-1)
+      selectedDay.value = last ? dayKey(last.start) : null
+    }
+  }
+}
 
 // ─── Deleting one ────────────────────────────────────────────────────────────
 
@@ -250,10 +385,14 @@ function deleteSession() {
     title="No sessions yet"
     description="Each session shows up here on its day: heart rate and intensity over time, its edges and finishes, and what played."
     class="mt-12"
-  />
-  <div v-else class="flex flex-col gap-4">
+  >
+    <UiButton variant="ghost" size="sm" icon="i-carbon-add" @click="openAdd()">
+      Add a finish
+    </UiButton>
+  </UiEmpty>
+  <div v-else class="flex flex-col gap-4" :class="compact ? '-mx-4 gap-3' : ''">
     <!-- The month -->
-    <section class="p-4 card flex flex-col gap-5 md:flex-row" aria-labelledby="hist-month">
+    <section class="card flex flex-col gap-5 md:flex-row" :class="compact ? 'p-3' : 'p-4'" aria-labelledby="hist-month">
       <div class="flex flex-col gap-3 w-full md:max-w-[360px]">
         <div class="flex gap-2 items-center">
           <UiIconButton icon="i-carbon-chevron-left" label="Month before" size="sm" :disabled="shownIndex <= Math.min(firstMonth, thisMonth)" @click="moveMonth(-1)" />
@@ -289,6 +428,7 @@ function deleteSession() {
                   class="text-[10.5px] leading-none num left-1 top-1 absolute"
                   :class="[c.level >= 3 ? 'text-white' : c.cell.key === todayKey ? 'text-accent font-bold' : 'text-fg-muted', c.cell.key === todayKey ? 'underline underline-offset-2' : '']"
                 >{{ c.cell.day }}</span>
+                <span v-if="c.note" class="i-carbon-notebook text-[9px] right-0.5 top-0.5 absolute" :class="c.level >= 3 ? 'text-white' : 'text-fg-muted'" />
                 <span v-if="c.marks.length" class="flex gap-px bottom-0.5 right-0.5 absolute">
                   <span v-for="m in c.marks" :key="m" class="text-[10px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]" :class="[MARKS[m].icon, c.level >= 3 ? 'text-white' : MARKS[m].cls]" />
                 </span>
@@ -314,7 +454,7 @@ function deleteSession() {
         </div>
         <p v-if="longestDay" class="text-[12.5px] text-fg-muted">
           Longest session this month: <span class="text-fg num">{{ formatDuration(longestDay.longest) }}</span>, on
-          <button type="button" class="text-accent hover:underline" @click="selectedDay = longestDay.key; selectedStart = null">
+          <button type="button" class="text-accent hover:underline" @click="selectedDay = longestDay.key; selectedStart = null; dayPicked = true">
             {{ new Date(`${longestDay.key}T12:00`).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) }}
           </button>.
         </p>
@@ -322,22 +462,35 @@ function deleteSession() {
           <li v-for="(m, k) in MARKS" :key="k" class="flex gap-2 items-center">
             <span class="text-[13px] shrink-0" :class="[m.icon, m.cls]" />{{ m.label }}
           </li>
+          <li class="flex gap-2 items-center">
+            <span class="i-carbon-notebook text-[13px] text-fg-muted shrink-0" />A note
+          </li>
         </ul>
-        <p class="hint mt-auto">
-          A day is darker the more time it had against your other days. Pick one to see its sessions.
-        </p>
+        <div class="mt-auto flex flex-wrap gap-x-3 gap-y-2 items-end justify-between">
+          <p class="hint flex-1 min-w-[200px]">
+            A day is darker the more time it had against your other days. Pick one to see its sessions.
+          </p>
+          <UiButton v-tip="'For one away from the app, so the calendar keeps track'" variant="ghost" size="sm" icon="i-carbon-add" @click="openAdd()">
+            Add a finish
+          </UiButton>
+        </div>
       </div>
     </section>
 
     <!-- The day -->
-    <section v-if="session" class="p-4 card flex flex-col gap-4" aria-labelledby="hist-day">
+    <section v-if="session" class="card flex flex-col gap-4" :class="compact ? 'p-3' : 'p-4'" aria-labelledby="hist-day">
       <header class="flex flex-wrap gap-x-4 gap-y-2 items-start">
         <div class="flex-1 min-w-0">
           <h2 id="hist-day" class="text-[15px] text-fg font-semibold">
             {{ dayTitle }}
           </h2>
           <p v-if="daySum" class="hint">
-            {{ daySum.sessions }} {{ daySum.sessions === 1 ? 'session' : 'sessions' }} · {{ formatDuration(daySum.ms) }}
+            <template v-if="daySum.sessions">
+              {{ daySum.sessions }} {{ daySum.sessions === 1 ? 'session' : 'sessions' }} · {{ formatDuration(daySum.ms) }}
+            </template>
+            <template v-else>
+              {{ daySum.finishes === 1 ? 'A finish' : `${daySum.finishes} finishes` }} added by hand
+            </template>
             <template v-if="dayToys">
               · a toy connected for {{ formatDuration(dayToys.ms) }} ({{ clock(dayToys.first) }} – {{ clock(dayToys.last) }})
             </template>
@@ -345,7 +498,7 @@ function deleteSession() {
         </div>
         <div v-if="daySessions.length > 1" class="flex flex-wrap gap-1.5" role="tablist" aria-label="Sessions that day">
           <button
-            v-for="(s, i) in daySessions"
+            v-for="s in daySessions"
             :key="s.start"
             type="button"
             role="tab"
@@ -354,7 +507,13 @@ function deleteSession() {
             :class="session.start === s.start ? 'border-accent bg-accent-soft text-fg' : 'border-edge text-fg-muted hover:text-fg'"
             @click="selectedStart = s.start"
           >
-            Session {{ i + 1 }} <span class="text-fg-faint num">· {{ clock(s.start) }} · {{ formatDuration(sessionLength(s)) }}</span>
+            <template v-if="s.manual">
+              By hand <span class="text-fg-faint num">· {{ clock(s.start) }}</span>
+            </template>
+            <template v-else>
+              Session {{ daySessions.filter(x => !x.manual).indexOf(s) + 1 }} <span class="text-fg-faint num">· {{ clock(s.start) }} · {{ formatDuration(sessionLength(s)) }}</span>
+            </template>
+            <span v-if="hasNote(s)" class="i-carbon-notebook text-[11px] text-fg-muted ml-1 align-[-1px] inline-block" role="img" aria-label="Has a note" />
           </button>
         </div>
         <UiBadge v-if="running" tone="ok" dot pulse>
@@ -362,15 +521,71 @@ function deleteSession() {
         </UiBadge>
       </header>
 
-      <SessionGraph :session="session" :trace="trace" :thumb="thumb" :can-play="canPlay" @play="play" />
+      <!-- Only finishes added by hand: nothing ran here to draw -->
+      <div v-if="session.manual" class="px-3 py-3 well flex gap-3 items-start">
+        <span class="i-carbon-rain-drop text-[18px] text-danger mt-0.5 shrink-0" />
+        <p class="text-[13px] text-fg-muted leading-relaxed">
+          {{ session.finishes.length === 1 ? 'A finish' : `${session.finishes.length} finishes` }} you added by hand, away from playhound. They count on the calendar and in the day's figures; there is no graph, as nothing played here.
+        </p>
+      </div>
+      <div v-else :class="compact ? '-mx-2' : ''">
+        <SessionGraph :session="session" :trace="trace" :thumb="thumb" :can-play="canPlay" @play="play" />
+      </div>
 
-      <div class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
+      <div v-if="!session.manual" class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
         <div v-for="t in tiles" :key="t.label" class="px-3 py-2.5 well flex flex-col gap-0.5 min-w-0">
           <span class="text-[18px] tracking-[-0.02em] font-semibold num truncate" :class="TONE[t.tone ?? 'fg']">{{ t.value }}</span>
           <span class="eyebrow truncate">{{ t.label }}</span>
           <span v-if="t.hint" v-tip="t.hint.length > 24 ? t.hint : undefined" class="text-[11px] text-fg-faint truncate">{{ t.hint }}</span>
         </div>
       </div>
+
+      <div v-if="usageRows.length" class="flex flex-col gap-1.5">
+        <h3 class="text-[13px] text-fg font-semibold">
+          What was on
+        </h3>
+        <dl class="text-[12.5px] gap-x-3 gap-y-2 grid grid-cols-[auto_minmax(0,1fr)] items-baseline">
+          <template v-for="row in usageRows" :key="row.label">
+            <dt class="text-fg-muted whitespace-nowrap">
+              {{ row.label }}
+            </dt>
+            <dd class="flex flex-wrap gap-1.5 min-w-0">
+              <span v-for="it in row.items" :key="it.text" class="px-2 py-0.5 border border-edge rounded-full bg-fg/3 max-w-full truncate">
+                <span class="text-fg">{{ it.text }}</span><span v-if="it.sub" class="text-fg-faint num"> · {{ it.sub }}</span>
+              </span>
+            </dd>
+          </template>
+        </dl>
+      </div>
+
+      <div v-if="manualFinishes.length" class="flex flex-col gap-1">
+        <h3 class="text-[13px] text-fg font-semibold">
+          Finishes added by hand
+        </h3>
+        <ul class="flex flex-col">
+          <li v-for="f in manualFinishes" :key="f.ts" class="px-1.5 rounded-[var(--radius-md)] hoverable flex gap-3 h-9 items-center">
+            <span class="i-carbon-rain-drop text-[14px] text-danger shrink-0" />
+            <span class="text-[12.5px] text-fg num flex-1">{{ clock(f.ts) }}</span>
+            <UiIconButton icon="i-carbon-trash-can" :label="`Take back the finish at ${clock(f.ts)}`" size="xs" @click="removeManual(f.ts)" />
+          </li>
+        </ul>
+      </div>
+
+      <label class="flex flex-col gap-1">
+        <span class="text-[13px] text-fg font-semibold flex gap-2 items-baseline">
+          Notes
+          <span v-if="noteDraft.length > NOTE_MAX - 200" class="text-[11px] text-fg-faint font-normal num">{{ noteDraft.length }} / {{ NOTE_MAX }}</span>
+        </span>
+        <textarea
+          v-model="noteDraft"
+          rows="2"
+          :maxlength="NOTE_MAX"
+          class="text-[12.5px] text-fg leading-relaxed px-2.5 py-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 min-h-[60px] resize-y transition-[border-color,box-shadow] placeholder:text-fg-faint focus:border-accent/70 focus:ring-3 focus:ring-accent-soft"
+          placeholder="How it went, what to try next time… Only you see this."
+          @input="noteTyped"
+          @blur="saveNote"
+        />
+      </label>
 
       <div v-if="compare.length" class="flex flex-col gap-1.5">
         <h3 class="text-[13px] text-fg font-semibold">
@@ -411,9 +626,14 @@ function deleteSession() {
         <p class="hint">
           Logged by mistake? Take it out of the history. Watch time and each video's own stats stay.
         </p>
-        <UiButton variant="ghost" size="sm" icon="i-carbon-trash-can" :disabled="running" @click="confirmDelete = true">
-          Delete this session
-        </UiButton>
+        <div class="flex flex-wrap gap-1">
+          <UiButton variant="ghost" size="sm" icon="i-carbon-add" @click="openAdd(true)">
+            Add a finish this day
+          </UiButton>
+          <UiButton variant="ghost" size="sm" icon="i-carbon-trash-can" :disabled="running" @click="confirmDelete = true">
+            Delete this session
+          </UiButton>
+        </div>
       </div>
     </section>
 
@@ -432,6 +652,29 @@ function deleteSession() {
       </template>
     </UiModal>
   </div>
+
+  <UiModal v-model:open="addOpen" title="Add a finish" icon="i-carbon-rain-drop" width="400px">
+    <div class="flex flex-col gap-3">
+      <p class="text-[13px] text-fg-muted leading-relaxed">
+        For one away from playhound, so the calendar keeps track. It joins the session running then, if there was one.
+      </p>
+      <div class="gap-3 grid grid-cols-2">
+        <UiInput v-model="addDate" type="date" label="Day" size="md" />
+        <UiInput v-model="addTime" type="time" label="Time" size="md" @enter="addFinish" />
+      </div>
+      <p v-if="addProblem && addDate && addTime" class="text-[12px] text-warn">
+        {{ addProblem }}
+      </p>
+    </div>
+    <template #footer>
+      <UiButton variant="ghost" @click="addOpen = false">
+        Cancel
+      </UiButton>
+      <UiButton variant="primary" icon="i-carbon-add" :disabled="!!addProblem" @click="addFinish">
+        Add finish
+      </UiButton>
+    </template>
+  </UiModal>
 </template>
 
 <style scoped>

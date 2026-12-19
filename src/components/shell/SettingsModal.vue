@@ -188,7 +188,7 @@ const ALL_SECTIONS: { id: SectionId, label: string, icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette' },
   { id: 'playback', label: 'Playback', icon: 'i-carbon-play-outline' },
   { id: 'controls', label: 'Player controls', icon: 'i-carbon-settings-adjust' },
-  { id: 'edges', label: 'Edges', icon: 'i-carbon-hourglass' },
+  { id: 'edges', label: 'Edges and finishes', icon: 'i-carbon-hourglass' },
   { id: 'startup', label: 'Startup', icon: 'i-carbon-rocket' },
   { id: 'safety', label: 'Safety', icon: 'i-carbon-security' },
   { id: 'privacy', label: 'Privacy', icon: 'i-carbon-locked' },

@@ -120,23 +120,30 @@ export function useSessionActions() {
     notify({ icon: 'i-carbon-flag-filled', text: 'Finish', sub: `${c.name} · ${formatTime(c.start / 1000, '0:00')}` }, 'peak')
   }
 
-  /** The script's pace and how hard it is going at the playhead, for Stats. */
-  function scriptHere(): { spm?: number, moment?: number } {
+  /** The script's pace and how hard it is going at `sec` into the video (the playhead), for Stats. */
+  function scriptHere(sec = player.currentTime): { spm?: number, moment?: number } {
     const a = analysis.value
     const s = source.value
     if (!a || !s || !a.envelope.length)
       return {}
-    const sample = sampleEnvelope(a.envelope, player.currentTime * 1000 + (s.offsetMs ?? 0))
+    const sample = sampleEnvelope(a.envelope, sec * 1000 + (s.offsetMs ?? 0))
     if (!sample)
       return {}
     return { spm: sample.spm, moment: momentIntensity(sample.speed, speedDistribution(a.envelope)) }
   }
 
+  /** What the toast says after the time: how far back it was put, with the setting on. */
+  const backNote = (back: number) => (back > 0 ? ` · ${back} s back` : '')
+
   /**
    * "I came": mark the moment on this video. It shows on the timeline and
-   * counts in Stats; the toast can take it back after a mis-click.
+   * counts in Stats; the toast can take it back after a mis-click. With
+   * "Mark finishes this much earlier" set, it goes that far back: the time
+   * in the video, the session's clock, the script's pace and the heart rate
+   * are all taken from then.
    */
   function came() {
+    const back = ctl.finishBackSec
     if (stage.value) {
       const name = stage.value.title
       let timestamp: number | undefined
@@ -147,19 +154,21 @@ export function useSessionActions() {
         }
       })
       if (undo) {
-        const event = stats.recordFinish(name, playback.external ? player.currentTime : 0, playback.external ? scriptHere() : {})
+        const at = playback.external ? Math.max(0, player.currentTime - back) : 0
+        const event = stats.recordFinish(name, at, { ...(playback.external ? scriptHere(at) : {}), back })
         timestamp = event.ts
         ctl.noteFinish({ at: event.ts, videoTime: playback.external ? event.at : null, videoName: name })
-        toast('Marked 💦', { detail: name, icon: 'i-carbon-rain-drop', key: 'came', action: { label: 'Undo', run: undo } })
+        toast(`Marked 💦${backNote(back)}`, { detail: name, icon: 'i-carbon-rain-drop', key: 'came', action: { label: 'Undo', run: undo } })
       }
       return
     }
     const name = videoName.value
     if (!name || !player.videoUrl)
       return
-    const event = stats.recordFinish(name, player.currentTime, scriptHere())
+    const at = Math.max(0, player.currentTime - back)
+    const event = stats.recordFinish(name, at, { ...scriptHere(at), back })
     ctl.noteFinish({ at: event.ts, videoTime: event.at, videoName: name })
-    toast('Marked 💦', {
+    toast(`Marked 💦${backNote(back)}`, {
       detail: formatTime(event.at, '0:00'),
       icon: 'i-carbon-rain-drop',
       key: 'came',

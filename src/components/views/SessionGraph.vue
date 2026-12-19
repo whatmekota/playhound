@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import type { SessionEdge, SessionFinish, SessionLog } from '~/lib/sessionLog'
-import type { SessionTrace, Span } from '~/lib/sessionTrace'
+import type { ContextColumn, ContextSpan, SessionTrace, Span, TraceRule } from '~/lib/sessionTrace'
 import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
-import { playSpans, sessionSpan, TRACE_STEP_MS, traceSpans } from '~/lib/sessionTrace'
+import { useCompactLayout } from '~/composables/useCompactLayout'
+import { contextAt, contextSpans, playSpans, sessionSpan, TRACE_STEP_MS, traceSpans } from '~/lib/sessionTrace'
 import { heatColor } from '~/lib/shareCard'
 import { formatTime } from '~/lib/time'
 
 /**
- * One session as a graph (Stats → History): heart rate and intensity over
- * the session, its edges and finishes on the heart line, then what played
- * (with pictures) and how fast the stroke went, as one strip each under it.
- * Hover for what was going on at a moment; click to keep it and play the
- * video from there. Zoom widens it, and it scrolls sideways inside its card.
+ * One session as a graph (Stats → History): heart rate, intensity and
+ * vibration over the session (each can be hidden from the legend), its edges
+ * and finishes on the heart line and the rules that fired along the top,
+ * then what played (with pictures) and how fast the stroke went, and since
+ * 2.4.9 what drove it, the effects on and the script modifiers, as one strip
+ * each under it. Hover for what was going on at a moment; click to keep it
+ * and play the video from there. Zoom widens it, and it scrolls sideways
+ * inside its card. On a phone the scales either side are narrower, so the
+ * plot gets the width.
  */
 const props = defineProps<{
   session: SessionLog
@@ -24,9 +29,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ play: [video: string, at: number] }>()
 
-/** The scales either side, outside the part that scrolls when zoomed. */
-const PAD_L = 40
-const PAD_R = 44
+const compact = useCompactLayout()
+/** The scales either side, outside the part that scrolls when zoomed: narrower on a phone. */
+const PAD_L = computed(() => (compact.value ? 28 : 40))
+const PAD_R = computed(() => (compact.value ? 34 : 44))
 /** Room at the plot's ends for a mark on the first or last moment. */
 const INSET = 6
 const PLOT_H = 200
@@ -34,14 +40,16 @@ const AXIS_H = 22
 const STRIP_H = 34
 const HEAT_H = 12
 const GAP = 6
-const HEIGHT = PLOT_H + AXIS_H + STRIP_H + GAP + HEAT_H
+/** A strip of what was going on (what drove it, effects, modifiers), and the room above each. */
+const CTX_H = 16
+const CTX_GAP = 4
 
 const box = ref<HTMLElement | null>(null)
 const { width: boxW } = useElementSize(box)
 const ZOOMS = [1, 2, 4, 8, 16]
 const zoom = ref(1)
 /** The plot as wide as it shows, and as wide as it is drawn (zoomed). */
-const view = computed(() => Math.max(240, boxW.value - PAD_L - PAD_R))
+const view = computed(() => Math.max(220, boxW.value - PAD_L.value - PAD_R.value))
 const width = computed(() => Math.floor(view.value * zoom.value))
 const plotW = computed(() => Math.max(1, width.value - 2 * INSET))
 
@@ -53,6 +61,20 @@ const step = TRACE_STEP_MS / 1000
 
 const tr = computed(() => (props.trace?.t.length ? props.trace : null))
 const hasHeart = computed(() => !!tr.value?.bpm.some(v => v !== null))
+const hasVibe = computed(() => !!tr.value?.vibe?.some(v => v !== null))
+
+/** The lines, each shown or hidden from the legend. */
+type Series = 'heart' | 'knob' | 'vibe'
+const hidden = ref<Set<Series>>(new Set())
+const shown = (k: Series) => !hidden.value.has(k)
+function toggle(k: Series) {
+  const next = new Set(hidden.value)
+  if (!next.delete(k))
+    next.add(k)
+  hidden.value = next
+}
+const heartOn = computed(() => hasHeart.value && shown('heart'))
+const pctOn = computed(() => !!tr.value && (shown('knob') || (hasVibe.value && shown('vibe'))))
 /** The intensity sent: the knob, less what an edge held back. */
 const effective = computed(() => tr.value ? tr.value.knob.map((k, i) => Math.round(k * (1 - tr.value!.hold[i] / 100))) : [])
 
@@ -89,16 +111,18 @@ function line(values: (number | null)[], y: (v: number) => number): string {
   }
   return d
 }
-const heartPath = computed(() => (hasHeart.value ? line(tr.value!.bpm, yBpm) : ''))
+const heartPath = computed(() => (heartOn.value ? line(tr.value!.bpm, yBpm) : ''))
 /** The knob, as it was set. */
-const pctPath = computed(() => (tr.value ? line(tr.value.knob, yPct) : ''))
+const pctPath = computed(() => (tr.value && shown('knob') ? line(tr.value.knob, yPct) : ''))
+/** Vibration sent, on the same percent scale. */
+const vibePath = computed(() => (hasVibe.value && shown('vibe') ? line(tr.value!.vibe!, yPct) : ''))
 /**
  * Where an edge held things back: a bite out from under the knob's line, down
  * to what was sent, rather than the line itself diving (spiky at full width).
  */
 const holdPath = computed(() => {
   const r = tr.value
-  if (!r)
+  if (!r || !shown('knob'))
     return ''
   let d = ''
   let i = 0
@@ -164,7 +188,7 @@ function sampleAt(t: number): number {
   return lo > 0 && Math.abs(ts[lo - 1] - t) < Math.abs(ts[lo] - t) ? lo - 1 : lo
 }
 function markY(t: number, bpm?: number): number {
-  if (hasHeart.value) {
+  if (heartOn.value) {
     if (typeof bpm === 'number')
       return yBpm(bpm)
     const i = sampleAt(t)
@@ -188,6 +212,39 @@ const finishMarks = computed(() => props.session.finishes.map(f => ({ f, t: (f.t
 const spans = computed<Span[]>(() => (tr.value ? traceSpans(tr.value) : playSpans(props.session)))
 const stripY = PLOT_H + AXIS_H
 const heatY = stripY + STRIP_H + GAP
+
+/** What drove it, the effects and the modifiers: a strip each, when the session has any. */
+const CTX_STRIPS: { c: ContextColumn, label: string, icon: string }[] = [
+  { c: 'act', label: 'What drove it', icon: 'i-carbon-activity' },
+  { c: 'fx', label: 'Effects', icon: 'i-carbon-magic-wand' },
+  { c: 'mod', label: 'Script modifiers', icon: 'i-carbon-settings-adjust' },
+]
+const ctxStrips = computed(() => {
+  const r = tr.value
+  if (!r)
+    return []
+  return CTX_STRIPS
+    .map(def => ({ ...def, spans: contextSpans(r, def.c) }))
+    .filter(x => x.spans.length)
+    .map((x, i) => ({ ...x, y: heatY + HEAT_H + GAP + i * (CTX_H + CTX_GAP) }))
+})
+const HEIGHT = computed(() => heatY + HEAT_H + (ctxStrips.value.length ? GAP + ctxStrips.value.length * (CTX_H + CTX_GAP) - CTX_GAP : 0))
+/** A colour of its own for each label, so the same thing looks the same in every session. */
+function hue(label: string): number {
+  let h = 0
+  for (let i = 0; i < label.length; i++)
+    h = (h * 31 + label.charCodeAt(i)) >>> 0
+  return h % 360
+}
+const spanText = (sp: ContextSpan) => sp.labels.join(' · ')
+/** As much of a label as fits in `px`, roughly (SVG text doesn't truncate itself). */
+function fitText(text: string, px: number): string {
+  const fits = Math.floor(px / (compact.value ? 5.4 : 6))
+  return text.length <= fits ? text : `${text.slice(0, Math.max(1, fits - 1)).trimEnd()}…`
+}
+
+/** Rules that fired, as marks along the top. */
+const ruleMarks = computed(() => (tr.value?.rules ?? []).map((r: TraceRule, i) => ({ r, i, cx: x(r.t) })))
 const heatCells = computed(() => {
   if (!tr.value)
     return []
@@ -239,6 +296,14 @@ const EDGE_BY: Record<string, string> = {
   rule: 'a rule',
 }
 
+const CTX_WORDS: Record<ContextColumn, string> = {
+  act: 'Driven by',
+  fx: 'Effects',
+  mod: 'Modifiers',
+  steer: 'Heart rate',
+  vmode: 'Vibration follows',
+}
+
 interface Moment {
   t: number
   clock: string
@@ -250,6 +315,10 @@ interface Moment {
   pos: number | null
   edges: SessionEdge[]
   finishes: SessionFinish[]
+  vibe: number | null
+  /** What was going on, each column's labels. */
+  ctx: { c: ContextColumn, words: string, text: string }[]
+  rules: TraceRule[]
 }
 
 const moment = computed<Moment | null>(() => {
@@ -272,11 +341,16 @@ const moment = computed<Moment | null>(() => {
   }
   const edges = s.edges.filter(e => Math.abs((e.ts - s.start) / 1000 - t) <= near)
   const finishes = s.finishes.filter(f => Math.abs((f.ts - s.start) / 1000 - t) <= near)
-  const finishAt = finishes[0]
+  const finishAt = finishes.find(f => !f.manual)
   if (!video && finishAt) {
     video = finishAt.video
     pos = finishAt.at
   }
+  const ctx = ok
+    ? (['act', 'fx', 'mod', 'steer', 'vmode'] as ContextColumn[])
+        .map(c => ({ c, words: CTX_WORDS[c], text: contextAt(tr.value!, c, i).join(', ') }))
+        .filter(x => x.text)
+    : []
   return {
     t,
     clock: new Date(s.start + t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
@@ -288,9 +362,13 @@ const moment = computed<Moment | null>(() => {
     pos,
     edges,
     finishes,
+    vibe: ok ? tr.value!.vibe?.[i] ?? null : null,
+    ctx,
+    rules: (tr.value?.rules ?? []).filter(r => Math.abs(r.t - t) <= near),
   }
 })
-const tipLeft = computed(() => (shownT.value === null ? 0 : Math.min(Math.max(x(shownT.value), 100), width.value - 100)))
+// Half the widest it gets, so it stays inside the plot.
+const tipLeft = computed(() => (shownT.value === null ? 0 : Math.min(Math.max(x(shownT.value), 140), width.value - 140)))
 
 // ─── Zoom, keeping the middle where it was ───────────────────────────────────
 
@@ -318,17 +396,30 @@ function fmtElapsed(sec: number) {
   <div class="flex flex-col gap-2">
     <div class="flex flex-wrap gap-x-4 gap-y-1.5 items-center">
       <ul class="text-[11.5px] text-fg-muted flex flex-1 flex-wrap gap-x-3.5 gap-y-1 min-w-0 items-center" aria-label="Legend">
-        <li v-if="hasHeart" class="flex gap-1.5 items-center">
-          <span class="rounded-full bg-danger h-0.5 w-3.5" />Heart rate
+        <!-- The lines: a tap hides or shows each -->
+        <li v-if="hasHeart">
+          <button type="button" class="series" :aria-pressed="shown('heart')" :class="{ 'is-off': !shown('heart') }" @click="toggle('heart')">
+            <span class="rounded-full bg-danger h-0.5 w-3.5" />Heart rate
+          </button>
         </li>
-        <li v-if="tr" class="flex gap-1.5 items-center">
-          <span class="rounded-full bg-info h-0.5 w-3.5" />Intensity
+        <li v-if="tr">
+          <button type="button" class="series" :aria-pressed="shown('knob')" :class="{ 'is-off': !shown('knob') }" @click="toggle('knob')">
+            <span class="rounded-full bg-info h-0.5 w-3.5" />Intensity
+          </button>
+        </li>
+        <li v-if="hasVibe">
+          <button type="button" class="series" :aria-pressed="shown('vibe')" :class="{ 'is-off': !shown('vibe') }" @click="toggle('vibe')">
+            <span class="rounded-full bg-accent h-0.5 w-3.5" />Vibration
+          </button>
         </li>
         <li v-if="session.edges.length" class="flex gap-1.5 items-center">
           <span class="rounded-full bg-warn h-2 w-2" />{{ edgeLegend }}
         </li>
         <li v-if="session.finishes.length" class="flex gap-1.5 items-center">
           <span class="rounded-full bg-danger h-2.5 w-2.5 ring-2 ring-danger/30" />{{ session.finishes.length === 1 ? 'Finish' : 'Finishes' }}
+        </li>
+        <li v-if="ruleMarks.length" class="flex gap-1.5 items-center">
+          <span class="bg-fg-muted h-2 w-2 rotate-45" />{{ ruleMarks.length === 1 ? 'A rule fired' : 'Rules fired' }}
         </li>
         <li v-if="heatCells.length" class="flex gap-1.5 items-center">
           <span class="rounded-sm h-2 w-6" :style="{ background: `linear-gradient(90deg, ${heatColor(60, 'eroscripts')}, ${heatColor(250, 'eroscripts')}, ${heatColor(450, 'eroscripts')})` }" />Stroke speed
@@ -343,12 +434,25 @@ function fmtElapsed(sec: number) {
 
     <div ref="box" class="flex w-full">
       <!-- The scales stay put either side; only the plot scrolls when zoomed -->
-      <svg :width="PAD_L" :height="PLOT_H + AXIS_H" class="shrink-0 block" aria-hidden="true">
-        <template v-if="hasHeart">
-          <text v-for="v in bpmTicks" :key="`b${v}`" :x="PAD_L - 6" :y="yBpm(v)" dy="0.32em" text-anchor="end" class="text-[10.5px] num" fill="var(--danger)" opacity="0.85">{{ v }}</text>
-          <text :x="PAD_L - 6" :y="PLOT_H + 16" text-anchor="end" class="text-[10px]" fill="var(--text-faint)">bpm</text>
-        </template>
-      </svg>
+      <div class="shrink-0 relative" :style="{ width: `${PAD_L}px`, height: `${HEIGHT}px` }">
+        <svg :width="PAD_L" :height="PLOT_H + AXIS_H" class="block" aria-hidden="true">
+          <template v-if="heartOn">
+            <text v-for="v in bpmTicks" :key="`b${v}`" :x="PAD_L - (compact ? 4 : 6)" :y="yBpm(v)" dy="0.32em" text-anchor="end" class="num" :class="compact ? 'text-[9.5px]' : 'text-[10.5px]'" fill="var(--danger)" opacity="0.85">{{ v }}</text>
+            <text :x="PAD_L - (compact ? 4 : 6)" :y="PLOT_H + 16" text-anchor="end" :class="compact ? 'text-[9px]' : 'text-[10px]'" fill="var(--text-faint)">bpm</text>
+          </template>
+        </svg>
+        <!-- What each strip of what was going on is -->
+        <span
+          v-for="st in ctxStrips"
+          :key="`l${st.c}`"
+          v-tip="st.label"
+          class="text-[12px] text-fg-faint absolute"
+          :class="st.icon"
+          :style="{ top: `${st.y + (CTX_H - 12) / 2}px`, right: compact ? '5px' : '8px' }"
+          role="img"
+          :aria-label="st.label"
+        />
+      </div>
       <!-- Sideways scrolling stays inside this box: zoomed in, the graph is wider than the card -->
       <div ref="scroller" class="pb-1 flex-1 min-w-0 overflow-x-auto overflow-y-hidden">
         <div class="relative" :style="{ width: `${width}px`, height: `${HEIGHT}px` }">
@@ -364,16 +468,16 @@ function fmtElapsed(sec: number) {
           >
             <!-- Grid and axes -->
             <g>
-              <template v-if="hasHeart">
+              <template v-if="heartOn">
                 <line v-for="v in bpmTicks" :key="`b${v}`" x1="0" :x2="width" :y1="yBpm(v)" :y2="yBpm(v)" stroke="var(--border)" stroke-dasharray="2 3" />
               </template>
-              <template v-else-if="tr">
+              <template v-else-if="pctOn">
                 <line v-for="v in pctTicks" :key="`p${v}`" x1="0" :x2="width" :y1="yPct(v)" :y2="yPct(v)" stroke="var(--border)" stroke-dasharray="2 3" />
               </template>
               <line x1="0" :x2="width" :y1="PLOT_H" :y2="PLOT_H" stroke="var(--border-strong)" />
               <template v-for="t in timeTicks" :key="`t${t}`">
                 <line :x1="x(t)" :x2="x(t)" :y1="PLOT_H" :y2="PLOT_H + 4" stroke="var(--border-strong)" />
-                <text :x="x(t)" :y="PLOT_H + 16" :text-anchor="t === 0 ? 'start' : x(t) > width - 24 ? 'end' : 'middle'" class="text-[10.5px] num" fill="var(--text-faint)">{{ fmtElapsed(t) }}</text>
+                <text :x="x(t)" :y="PLOT_H + 16" :text-anchor="t === 0 ? 'start' : x(t) > width - 24 ? 'end' : 'middle'" class="num" :class="compact ? 'text-[9.5px]' : 'text-[10.5px]'" fill="var(--text-faint)">{{ fmtElapsed(t) }}</text>
               </template>
             </g>
 
@@ -384,7 +488,11 @@ function fmtElapsed(sec: number) {
             <!-- Lines -->
             <path v-if="holdPath" :d="holdPath" fill="var(--warn)" opacity="0.22" />
             <path v-if="pctPath" :d="pctPath" fill="none" stroke="var(--info)" stroke-width="1.75" stroke-linejoin="round" />
+            <path v-if="vibePath" :d="vibePath" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9" />
             <path v-if="heartPath" :d="heartPath" fill="none" stroke="var(--danger)" stroke-width="1.75" stroke-linejoin="round" />
+
+            <!-- Rules that fired, along the top -->
+            <rect v-for="m in ruleMarks" :key="`r${m.i}`" :x="m.cx - 3.5" y="1.5" width="7" height="7" rx="1" :transform="`rotate(45 ${m.cx} 5)`" fill="var(--text-muted)" stroke="var(--bg-base)" stroke-width="1" />
 
             <!-- The moment shown, and where the pointer is while one is kept -->
             <line v-if="shownT !== null" :x1="x(shownT)" :x2="x(shownT)" y1="0" :y2="HEIGHT" stroke="var(--text-muted)" stroke-width="1" opacity="0.6" />
@@ -400,6 +508,24 @@ function fmtElapsed(sec: number) {
             <!-- Stroke speed, the scripts and generated motion stitched into one strip -->
             <rect v-if="tr" :x="INSET" :y="heatY" :width="plotW" :height="HEAT_H" rx="2" fill="var(--text)" opacity="0.05" />
             <rect v-for="c in heatCells" :key="`h${c.i}`" :x="c.x" :y="heatY" :width="c.w" :height="HEAT_H" :fill="c.fill" />
+
+            <!-- What drove it, the effects, the modifiers: a block for each run of the same -->
+            <g v-for="st in ctxStrips" :key="`s${st.c}`">
+              <rect :x="INSET" :y="st.y" :width="plotW" :height="CTX_H" rx="2" fill="var(--text)" opacity="0.04" />
+              <g v-for="(sp, i) in st.spans" :key="`${st.c}${i}`">
+                <rect
+                  :x="x(sp.from) + 0.5" :y="st.y" :width="Math.max(2, x(sp.to) - x(sp.from) - 1)" :height="CTX_H" rx="2"
+                  :fill="`hsl(${hue(spanText(sp))} 60% 52% / 0.3)`" :stroke="`hsl(${hue(spanText(sp))} 60% 55% / 0.7)`" stroke-width="1"
+                >
+                  <title>{{ st.label }}: {{ spanText(sp) }} · {{ fmtElapsed(sp.to - sp.from) }}</title>
+                </rect>
+                <text
+                  v-if="x(sp.to) - x(sp.from) > 44"
+                  :x="x(sp.from) + 5" :y="st.y + CTX_H / 2" dy="0.34em"
+                  class="pointer-events-none" :class="compact ? 'text-[9.5px]' : 'text-[10.5px]'" fill="var(--text)"
+                >{{ fitText(spanText(sp), x(sp.to) - x(sp.from) - 9) }}</text>
+              </g>
+            </g>
           </svg>
 
           <!-- What played: a block per video, with its picture where there is room -->
@@ -424,9 +550,9 @@ function fmtElapsed(sec: number) {
           <Transition name="t-fade">
             <div
               v-if="moment"
-              class="px-3 py-2 pop flex flex-col gap-0.5 min-w-[170px] absolute z-2 -translate-x-1/2"
+              class="px-3 py-2 pop flex flex-col gap-0.5 max-w-[280px] min-w-[170px] absolute z-2 overflow-y-auto -translate-x-1/2"
               :class="pinnedT !== null ? 'pointer-events-auto' : 'pointer-events-none'"
-              :style="{ left: `${tipLeft}px`, top: '4px' }"
+              :style="{ left: `${tipLeft}px`, top: '4px', maxHeight: `${HEIGHT - 8}px` }"
             >
               <p class="text-[11px] text-fg-muted num">
                 {{ moment.clock }} · {{ fmtElapsed(moment.t) }} in
@@ -437,8 +563,17 @@ function fmtElapsed(sec: number) {
               <p v-if="moment.knob !== null" class="text-[12.5px] text-fg num">
                 Intensity {{ moment.knob }}%<span v-if="moment.held !== null" class="text-fg-muted">, held to {{ moment.held }}% by an edge</span>
               </p>
+              <p v-if="moment.vibe !== null" class="text-[12.5px] text-fg num">
+                Vibration {{ moment.vibe }}%
+              </p>
               <p v-if="moment.spm !== null" class="text-[12.5px] text-fg num">
                 {{ moment.spm }} strokes a minute
+              </p>
+              <p v-for="c in moment.ctx" :key="`mc${c.c}`" class="text-[11.5px] text-fg-muted leading-snug">
+                {{ c.words }}: <span class="text-fg">{{ c.text }}</span>
+              </p>
+              <p v-for="r in moment.rules" :key="`mr${r.t}${r.name}`" class="text-[11.5px] text-fg-muted truncate">
+                ◆ Rule: <span class="text-fg">{{ r.name }}</span>
               </p>
               <p v-if="moment.video" class="text-[12px] text-fg-muted max-w-[260px] truncate">
                 {{ stripName(moment.video) }}<span v-if="moment.pos !== null" class="num"> at {{ formatTime(moment.pos) }}</span>
@@ -447,7 +582,7 @@ function fmtElapsed(sec: number) {
                 Edge<span v-if="e.source && EDGE_BY[e.source]">, called by {{ EDGE_BY[e.source] }}</span><span v-if="e.bpm" class="num"> · {{ e.bpm }} bpm</span>
               </p>
               <p v-for="f in moment.finishes" :key="`mf${f.ts}`" class="text-[12px] text-danger font-medium">
-                Finish<span v-if="f.spm" class="num"> · {{ f.spm }} strokes a minute</span><span v-if="f.bpm" class="num"> · {{ f.bpm }} bpm</span><span v-if="f.peakBpm && f.peakBpm !== f.bpm" class="num"> (peak {{ f.peakBpm }})</span>
+                Finish<span v-if="f.manual">, added by hand</span><span v-if="f.spm" class="num"> · {{ f.spm }} strokes a minute</span><span v-if="f.bpm" class="num"> · {{ f.bpm }} bpm</span><span v-if="f.peakBpm && f.peakBpm !== f.bpm" class="num"> (peak {{ f.peakBpm }})</span>
               </p>
               <UiButton
                 v-if="pinnedT !== null && moment.video && canPlay(moment.video)"
@@ -464,8 +599,8 @@ function fmtElapsed(sec: number) {
         </div>
       </div>
       <svg :width="PAD_R" :height="PLOT_H + AXIS_H" class="shrink-0 block" aria-hidden="true">
-        <template v-if="tr">
-          <text v-for="v in pctTicks" :key="`p${v}`" x="6" :y="yPct(v)" dy="0.32em" class="text-[10.5px] num" fill="var(--info)" opacity="0.85">{{ v }}%</text>
+        <template v-if="pctOn">
+          <text v-for="v in pctTicks" :key="`p${v}`" :x="compact ? 4 : 6" :y="yPct(v)" dy="0.32em" class="num" :class="compact ? 'text-[9.5px]' : 'text-[10.5px]'" :fill="shown('knob') ? 'var(--info)' : 'var(--accent)'" opacity="0.85">{{ v }}%</text>
         </template>
       </svg>
     </div>
@@ -474,3 +609,20 @@ function fmtElapsed(sec: number) {
     </p>
   </div>
 </template>
+
+<style scoped>
+.series {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 4px;
+  transition: opacity 0.15s;
+}
+.series:hover {
+  color: var(--text);
+}
+.series.is-off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+</style>

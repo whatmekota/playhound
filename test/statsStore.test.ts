@@ -230,4 +230,68 @@ describe('session history', () => {
     expect(stats.history.sessions.map(s => s.start)).toEqual([second.start])
     expect(stats.deleteSession(first.start)).toBe(false)
   })
+
+  it('a finish marked late goes back by the setting: its time, playing time, and still undoes', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    vi.advanceTimersByTime(5 * MIN)
+    stats.setPlaying(false)
+    vi.advanceTimersByTime(5000) // paused for the last 5 s of the window
+    stats.setPlaying(true)
+    vi.advanceTimersByTime(10_000)
+    const now = Date.now()
+    const f = stats.recordFinish('a.mp4', 290, { back: 20 })
+    expect(f.ts).toBe(now - 20_000)
+    const [s] = stats.history.sessions
+    // Played: 5 min before the pause and 10 s since; 15 s of that came after it happened.
+    expect(s.finishes[0]).toMatchObject({ ts: now - 20_000, at: 290, played: 5 * MIN - 5000 })
+    expect(stats.stats['a.mp4'].finishEvents).toEqual([{ at: 290, ts: now - 20_000 }])
+    stats.removeFinish('a.mp4', f.ts)
+    expect(s.finishes).toEqual([])
+    expect(stats.stats['a.mp4'].finishEvents).toEqual([])
+  })
+
+  it('never puts a finish marked late before its session began', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    const start = Date.now()
+    vi.advanceTimersByTime(10_000)
+    expect(stats.recordFinish('a.mp4', 0, { back: 60 }).ts).toBe(start)
+    expect(stats.history.sessions).toHaveLength(1)
+  })
+
+  it('a finish added by hand: in the history only, no rules told, and the next play starts its own session', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    vi.advanceTimersByTime(10 * MIN)
+    stats.endSession()
+    vi.advanceTimersByTime(60 * MIN)
+    const byHand = stats.addManualFinish(Date.now() - MIN)
+    expect(byHand.manual).toBe(true)
+    expect(stats.history.sessions).toHaveLength(2)
+    expect(stats.finishSeq).toBe(0)
+    expect(stats.stats['a.mp4'].finishEvents).toEqual([])
+    expect(stats.sessionStartedAt()).toBeNull()
+    // Never later than now.
+    expect(stats.addManualFinish(Date.now() + 60 * MIN).finishes.at(-1)!.ts).toBe(Date.now())
+
+    vi.advanceTimersByTime(MIN)
+    stats.startSession('b.mp4', true)
+    expect(stats.history.sessions).toHaveLength(3)
+    expect(stats.history.sessions.at(-1)!.plays[0].video).toBe('b.mp4')
+
+    expect(stats.removeManualFinish(byHand.finishes[0].ts)).toBe(true)
+    expect(stats.removeManualFinish(byHand.finishes[0].ts)).toBe(true)
+    expect(stats.history.sessions.some(s => s.manual)).toBe(false)
+  })
+
+  it('keeps a note on a session, and drops an empty one', () => {
+    const stats = useStatsStore()
+    stats.startSession('a.mp4', true)
+    const start = stats.history.sessions[0].start
+    stats.setNote(start, 'slow build, worth it')
+    expect(stats.history.sessions[0].note).toBe('slow build, worth it')
+    stats.setNote(start, '   ')
+    expect(stats.history.sessions[0].note).toBeUndefined()
+  })
 })

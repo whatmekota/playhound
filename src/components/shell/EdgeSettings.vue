@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * Settings → Edges: edges on or off, a ready-made kind, and each part of one
- * (how fast it backs off, how far, how long it holds, how long it takes to
- * build back up), with a picture of the shape; and what vibration does
- * meanwhile, for a stroker and a vibrator used together.
+ * Settings → Edges and finishes: edges on or off, a ready-made kind, and each
+ * part of one (how fast it backs off, how far, how long it holds, how long it
+ * takes to build back up), with a picture of the shape; what vibration does
+ * meanwhile, for a stroker and a vibrator used together; and how far back a
+ * finish is marked, for the seconds it takes to reach the key.
  */
 import type { EdgeVibe } from '~/lib/edging'
 import { computed } from 'vue'
@@ -14,6 +15,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { EDGE_PRESETS, EDGE_VIBES, edgeShape, fallOf, MIN_FALL_SEC, presetOf, withPreset } from '~/lib/edging'
+import { MAX_FINISH_BACK } from '~/lib/sessionLog'
 import { DEFAULT_EDGE, useSessionControlStore } from '~/stores/sessionControlStore'
 
 const control = useSessionControlStore()
@@ -52,6 +54,12 @@ const vibeModel = computed({
   set: (v: EdgeVibe) => { control.settings = { ...control.settings, vibe: v } },
 })
 const vibeOptions = EDGE_VIBES.map(v => ({ value: v.value, label: v.label }))
+
+const finishBack = computed({
+  get: () => control.finishBackSec,
+  set: (v: number) => { control.finishBackSec = v },
+})
+const backLabel = (v: number) => (v ? `${v} s` : 'Off')
 
 const enabled = computed({
   get: () => s.value.enabled,
@@ -128,5 +136,18 @@ const shape = computed(() => edgeShape(s.value, W, H))
     <UiField label="Vibration during an edge" :hint="vibe.hint">
       <UiSelect v-model="vibeModel" :options="vibeOptions" />
     </UiField>
+  </div>
+
+  <div id="settings-finish-back" class="px-4 py-3 card flex flex-col gap-3">
+    <UiSlider
+      v-model="finishBack"
+      label="Mark finishes this much earlier"
+      :min="0" :max="MAX_FINISH_BACK" :step="1" :reset="0"
+      :format="backLabel"
+      hint="Nobody gets to the key or the menu right on time. A finish you mark goes this far back: on the video's timeline, in Bookmarks and in Stats → History, with the heart rate and pace from then."
+    />
+    <p class="hint">
+      For <UiKbd>C</UiKbd>, the I came button, the phone and the gamepad alike.
+    </p>
   </div>
 </template>
