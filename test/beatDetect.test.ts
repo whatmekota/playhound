@@ -41,6 +41,19 @@ describe('createOnsetDetector', () => {
     return onsets
   }
 
+  it('says how far each onset stood out, louder hits more', () => {
+    const det = createOnsetDetector()
+    for (let i = 0; i < 20; i++)
+      det.push(0.05, i * 23)
+    expect(det.push(0.5, 20 * 23)).toBe(true)
+    const soft = det.strength
+    for (let i = 21; i < 40; i++)
+      det.push(0.05, i * 23)
+    expect(det.push(5, 40 * 23)).toBe(true)
+    expect(soft).toBeGreaterThan(1)
+    expect(det.strength).toBeGreaterThan(soft)
+  })
+
   it('finds spikes and ignores the noise floor', () => {
     const onsets = run(500)
     // ~400 frames * 23ms = 9.2s at 2 beats/sec, minus warm-up

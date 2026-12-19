@@ -1377,6 +1377,23 @@ export interface PluginContext {
     /** Live Music grid of an audible browser page. Requires session. No audio or page identity. */
     browserBeat?: () => { state: 'select-music' | 'quiet' | 'listening' | 'locked', beats: number, bpm: number, energy?: number, confidence?: number }
     /**
+     * Hits in the sound of the plugin's own web pages (its `webview.create`
+     * views), as they are heard: a metronome's clicks, a drum (API 17). `at`
+     * is on performance.now()'s clock, ms; `strength` how far the hit stood
+     * out over the running threshold (1 is just over it). While a listener is
+     * on, playhound listens to the plugin's audible page whenever no video
+     * plays, whatever the Motion source; the page still plays on the
+     * speakers. Onsets closer than 120 ms are one. Nothing comes during
+     * panic. Requires web. Returns an unsubscribe.
+     */
+    pageHits?: (fn: (hit: { at: number, strength: number }) => void) => () => void
+    /**
+     * Whether one of the plugin's pages is being listened to (API 17):
+     * 'hearing', 'quiet' (none of its pages makes sound), 'video' (a video is
+     * playing, which takes the listening), 'panic'. Requires web.
+     */
+    pageState?: () => 'hearing' | 'quiet' | 'video' | 'panic'
+    /**
      * Find the beats in a song, or in a library video's soundtrack (`video`:
      * its id, permission `library`). Slow the first time (a few seconds a
      * minute of music), kept after. `onProgress` gets 0–1. Null when there

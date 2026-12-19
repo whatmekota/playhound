@@ -51,8 +51,13 @@ export function createOnsetDetector(opts: OnsetOptions = {}) {
   const { window, sensitivity, minGapMs } = { ...DEFAULTS, ...opts }
   const history: number[] = []
   let lastOnsetMs = Number.NEGATIVE_INFINITY
+  let lastStrength = 0
 
   return {
+    /** How far the last onset stood out: its flux over the threshold it passed (1 is just over). */
+    get strength() {
+      return lastStrength
+    },
     /** Returns true when this sample is an onset. */
     push(flux: number, tMs: number): boolean {
       history.push(flux)
@@ -73,11 +78,13 @@ export function createOnsetDetector(opts: OnsetOptions = {}) {
         return false
 
       lastOnsetMs = tMs
+      lastStrength = threshold > 0 ? flux / threshold : 1
       return true
     },
     reset() {
       history.length = 0
       lastOnsetMs = Number.NEGATIVE_INFINITY
+      lastStrength = 0
     },
   }
 }

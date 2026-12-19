@@ -11,7 +11,7 @@ import { phaseError } from '~/lib/funscriptAnalysis'
 import { createLiveTempo } from '~/lib/liveTempo'
 import { createBeatGrid, createEnergyFollower } from '~/lib/musicMotion'
 import { createTapper, scaleTempo, tappedBeats, tappedBpm, TAPS_FOR_TEMPO } from '~/lib/tapTempo'
-import { audiblePage } from '~/plugins/webview'
+import { audiblePage, pageOwner } from '~/plugins/webview'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -57,8 +57,57 @@ let pageId: number | null = null
 let pageSeq = 0
 /** What the analyser hears: the player's video, a web page, or nothing. */
 const listeningTo = ref<'video' | 'page' | null>(null)
+/** The page is listened to for Music too, not only for a plugin's hits. */
+const listenedForMusic = ref(false)
 /** The Music source is following a web page's sound. Reactive. */
-export const listeningToPage = computed(() => listeningTo.value === 'page')
+export const listeningToPage = computed(() => listeningTo.value === 'page' && listenedForMusic.value)
+
+// ─── Hits in a plugin's own page (music.pageHits, plugin API 17) ──────────────
+// A plugin that opens a page with a metronome on it (a tease) wants the
+// clicks themselves, whatever the Motion source is, and drives the device
+// from them. While one listens, a page of its own that makes sound is listened
+// to even with the generator off Music; each onset goes to the plugins whose
+// page it is.
+
+export interface PageHit {
+  /** performance.now() clock, ms. */
+  at: number
+  /** Over the running threshold: 1 is just over it. */
+  strength: number
+  /** The desktop id of the page it came from. */
+  page: number
+}
+
+/** Listeners per plugin id. Reactive, so listening starts and stops with them. */
+const pageHitWanted = ref<Record<string, number>>({})
+const pageHitListeners = new Set<(hit: PageHit) => void>()
+/** The page listened to now, desktop id, or null. Reactive. */
+const heardPage = ref<number | null>(null)
+
+/** Hear the onsets of pages `owner` made (it filters by `hit.page`). Returns an unsubscribe. */
+export function onPageHit(owner: string, fn: (hit: PageHit) => void): () => void {
+  pageHitListeners.add(fn)
+  pageHitWanted.value = { ...pageHitWanted.value, [owner]: (pageHitWanted.value[owner] ?? 0) + 1 }
+  let on = true
+  return () => {
+    if (!on)
+      return
+    on = false
+    pageHitListeners.delete(fn)
+    const n = (pageHitWanted.value[owner] ?? 1) - 1
+    const next = { ...pageHitWanted.value }
+    if (n > 0)
+      next[owner] = n
+    else
+      delete next[owner]
+    pageHitWanted.value = next
+  }
+}
+
+/** The page being listened to now (desktop id), or null. Reactive. */
+export function pageBeingHeard(): number | null {
+  return heardPage.value
+}
 
 /**
  * The video's sound goes through this window's audio graph. Moved into the
@@ -512,6 +561,17 @@ export function useVideoBeat() {
         onsetCount.value++
         grid.onset(tMs)
         beatReady.value = grid.ready
+        if (listeningTo.value === 'page' && pageId !== null && pageHitListeners.size && !safety.panicked) {
+          const hit: PageHit = { at: tMs, strength: Math.round(detector.strength * 100) / 100, page: pageId }
+          for (const fn of pageHitListeners) {
+            try {
+              fn(hit)
+            }
+            catch (err) {
+              console.error('[music] a page hit listener failed', err)
+            }
+          }
+        }
       }
     }
     // bins is reused each frame, so keep a copy to diff against.
@@ -520,7 +580,8 @@ export function useVideoBeat() {
     prevSpectrum.set(bins)
 
     // ── Steer the pulse onto the beat ────────────────────────────────────
-    const clock = getPulseClock()
+    // Not while a page is heard only for a plugin's hits: Music isn't on then.
+    const clock = listeningTo.value === 'page' && !listenedForMusic.value ? null : getPulseClock()
     const beat = getBeatGrid()
     if (beat && clock) {
       const target = beat.beats - Math.floor(beat.beats)
@@ -613,6 +674,7 @@ export function useVideoBeat() {
       })
       reset()
       listeningTo.value = 'page'
+      heardPage.value = id
       if (raf === null)
         raf = requestFrame(tick)
     }
@@ -630,6 +692,7 @@ export function useVideoBeat() {
     pageAnalyser = null
     pageGain = null
     pageId = null
+    heardPage.value = null
     if (listeningTo.value === 'page')
       listeningTo.value = null
   }
@@ -671,9 +734,22 @@ export function useVideoBeat() {
   // video starting takes over again (the watcher above).
   // A page going quiet for a moment (a seek, the gap between tracks) keeps
   // what was learned of its beat; only a few seconds of silence let it go.
+  // A plugin listening for hits in its own pages (music.pageHits) has those
+  // pages heard too, with the generator on anything.
+  const forMusic = () => audio.musicDrive.value && !audio.scriptDrive.value
+  const forPlugin = (id: number | null) => {
+    const owner = pageOwner(id)
+    return !!owner && (pageHitWanted.value[owner] ?? 0) > 0
+  }
+  watch(forMusic, (on) => {
+    listenedForMusic.value = on
+  }, { immediate: true })
   let quietTimer: ReturnType<typeof setTimeout> | undefined
   watch(
-    () => audio.musicDrive.value && !audio.scriptDrive.value && !player.isPlaying ? audiblePage.value : null,
+    () => {
+      const id = audiblePage.value
+      return !player.isPlaying && (forMusic() || forPlugin(id)) ? id : null
+    },
     (id) => {
       clearTimeout(quietTimer)
       if (id !== null) {
@@ -681,7 +757,7 @@ export function useVideoBeat() {
       }
       else if (listeningTo.value === 'page') {
         // A video starting takes over at once; silence waits a little.
-        if (player.isPlaying || !audio.musicDrive.value || audio.scriptDrive.value)
+        if (player.isPlaying || !(forMusic() || forPlugin(pageId)))
           stopPage()
         else
           quietTimer = setTimeout(() => listeningTo.value === 'page' && stop(), PAGE_QUIET_MS)

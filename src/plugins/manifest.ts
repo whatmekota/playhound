@@ -36,7 +36,7 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * idle dock, and browser keys in a web view. Plugins written for older ones
  * run as before.
  */
-export const PLUGIN_API = 16
+export const PLUGIN_API = 17
 
 export interface PermissionInfo {
   id: PluginPermission
@@ -58,7 +58,7 @@ export const PERMISSIONS: PermissionInfo[] = [
   { id: 'stage', label: 'Show its own page, draw over the video and change how the picture looks', api: 'ui.page, ui.openPage, ui.showStage, ui.overlay, player.effects' },
   // Any site, including one made to look like something else: the pages
   // themselves can't reach playhound, but what they show is the plugin's pick.
-  { id: 'web', label: 'Open web pages inside playhound', api: 'webview.create' },
+  { id: 'web', label: 'Open web pages inside playhound', api: 'webview.create, music.pageHits, music.pageState' },
   // API 3.
   { id: 'external', label: 'Follow a video playing in another app, such as a VR headset, and move your device with it', api: 'playback.external' },
   { id: 'session', label: 'Call edges, change the intensity and know when you finish', api: 'session.edge, endEdge, onFinish, intensity.set (and what player reads)' },

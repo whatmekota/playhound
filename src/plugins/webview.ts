@@ -81,6 +81,17 @@ interface Entry {
 
 const entries = new Set<Entry>()
 
+/** The plugin that made the view with this desktop id, or null. */
+export function pageOwner(id: number | null): string | null {
+  if (id === null)
+    return null
+  for (const e of entries) {
+    if (e.id === id && !e.destroyed)
+      return e.owner
+  }
+  return null
+}
+
 /**
  * A plugin's page is placed somewhere in the window (shown, or only hidden for
  * a moment by something over it). Reactive: the toasts move out of its way.

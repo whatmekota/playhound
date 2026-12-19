@@ -84,7 +84,7 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 | `library-edit`   | Change your videos' tags, source links and creators                                       | `library.tag`, `library.setSource`, `library.setCreator`                                                                                                                                |
 | `network`        | Connect to servers through playhound                                                      | `net.fetch`                                                                                                                                                                             |
 | `stage`          | Show its own page, draw over the video and change how the picture looks                   | `ui.page / openPage / showStage / overlay`, `player.effects`                                                                                                                            |
-| `web`            | Open web pages inside playhound                                                           | `webview.create`                                                                                                                                                                        |
+| `web`            | Open web pages inside playhound                                                           | `webview.create`, _(17)_ `music.pageHits / pageState`                                                                                                                                   |
 | `external`       | Follow a video playing in another app, such as a VR headset, and move your device with it | `playback.external`                                                                                                                                                                     |
 | `session`        | Call edges, change the intensity and know when you finish                                 | `session.edge / endEdge / intensity.set / restore`, and what `player` reads of the session                                                                                              |
 | `library-source` | Add videos to your library from another app                                               | `library.provide`                                                                                                                                                                       |
@@ -182,6 +182,7 @@ The full contract, with comments, is in
 | `music.analyse / script` _(4)_                                                     | the beats of a song or a video's soundtrack, and a script that follows them, as playhound's own "Make a script from the music"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `music.plan` _(5)_                                                                 | music.script's script with the strokes it is made of: each bottom, top, and the beat it's on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `music.browserBeat()` _(16)_                                                       | the beat Music mode hears from a web page playing sound: whether it has locked on, the beats so far and the tempo. Permission `session`. See [API 16](#api-16)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `music.pageHits(fn) / pageState()` _(17)_                                          | the hits (a metronome's clicks) in the sound of the plugin's own web pages, as they are heard, and whether one of its pages is being heard. Permission `web`. See [API 17](#api-17)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `library.strokes(id)` _(5)_                                                        | a library video's strokes and stroke rate through it, kept until its script changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `library.clips() / clipLists() / onClipsChange(fn)` _(9)_                          | the user's clips (stretches of library videos saved from the A–B loop) and clip lists; see [API 9](#api-9)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `files.save(name, data, { mime })` _(4)_                                           | save a file where the user picks: the save dialog, Android's Save as screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -1278,6 +1279,41 @@ Also new in 2.4.8, nothing for plugins to do: **Stats → History**, a calendar
 of the user's sessions, each one a graph of heart rate and intensity with its
 edges and finishes. A heart rate a plugin supplies (`heart.provide`) shows on
 it like a monitor's.
+
+## API 17
+
+API 17 (playhound 2.4.9) lets a plugin follow the sound of its **own web
+page** beat by beat, for a page that keeps time with clicks: a tease with a
+metronome, a drum track.
+
+- **`music.pageHits(fn)`** calls `fn({ at, strength })` for each hit heard in
+  the sound of a page the plugin made with `webview.create`: `at` on
+  `performance.now()`'s clock (ms), `strength` how far it stood out over the
+  running threshold (1 is just over it; louder, sharper hits more). Hits
+  closer than 120 ms are one. It returns an unsubscribe.
+- While a listener is on, playhound listens to the plugin's page whenever it
+  makes sound and no video plays, whatever the Motion source is (Music mode
+  isn't needed, and isn't changed). The page still plays on the speakers. A
+  video playing takes the listening back, and nothing comes during panic.
+- Only the plugin's own pages: another plugin's page is never heard for it.
+  Hits are just times; nothing about the page or its sound comes with them.
+- **`music.pageState()`** says whether one of the plugin's pages is being
+  heard: `'hearing'`, `'quiet'` (none of them makes sound), `'video'` (a video
+  is playing) or `'panic'`.
+- Hearing lags the speakers by about a frame (16–30 ms), and hits can include
+  whatever else the page plays (music under a metronome, a voice), so keep to
+  hits near the beat you expect. Move the device with `motion.direct()`
+  ([API 12](#api-12)), which keeps to the user's speed ceiling, range, knob
+  and edges.
+
+Write `"api": 17` and `"minPlayhound": "2.4.9"`. Both calls need `web`.
+
+```js
+const off = ctx.music.pageHits(({ at, strength }) => {
+  tracker.hit(at, strength) // your own metronome: tempo, and when the next click comes
+})
+ctx.ui.status({ text: ctx.music.pageState() === 'hearing' ? 'Listening' : 'Waiting for the page' })
+```
 
 ## An example
 
