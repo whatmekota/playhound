@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { MediaClock } from '~/lib/externalClock'
 import type { FunscriptAction } from '~/lib/funscriptParser'
+import type { LoopSpan } from '~/lib/loopWrap'
 import type { ScaledScript } from '~/lib/scriptScale'
 import { useLocalStorage } from '@vueuse/core'
 import { onUnmounted, ref } from 'vue'
@@ -9,12 +10,14 @@ import { advanceTwistPhase, estimateVelocity, synthAxes, synthTargets } from '~/
 import { cancelFrame, DEVICE_BACKSTOP_MS, requestFrame } from '~/lib/frames'
 import { interpolatePosition, nextActionAt } from '~/lib/funscriptParser'
 import { clampHeadphoneDelay, scriptLead } from '~/lib/latency'
+import { isLoopWrap, loopAt, loopedView, loopSpanOf, shiftSpan } from '~/lib/loopWrap'
 import { KEYS } from '~/lib/persist'
 import { backOff, intensityParams, sampleScaled, scaleScript } from '~/lib/scriptScale'
 import { createSteadyClock } from '~/lib/steadyClock'
 import { frameCommand, holdCommand, SEND_INTERVAL_MS } from '~/lib/tcodeEncoder'
 import { capMove, ceilingPerMs, motionFilters } from '~/plugins/filters'
 import { useMotionStore } from '~/stores/motionStore'
+import { usePlayerStore } from '~/stores/playerStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { quietStim, stimClock } from './stimQuiet'
@@ -35,6 +38,28 @@ let attachedVideo: MediaClock | null = null
 export function syncedVideo(): MediaClock | null {
   return attachedVideo
 }
+
+/**
+ * The stretch of video playing round and round, ms, or null: an A–B loop
+ * that is on, or the <video> looping by itself (Repeat one, VideoPlayer).
+ * Only a video of our own loops: another app's clock has no loop to read.
+ */
+export function loopSpanNow(): LoopSpan | null {
+  const v = attachedVideo as (MediaClock & { loop?: boolean, duration?: number }) | null
+  if (!v || !('loop' in v))
+    return null
+  const player = usePlayerStore()
+  return loopSpanOf(
+    { on: player.loopActive, start: player.loopStart, end: player.loopEnd },
+    { loops: !!v.loop, duration: Number.isFinite(v.duration) ? v.duration! : player.videoDuration },
+  )
+}
+
+/**
+ * The longest a loop's turn keeps the Handy waiting for the video to play
+ * on, ms: a jump that never lands stops it like any other seek.
+ */
+const WRAP_HOLD_MS = 3000
 
 /**
  * Global device latency in ms, on top of every script's own offset and with
@@ -132,6 +157,15 @@ export function useVideoSync() {
   let prevVideoMs = -1
   let wasHolding = false
   let lastDir: Record<string, number> = {}
+  /** Where the video last played (ms; not paused, not seeking), to tell a loop going round from a seek. */
+  let playedMs = Number.NaN
+  /**
+   * When the loop went round (performance.now()), until the video plays on
+   * from its start; null otherwise. That turn is no seek for the devices:
+   * the script carries on (lib/loopWrap), with no soft start, and the
+   * Handy is not stopped for it.
+   */
+  let wrapAt: number | null = null
 
   // Derived-axis state, kept across frames so twist turns continuously and
   // velocity is measured rather than guessed.
@@ -203,6 +237,8 @@ export function useVideoSync() {
     syncing.value = true
     bpSegmentAt = Number.NaN
     prevVideoMs = -1
+    playedMs = Number.NaN
+    wrapAt = null
     stillSince = 0
     wasHolding = false
     lastDir = {}
@@ -223,6 +259,8 @@ export function useVideoSync() {
     prevStrokePos = null
     prevTs = 0
     prevVideoMs = -1
+    playedMs = Number.NaN
+    wrapAt = null
     stillSince = 0
     wasHolding = false
     lastDir = {}
@@ -334,6 +372,18 @@ export function useVideoSync() {
     const settle = hold && !wasHolding
     wasHolding = hold
 
+    // A loop going round (Repeat one, an A–B loop): the jump from its end to
+    // its start, seen here or by onSeeking, whichever comes first. It is over
+    // once the video plays on from the start.
+    const span = loopSpanNow()
+    const playing = !videoEl.paused && !videoEl.seeking
+    if (wrapAt === null && rawMs < playedMs && wraps(span, rawMs))
+      wrapAt = now
+    if (wrapAt !== null && ((playing && !hold) || now - wrapAt > WRAP_HOLD_MS))
+      wrapAt = null
+    if (playing)
+      playedMs = rawMs
+
     // Positions come off a steadied clock: currentTime itself moves in uneven
     // steps, which would put a wobble into every stroke (lib/steadyClock).
     const timeMs = clock.read(rawMs, now, speed, !hold && !videoEl.paused && !videoEl.seeking)
@@ -347,11 +397,14 @@ export function useVideoSync() {
     const played = new Map<string, { actions: FunscriptAction[], ms: number }>()
 
     const lead = leadMs(speed)
+    // In a loop the script is read the same way round, so its end leads into
+    // its start (lib/loopWrap); out of one, as it is.
+    const loop = loopAt(span, timeMs)
     for (const script of scriptStore.activeScripts) {
       const { channel, parsed, offsetMs } = script
-      const { actions } = parsed
-      if (actions.length === 0)
+      if (parsed.actions.length === 0)
         continue
+      const actions = loopedView(parsed.actions, shiftSpan(loop, offsetMs ?? 0))
 
       const adjustedMs = timeMs + (offsetMs ?? 0) + lead
       const nextAt = nextActionAt(actions, adjustedMs)
@@ -363,14 +416,18 @@ export function useVideoSync() {
         // The Handy plays the script itself: it is only told where the video
         // is and how deep an edge is. Buffering stops it, and its own offset
         // stands in for the device latency; the headphone delay still holds it back.
-        handy.follow({
-          playing: !videoEl.paused && !videoEl.seeking && videoEl.readyState >= 3,
-          at: timeMs + (offsetMs ?? 0) - waitMs(speed),
-          rate: speed,
-          // Edges only: the Handy moves between points at its own pace, so a
-          // resume needs no soft start, and under Whole script any hold stops it.
-          hold: control.holdBack,
-        })
+        // A loop going round is not a stop: it is told nothing until the video
+        // plays on from the start, and then to play from there (as after a seek).
+        if (wrapAt === null) {
+          handy.follow({
+            playing: playing && videoEl.readyState >= 3,
+            at: timeMs + (offsetMs ?? 0) - waitMs(speed),
+            rate: speed,
+            // Edges only: the Handy moves between points at its own pace, so a
+            // resume needs no soft start, and under Whole script any hold stops it.
+            hold: control.holdBack,
+          })
+        }
         if (settle) {
           void bp.sendLinear(pos, SEND_INTERVAL_MS)
           bpSegmentAt = Number.NaN
@@ -388,7 +445,7 @@ export function useVideoSync() {
     for (const script of scriptStore.estimScripts) {
       const { channel, parsed, offsetMs } = script
       if (parsed.actions.length)
-        estimTrack(channel, interpolatePosition(parsed.actions, timeMs + (offsetMs ?? 0) + lead))
+        estimTrack(channel, interpolatePosition(loopedView(parsed.actions, shiftSpan(loop, offsetMs ?? 0)), timeMs + (offsetMs ?? 0) + lead))
     }
 
     // Linked axes play the script of the axis they follow (or what that one
@@ -411,13 +468,21 @@ export function useVideoSync() {
     rafId = requestFrame(tick, DEVICE_BACKSTOP_MS)
   }
 
+  /** A jump to `ms` while playing is the loop going round: from near its end to its start. */
+  function wraps(span: LoopSpan | null, ms: number): boolean {
+    return !!videoEl && !videoEl.paused && isLoopWrap(playedMs, ms, span, videoEl.playbackRate)
+  }
+
   /**
    * A seek has begun: e-stim goes quiet before the stroke, restim's scripts
    * and the stim track jump with the video (stimQuiet). A jump played out
-   * loud through a stim box is a pop.
+   * loud through a stim box is a pop. A loop going round is one too, for
+   * e-stim: its track and scripts jump with the video all the same.
    */
   function onSeeking() {
     quietStim()
+    if (videoEl && syncing.value)
+      wrapAt = wraps(loopSpanNow(), videoEl.currentTime * 1000) ? (wrapAt ?? performance.now()) : null
   }
 
   function onSeeked() {
@@ -429,11 +494,15 @@ export function useVideoSync() {
     // After seek, immediately send current position without waiting for next RAF
     if (!videoEl || !syncing.value)
       return
-    if (motion.softStart)
+    // Not for a loop going round: the script carries on from the end into
+    // the start, where easing in again left the first second or two of each
+    // turn barely moving.
+    if (motion.softStart && wrapAt === null)
       control.softStart()
     const timeMs = videoEl.currentTime * 1000
     const speed = videoEl.playbackRate
     const lead = leadMs(speed)
+    const loop = loopAt(loopSpanNow(), timeMs)
     snap = true
     prevVideoMs = timeMs
     // Still until the new frame plays: hold from the first tick on.
@@ -445,8 +514,8 @@ export function useVideoSync() {
       const adjustedMs = timeMs + (offsetMs ?? 0) + lead
       if (parsed.actions.length === 0)
         continue
-      const nextAt = nextActionAt(parsed.actions, adjustedMs)
-      sendAxis(channel, parsed.actions, adjustedMs, speed, nextAt, true)
+      const actions = loopedView(parsed.actions, shiftSpan(loop, offsetMs ?? 0))
+      sendAxis(channel, actions, adjustedMs, speed, nextActionAt(actions, adjustedMs), true)
     }
     snap = false
   }

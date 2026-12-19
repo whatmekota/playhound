@@ -1,8 +1,10 @@
 import type { ButtplugClientDevice } from 'buttplug'
 import type { ToyMotor } from './useButtplug'
+import type { FunscriptAction } from '~/lib/funscriptParser'
 import type { SendGate, VibeChannel, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import { computed, effectScope, ref, watch } from 'vue'
 import { interpolatePosition } from '~/lib/funscriptParser'
+import { loopAt, loopedView, shiftSpan } from '~/lib/loopWrap'
 import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, orientLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
@@ -14,7 +16,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useButtplug } from './useButtplug'
 import { axisOutput, axisOutputAt } from './useTCode'
 import { getBeatGrid } from './useVideoBeat'
-import { deviceLeadMs } from './useVideoSync'
+import { deviceLeadMs, loopSpanNow } from './useVideoSync'
 
 /**
  * Drives Buttplug vibrators (and rotators, oscillators) from the session.
@@ -122,6 +124,16 @@ function setup() {
   }
 
   /**
+   * A script's actions as the video plays them: in a loop (Repeat one, an
+   * A–B loop) the same way round, so a toy reading ahead reads the start at
+   * the end, and the speed around the turn takes in both sides of it rather
+   * than nothing past the end (lib/loopWrap).
+   */
+  function actionsOf(s: { offsetMs?: number, parsed: { actions: FunscriptAction[] } }): FunscriptAction[] {
+    return loopedView(s.parsed.actions, shiftSpan(loopAt(loopSpanNow(), playheadMs()), s.offsetMs ?? 0))
+  }
+
+  /**
    * One source's level, 0–1, or null when it has stopped (paused, nothing
    * loaded, session off) — null snaps the toy off rather than easing down.
    * `leadMs` reads a script that much ahead (the toy's timing); `vibe` is
@@ -145,10 +157,10 @@ function setup() {
         const vib = pickVibeScript(vibe, vibScripts.value)
         if (vib) {
           const tv = scriptTimeMs(vib, leadMs)
-          return tv === null ? null : interpolatePosition(vib.parsed.actions, tv)
+          return tv === null ? null : interpolatePosition(actionsOf(vib), tv)
         }
         const t = scriptTimeMs(stroke.value, leadMs)
-        const actions = stroke.value?.parsed.actions
+        const actions = stroke.value ? actionsOf(stroke.value) : null
         if (t === null || !actions)
           return null
         // Plugins' motion filters reshape positions, so a toy following the

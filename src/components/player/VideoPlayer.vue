@@ -320,6 +320,46 @@ function onTimeUpdate() {
   const seekTo = checkLoop(v.currentTime)
   if (seekTo !== null)
     v.currentTime = seekTo
+  else
+    armLoopJump(v)
+}
+
+/**
+ * Repeat one: the <video> goes round by itself (its loop attribute), so its
+ * end runs straight into its start. Waiting for "ended" to seek back and play
+ * again paused everything for a moment at each turn: the devices were
+ * stopped and sent home, the Handy told to stop and then play, vibration cut,
+ * and the soft start eased the first second or two back in. The script
+ * player carries the script round with it (useVideoSync). A programme or a
+ * clip run decides what follows itself, through "ended", as before.
+ */
+const loopsItself = computed(() => queue.repeatMode === 'one' && !playback.takeover)
+
+/**
+ * The A–B loop's jump back, on time. timeupdate comes about four times a
+ * second, so the video played on up to a quarter second past B before it;
+ * in the loop's last moments a timer jumps at B itself (as clip runs cut).
+ */
+const LOOP_PRECISE_SEC = 0.3
+let loopTimer: ReturnType<typeof setTimeout> | undefined
+function armLoopJump(v: HTMLVideoElement) {
+  clearTimeout(loopTimer)
+  loopTimer = undefined
+  const end = player.loopEnd
+  if (!player.loopActive || end === null || v.paused || v.seeking)
+    return
+  const left = end - v.currentTime
+  if (left <= 0 || left > LOOP_PRECISE_SEC)
+    return
+  loopTimer = setTimeout(() => {
+    loopTimer = undefined
+    const { loopStart, loopEnd } = player
+    if (videoEl.value !== v || carrying || v.paused || v.seeking || !player.loopActive || loopStart === null || loopEnd === null)
+      return
+    // A timer may come a hair early; any earlier, the next timeupdate sees to it.
+    if (loopEnd - v.currentTime < 0.05)
+      v.currentTime = loopStart
+  }, (left / Math.max(0.1, v.playbackRate)) * 1000)
 }
 
 function onPlay() {
@@ -334,6 +374,7 @@ function onPlay() {
 }
 
 function onPause() {
+  clearTimeout(loopTimer)
   if (carrying)
     return
   player.isPlaying = false
@@ -1349,6 +1390,7 @@ onBeforeUnmount(() => {
     clearTimeout(t)
   clearUpNextTimers()
   clearTimeout(stripTimer)
+  clearTimeout(loopTimer)
   releaseStrip?.()
   stop()
 })
@@ -1381,6 +1423,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           :crossorigin="corsMedia(player.videoUrl) ? 'anonymous' : undefined"
           data-ph-main
           :muted="player.isMuted"
+          :loop="loopsItself"
           preload="metadata"
           playsinline
           @loadstart="stalled = true"
