@@ -32,11 +32,34 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 import { toast } from '~/composables/useToast'
 import { KEYS } from '~/lib/persist'
 import { logCommand } from '~/lib/serialLog'
+import { retryDelay } from '~/lib/tcodeNet'
 import { DEFAULT_VIBE } from '~/lib/vibeMap'
 import { useDeviceStore } from '~/stores/deviceStore'
 
 // ─── Singleton ────────────────────────────────────────────────────────────────
 let client: ButtplugClient | null = null
+
+// ─── Coming back after a drop ─────────────────────────────────────────────────
+// Intiface's WebSocket drops now and then (Intiface Central restarted, the PC
+// slept, the phone's Wi-Fi blinked). A link the user connected and never
+// disconnected tries again by itself, as the TCode network link does: 1 s,
+// 2 s, 4 s, 8 s, then every 15 s, until it is back or they press Disconnect.
+
+/** The user connected and hasn't disconnected since. */
+let wanted = false
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+/** Trying to get back after a drop. */
+const reconnecting = ref(false)
+/** Attempts since it dropped. */
+const attempt = ref(0)
+
+function stopRetrying() {
+  if (retryTimer !== null)
+    clearTimeout(retryTimer)
+  retryTimer = null
+  reconnecting.value = false
+  attempt.value = 0
+}
 
 // ─── Shared reactive state ────────────────────────────────────────────────────
 const connected = ref(false)
@@ -217,52 +240,108 @@ function watchBatteries(on: boolean) {
 export function useButtplug() {
   const deviceStore = useDeviceStore()
 
+  /** Connect at the user's word: what is connected stays wanted until they disconnect. */
   async function connect(url = serverUrl.value) {
-    if (client)
-      await disconnect()
-    error.value = null
-    try {
-      client = new ButtplugClient('playhound')
+    stopRetrying()
+    wanted = false
+    await open(url)
+    wanted = connected.value
+  }
 
-      client.addListener('deviceadded', (d: ButtplugClientDevice) => {
+  /** The link dropped without anyone asking: try again shortly, and keep trying. */
+  function scheduleRetry(url: string) {
+    if (!wanted || retryTimer !== null)
+      return
+    if (!reconnecting.value) {
+      reconnecting.value = true
+      toast.warn('Lost Intiface', { detail: 'Trying to reconnect…', icon: 'i-brand-intiface', key: 'bp' })
+    }
+    const wait = retryDelay(attempt.value, Math.random())
+    attempt.value++
+    retryTimer = setTimeout(async () => {
+      retryTimer = null
+      if (!wanted)
+        return
+      await open(url)
+      if (!wanted)
+        return
+      if (connected.value) {
+        stopRetrying()
+        const n = devices.value.length
+        toast.success('Back on Intiface', { detail: n ? `${n} device${n === 1 ? '' : 's'} ready` : 'Scan if your toy doesn\'t show up', icon: 'i-brand-intiface', key: 'bp' })
+        if (!n)
+          void startScan()
+      }
+      else {
+        scheduleRetry(url)
+      }
+    }, wait)
+  }
+
+  async function open(url: string) {
+    if (client)
+      await close()
+    error.value = null
+    const c = new ButtplugClient('playhound')
+    client = c
+    try {
+      c.addListener('deviceadded', (d: ButtplugClientDevice) => {
         ensureVibe(d)
         devices.value = [...devices.value, d]
         void checkBatteries()
       })
-      client.addListener('deviceremoved', (d: ButtplugClientDevice) => {
+      c.addListener('deviceremoved', (d: ButtplugClientDevice) => {
         devices.value = devices.value.filter(x => x.index !== d.index)
         delete levels[d.index]
         delete batteries[d.index]
       })
-      client.addListener('disconnect', () => {
+      c.addListener('disconnect', () => {
+        // Our own close (a disconnect, or a new connection replacing it) has let go of it already.
+        if (client !== c)
+          return
+        client = null
         connected.value = false
         devices.value = []
         clearLevels()
         watchBatteries(false)
+        scheduleRetry(url)
       })
 
       // Use Browser WebSocket connector (works in browser, not Node)
       const connector = new ButtplugBrowserWebsocketClientConnector(url)
-      await client.connect(connector)
+      await c.connect(connector)
+      if (client !== c)
+        return
       connected.value = true
       serverUrl.value = url
       localStorage.setItem(KEYS.buttplugUrl.key, url)
       // client.devices is a Map<number, ButtplugClientDevice>
-      devices.value = [...(client.devices as unknown as Map<number, ButtplugClientDevice>).values()]
+      devices.value = [...(c.devices as unknown as Map<number, ButtplugClientDevice>).values()]
       devices.value.forEach(ensureVibe)
       watchBatteries(true)
       void checkBatteries()
     }
     catch (e: any) {
+      if (client !== c)
+        return
       error.value = e?.message ?? 'Connection failed'
       client = null
     }
   }
 
+  /** Disconnect at the user's word: no reconnecting after it. */
   async function disconnect() {
-    try { await client?.disconnect() }
-    catch {}
+    wanted = false
+    stopRetrying()
+    await close()
+  }
+
+  async function close() {
+    const c = client
+    // Let go first, so its 'disconnect' event knows it was asked for.
     client = null
+    try { await c?.disconnect() }
+    catch {}
     connected.value = false
     devices.value = []
     clearLevels()
@@ -394,6 +473,8 @@ export function useButtplug() {
 
   return {
     connected,
+    reconnecting,
+    attempt,
     scanning,
     devices,
     error,

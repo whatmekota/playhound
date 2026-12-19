@@ -213,6 +213,8 @@ export function useDeviceConnect() {
     }
     if (bpConnecting.value)
       return { tone: 'info', label: 'Connecting…', detail: url.value }
+    if (bp.reconnecting.value)
+      return { tone: 'warn', label: 'Reconnecting…', detail: `Lost Intiface at ${bp.serverUrl.value}; trying again (attempt ${bp.attempt.value})` }
     if (bp.connected.value) {
       const n = bp.deviceCount.value
       if (!bp.enabled.value)
