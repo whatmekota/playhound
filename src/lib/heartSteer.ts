@@ -42,6 +42,11 @@ export interface HeartSteerSettings {
   mode: SteerMode
   calm: SteerRange
   push: SteerRange
+  /**
+   * How quickly the knob follows arousal, times the usual pace: 1 is the
+   * pace below (STEER_UP_PER_SEC and the rest), 2 twice as quick.
+   */
+  speed: number
 }
 
 /** The knob's own range. */
@@ -50,13 +55,18 @@ export const STEER_MAX = 2
 /** Low and high keep this far apart. */
 export const STEER_SPAN = 0.05
 
+/** How slow and how quick steering may follow, times the usual pace. */
+export const STEER_SPEED_MIN = 0.5
+export const STEER_SPEED_MAX = 4
+
 /** Calm: full at rest, down to the knob's floor at full arousal. Push: from 40% up to full. */
 export function defaultSteer(): HeartSteerSettings {
-  return { mode: 'off', calm: { low: 0.1, high: 1 }, push: { low: 0.4, high: 1 } }
+  return { mode: 'off', calm: { low: 0.1, high: 1 }, push: { low: 0.4, high: 1 }, speed: 1 }
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const speedOf = (v: number | undefined) => (finite(v) ? clamp(v, STEER_SPEED_MIN, STEER_SPEED_MAX) : 1)
 
 /** A range within the knob, low under high by STEER_SPAN at least; `fallback` for what is missing or nonsense. */
 export function clampRange(r: Partial<SteerRange> | null | undefined, fallback: SteerRange): SteerRange {
@@ -73,6 +83,7 @@ export function normaliseSteer(v: unknown): HeartSteerSettings {
     mode: s.mode === 'calm' || s.mode === 'push' ? s.mode : 'off',
     calm: clampRange(s.calm, d.calm),
     push: clampRange(s.push, d.push),
+    speed: finite(s.speed) ? Math.round(clamp(s.speed, STEER_SPEED_MIN, STEER_SPEED_MAX) * 100) / 100 : d.speed,
   }
 }
 
@@ -108,10 +119,10 @@ export const STEER_MAX_DT = 1
 /** The knob is kept to the percent; our own write lands within this of what we meant. */
 const KNOB_SLACK = 0.006
 
-/** One step toward `to`, `dt` seconds on, at the steering rate. */
-export function steerSlew(from: number, to: number, dt: number): number {
+/** One step toward `to`, `dt` seconds on, at the steering rate times `speed`. */
+export function steerSlew(from: number, to: number, dt: number, speed = 1): number {
   const up = to > from
-  const most = (up ? STEER_UP_PER_SEC : STEER_DOWN_PER_SEC) * Math.max(0, dt)
+  const most = (up ? STEER_UP_PER_SEC : STEER_DOWN_PER_SEC) * Math.max(0, dt) * speedOf(speed)
   return up ? Math.min(to, from + most) : Math.max(to, from - most)
 }
 
@@ -164,6 +175,8 @@ export interface SteerInputs {
   edge: boolean
   /** A rule is moving the knob. */
   rule: boolean
+  /** How quickly to follow, times the usual pace (settings.speed); 1 when left out. */
+  speed?: number
 }
 
 export interface SteerStep {
@@ -200,7 +213,9 @@ export function stepSteer(s: SteerState, i: SteerInputs): SteerStep {
 
   const dt = s.at === null ? 0 : Math.min(STEER_MAX_DT, Math.max(0, (i.now - s.at) / 1000))
   const raw = steerTarget(i.arousal!, i.mode, i.range)
-  const target = s.target === null ? raw : s.target + (raw - s.target) * (1 - Math.exp(-dt / STEER_SMOOTH_SEC))
+  // Quicker following also smooths over less time, or the target would lag behind the knob.
+  const speed = speedOf(i.speed)
+  const target = s.target === null ? raw : s.target + (raw - s.target) * (1 - Math.exp(-dt * speed / STEER_SMOOTH_SEC))
 
   // Someone who outranks it has the knob: keep up with arousal, move nothing.
   if (i.plugin)
@@ -214,7 +229,7 @@ export function stepSteer(s: SteerState, i: SteerInputs): SteerStep {
   let pos = s.pos !== null && Math.abs(i.knob - s.pos) <= KNOB_SLACK ? s.pos : i.knob
   let moving = s.moving || Math.abs(target - pos) >= STEER_DEADBAND
   if (moving) {
-    pos = steerSlew(pos, target, dt)
+    pos = steerSlew(pos, target, dt, speed)
     if (Math.abs(target - pos) <= STEER_SETTLE)
       moving = false
   }

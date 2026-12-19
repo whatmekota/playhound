@@ -81,6 +81,7 @@ function setup() {
       plugin: holder !== null,
       edge: ctl.phase !== 'idle',
       rule: ruleMovingKnob(),
+      speed: s.speed,
     })
     manual = false
     state = step.state

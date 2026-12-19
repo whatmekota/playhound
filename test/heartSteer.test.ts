@@ -6,6 +6,8 @@ import {
   defaultSteer,
   normaliseSteer,
   STEER_DOWN_PER_SEC,
+  STEER_SPEED_MAX,
+  STEER_SPEED_MIN,
   STEER_UP_PER_SEC,
   steerSlew,
   steerTarget,
@@ -49,6 +51,19 @@ describe('the slew', () => {
     expect(steerSlew(0.5, 0.1, 1)).toBeCloseTo(0.5 - STEER_DOWN_PER_SEC)
     expect(steerSlew(0.5, 0.51, 1)).toBe(0.51)
     expect(STEER_UP_PER_SEC).toBeLessThan(STEER_DOWN_PER_SEC)
+  })
+
+  it('follows quicker or slower by the speed setting, within its bounds', () => {
+    expect(steerSlew(0.5, 1, 1, 2)).toBeCloseTo(0.5 + 2 * STEER_UP_PER_SEC)
+    expect(steerSlew(0.5, 0.1, 1, 0.5)).toBeCloseTo(0.5 - 0.5 * STEER_DOWN_PER_SEC)
+    expect(steerSlew(0.5, 1, 1, 100)).toBeCloseTo(0.5 + STEER_SPEED_MAX * STEER_UP_PER_SEC)
+  })
+
+  it('keeps a stored speed within its bounds, and 1 when missing', () => {
+    expect(normaliseSteer({}).speed).toBe(1)
+    expect(normaliseSteer({ speed: 9 }).speed).toBe(STEER_SPEED_MAX)
+    expect(normaliseSteer({ speed: 0 }).speed).toBe(STEER_SPEED_MIN)
+    expect(normaliseSteer({ speed: 2.5 }).speed).toBe(2.5)
   })
 })
 

@@ -29,7 +29,7 @@ import { isVibeChannel } from '~/lib/axisMap'
 import { webSerial } from '~/lib/browserApi'
 import { HANDY_OTA_URL } from '~/lib/handy'
 import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/lib/heartRate'
-import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, steerTarget } from '~/lib/heartSteer'
+import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, STEER_SPEED_MAX, STEER_SPEED_MIN, steerTarget } from '~/lib/heartSteer'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { serialLog } from '~/lib/serialLog'
 import { canInvert, DEFAULT_VIBE, isScriptSource, knownSource, VIBE_LEAD_MAX, VIBE_SOURCES } from '~/lib/vibeMap'
@@ -456,6 +456,10 @@ const steerHint = computed(() => {
       return heartLinked.value ? 'Let your arousal turn the intensity knob, down or up.' : 'Connect a monitor to let your arousal turn the intensity knob.'
   }
 })
+/** 1× is the usual pace: 3% a second up, 5% down. */
+function steerSpeedLabel(v: number) {
+  return v === 1 ? 'Usual' : `${Number.isInteger(v) ? v : v.toFixed(2).replace(/0$/, '')}×`
+}
 /** What it is doing now. */
 const steerLine = computed(() => {
   const knob = pct(session.intensityScale)
@@ -821,12 +825,12 @@ const logOpen = ref(false)
             :placeholder="isAndroidApp ? '192.168.1.20, your PC on the Wi-Fi' : 'ws://localhost:12345'"
             mono
             size="md"
-            :disabled="bp.connected.value || bpConnecting"
+            :disabled="bp.connected.value || bp.reconnecting.value || bpConnecting"
             @enter="connectBp"
           />
 
           <UiButton
-            v-if="!bp.connected.value"
+            v-if="!bp.connected.value && !bp.reconnecting.value"
             variant="primary"
             size="lg"
             block
@@ -837,7 +841,7 @@ const logOpen = ref(false)
             Connect to Intiface
           </UiButton>
           <UiButton v-else variant="secondary" size="md" block icon="i-carbon-close" @click="disconnectBp">
-            Disconnect
+            {{ bp.reconnecting.value ? 'Stop reconnecting' : 'Disconnect' }}
           </UiButton>
 
           <div
@@ -1561,6 +1565,17 @@ const logOpen = ref(false)
                     @update:model-value="setSteerEnd('peak', $event)"
                   />
                 </div>
+                <UiSlider
+                  v-model="steer.speed"
+                  label="How quickly it follows"
+                  hint="How fast intensity moves as your heart rate changes. Faster also reacts to smaller wobbles."
+                  :min="STEER_SPEED_MIN"
+                  :max="STEER_SPEED_MAX"
+                  :step="0.25"
+                  :format="steerSpeedLabel"
+                  :reset="1"
+                  tone="danger"
+                />
                 <div class="flex gap-3 items-center">
                   <svg
                     :viewBox="`0 0 ${STEER_W} ${STEER_H}`"
