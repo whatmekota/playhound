@@ -30,6 +30,11 @@ export interface ProgrammePhase {
   capSpm: number | null
   /** Binaural beat band for this phase, Hz. Null uses the session engine's band for the kind. */
   beat: [number, number] | null
+  /**
+   * Playlists (ids) this phase takes its videos from, so a programme can move
+   * through genres as it builds. Absent: the programme's (`Programme.playlists`).
+   */
+  playlists?: string[]
 }
 
 /** When the programme changes video. */
@@ -67,6 +72,11 @@ export interface Programme {
   everyMin: number
   /** Start the binaural tone with the programme (and fade it out after). */
   tone: boolean
+  /**
+   * Playlists (ids; smart ones too) the videos come from, in both modes.
+   * Absent: the whole library. A phase may name its own (`ProgrammePhase.playlists`).
+   */
+  playlists?: string[]
 }
 
 export interface PhaseBounds {
@@ -90,7 +100,8 @@ export const KIND_SESSION_PHASE: Record<PhaseKind, Exclude<SessionPhase, 'idle'>
   cooldown: 'descent',
 }
 
-export const MIN_CLIP_SEC = 10
+/** Shortest reel clip anyone can ask for. A video shorter than the clip setting plays whole (lib/reel). */
+export const MIN_CLIP_SEC = 5
 export const MAX_CLIP_SEC = 600
 export const DEFAULT_CLIP_SEC: [number, number] = [20, 180]
 
@@ -624,7 +635,13 @@ export function cloneProgramme(p: Programme, name = `${p.name} copy`): Programme
     name,
     builtin: false,
     clipSec: [p.clipSec[0], p.clipSec[1]],
-    phases: p.phases.map(ph => ({ ...ph, id: uid('ph'), beat: ph.beat ? [ph.beat[0], ph.beat[1]] : null })),
+    ...(p.playlists ? { playlists: [...p.playlists] } : {}),
+    phases: p.phases.map(ph => ({
+      ...ph,
+      id: uid('ph'),
+      beat: ph.beat ? [ph.beat[0], ph.beat[1]] : null,
+      ...(ph.playlists ? { playlists: [...ph.playlists] } : {}),
+    })),
   }
 }
 
@@ -633,6 +650,22 @@ export function cloneProgramme(p: Programme, name = `${p.name} copy`): Programme
 const KINDS = new Set<PhaseKind>(['warmup', 'build', 'peak', 'cooldown'])
 const SWITCHES = new Set<VideoSwitch>(['ended', 'phase', 'interval'])
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+
+/** Most playlists a programme, or one phase, can take videos from. */
+export const MAX_POOL_LISTS = 24
+
+/**
+ * Stored playlist ids: strings, once each, a sane number of them. Whether
+ * they exist is not checked here — a backup restored on another machine, or a
+ * playlist deleted since, is the run's business (`resolvePools`), not a
+ * reason to lose the choice. Nothing left: absent.
+ */
+function playlistIds(v: unknown): { playlists?: string[] } {
+  if (!Array.isArray(v))
+    return {}
+  const ids = [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim() && x.length <= 200))].slice(0, MAX_POOL_LISTS)
+  return ids.length ? { playlists: ids } : {}
+}
 
 /**
  * Bring a stored phase back into range, or drop it. Storage is hand-editable
@@ -662,6 +695,8 @@ export function normalisePhase(raw: unknown): ProgrammePhase | null {
     edges: clamp(Math.round(num(r.edges, 0)), 0, MAX_EDGES),
     capSpm: cap === null || Number.isNaN(cap) ? null : clamp(Math.round(cap), MIN_CAP_SPM, 400),
     beat,
+    // Saved before phases had their own: the programme's, as they played.
+    ...playlistIds(r.playlists),
   }
 }
 
@@ -692,5 +727,122 @@ export function normaliseProgramme(raw: unknown): Programme | null {
     video: SWITCHES.has(r.video as VideoSwitch) ? r.video as VideoSwitch : 'ended',
     everyMin: clamp(Math.round(num(r.everyMin, 8)), 1, 60),
     tone: r.tone === true,
+    // Saved before there was a choice: the whole library, as it played.
+    ...playlistIds(r.playlists),
   }
+}
+
+// ─── Where the videos come from ───────────────────────────────────────────────
+
+/** Whose videos a pool is, once fallbacks are done. */
+export type PoolOwner = 'phase' | 'programme' | 'library'
+
+export interface ResolvedPool {
+  /** The videos to choose from, by name; null for the whole library. */
+  names: ReadonlySet<string> | null
+  /** Whose choice it is: the phase's own playlists, the programme's, or the whole library. */
+  from: PoolOwner
+  /** Its playlists gave nothing to play (gone, empty, nothing playable), so the next one out stands in. */
+  fellBack: boolean
+  /** Playlist ids asked for that aren't here: deleted, or from another machine's backup. */
+  missing: string[]
+}
+
+export interface ResolvedPools {
+  programme: ResolvedPool
+  phases: ResolvedPool[]
+}
+
+/**
+ * Which videos the programme and each of its phases choose from. A phase
+ * with its own playlists takes theirs, otherwise the programme's; the
+ * programme takes its playlists, otherwise the whole library.
+ *
+ * Playlists that give nothing to play — deleted, from another machine,
+ * empty, or holding nothing `playable` — step back one (phase → programme →
+ * library) and say so (`fellBack`), rather than leave a phase with nothing.
+ * One gone among others that still have videos just drops out (`missing`).
+ *
+ * `listOf` gives a playlist's video names, or null when there is no such
+ * playlist; `playable` says whether a video can be played by what asks (a
+ * scripted library video, or one the reel has a clip of).
+ */
+export function resolvePools(
+  p: Pick<Programme, 'playlists' | 'phases'>,
+  listOf: (id: string) => readonly string[] | null,
+  playable: (name: string) => boolean,
+): ResolvedPools {
+  const gather = (ids: readonly string[]) => {
+    const names = new Set<string>()
+    const missing: string[] = []
+    for (const id of ids) {
+      const list = listOf(id)
+      if (!list) {
+        missing.push(id)
+        continue
+      }
+      for (const n of list) {
+        if (playable(n))
+          names.add(n)
+      }
+    }
+    return { names, missing }
+  }
+  const library: ResolvedPool = { names: null, from: 'library', fellBack: false, missing: [] }
+  let programme = library
+  if (p.playlists?.length) {
+    const g = gather(p.playlists)
+    programme = g.names.size
+      ? { names: g.names, from: 'programme', fellBack: false, missing: g.missing }
+      : { ...library, fellBack: true, missing: g.missing }
+  }
+  // A phase that takes the programme's has not fallen back itself.
+  const inherited: ResolvedPool = { ...programme, fellBack: false, missing: [] }
+  const phases = p.phases.map((ph): ResolvedPool => {
+    if (!ph.playlists?.length)
+      return inherited
+    const g = gather(ph.playlists)
+    return g.names.size
+      ? { names: g.names, from: 'phase', fellBack: false, missing: g.missing }
+      : { names: programme.names, from: programme.from, fellBack: true, missing: g.missing }
+  })
+  return { programme, phases }
+}
+
+/** Every video any of these pools may choose, or null when one of them is the whole library. */
+export function poolUnion(pools: readonly ResolvedPool[]): Set<string> | null {
+  const out = new Set<string>()
+  for (const r of pools) {
+    if (!r.names)
+      return null
+    for (const n of r.names)
+      out.add(n)
+  }
+  return out
+}
+
+/**
+ * What to tell the user about pools that fell back, a sentence each: once,
+ * as a run starts (or as it happens), rather than play from elsewhere
+ * without a word. Empty when nothing did.
+ */
+export function poolFallbackNotes(p: Pick<Programme, 'playlists' | 'phases'>, pools: ResolvedPools): string[] {
+  /** "its playlists aren't here…", "its playlist has no videos to play". */
+  const what = (whose: string, r: ResolvedPool, asked: number) => {
+    const one = asked === 1
+    const lists = `${whose} ${one ? 'playlist' : 'playlists'}`
+    return r.missing.length >= asked
+      ? `${lists} ${one ? 'isn\'t' : 'aren\'t'} here (deleted, or from another machine)`
+      : `${lists} ${one ? 'has' : 'have'} no videos to play`
+  }
+  const out: string[] = []
+  if (pools.programme.fellBack)
+    out.push(`The programme's ${what('', pools.programme, p.playlists?.length ?? 0).trimStart()}, so it plays from the whole library.`)
+  pools.phases.forEach((r, i) => {
+    if (!r.fellBack)
+      return
+    const instead = r.from === 'library' ? 'videos from the whole library' : 'the programme\'s videos'
+    out.push(`${p.phases[i].name}: ${what('its', r, p.phases[i].playlists?.length ?? 0)}, so it plays ${instead}.`)
+  })
+  return out
 }

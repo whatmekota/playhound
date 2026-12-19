@@ -1,7 +1,7 @@
 import type { ScriptSummary } from '~/lib/idb'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { parseFunscriptContent } from '~/lib/funscriptParser'
 import { summaryDb } from '~/lib/idb'
 import { pickWeighted, preferenceScore } from '~/lib/insights'
@@ -32,8 +32,14 @@ const userEnabled = useLocalStorage('ph:director.enabled', false)
  * even when the script (not the plan) is what is writing session intensity.
  */
 const steer = ref<number | null>(null)
+/**
+ * Also set by a programme, while it plays whole videos from playlists: the
+ * videos (by name) the phase in progress may pick from. Null for any. With
+ * no `steer` (a shuffled programme) the pick is at random among them.
+ */
+const only = shallowRef<ReadonlySet<string> | null>(null)
 const enabled = computed({
-  get: () => userEnabled.value || steer.value !== null,
+  get: () => userEnabled.value || steer.value !== null || only.value !== null,
   set: (v: boolean) => { userEnabled.value = v },
 })
 /**
@@ -147,15 +153,31 @@ export function useAutoDirector() {
    */
   function pickNext(exclude?: string): VideoEntry | null {
     const target = steer.value ?? audio.intensity.value
-    // Stay with what is playing: videos after a video, audio after audio.
-    const analysed = sameKindAs(library.videos.filter(v =>
-      v.hasScript && v.name !== exclude && summaries.value[v.name],
-    ), exclude)
     // Matching on pace alone keeps landing on the same few videos over a long
     // session, so leave out what played recently while there is anything else.
     const recent = new Set(queue.history.slice(-RECENT_AVOID).map(q => q.entry.name))
-    const fresh = analysed.filter(v => !recent.has(v.name))
-    const pool = fresh.length ? fresh : analysed
+    const freshest = (list: VideoEntry[]) => {
+      const fresh = list.filter(v => !recent.has(v.name))
+      return fresh.length ? fresh : list
+    }
+    let pool: VideoEntry[]
+    const allowed = only.value
+    if (allowed) {
+      // A programme's playlists: only theirs, the one playing again before
+      // anything else. Shuffled, or none of them analysed yet, any of them.
+      const inPool = library.videos.filter(v => v.hasScript && allowed.has(v.name))
+      const others = sameKindAs(inPool.filter(v => v.name !== exclude), exclude)
+      const choice = freshest(others.length ? others : inPool)
+      pool = choice.filter(v => summaries.value[v.name])
+      if (steer.value === null || !pool.length)
+        return choice[Math.floor(Math.random() * choice.length)] ?? null
+    }
+    else {
+      // Stay with what is playing: videos after a video, audio after audio.
+      pool = freshest(sameKindAs(library.videos.filter(v =>
+        v.hasScript && v.name !== exclude && summaries.value[v.name],
+      ), exclude))
+    }
     if (!pool.length)
       return null
 
@@ -186,6 +208,7 @@ export function useAutoDirector() {
     userEnabled,
     prefer,
     steer,
+    only,
     sweeping,
     sweepDone,
     sweepTotal,

@@ -10,6 +10,7 @@ import {
   chooseWindow,
   clipSeconds,
   cutSoon,
+  endGuardMs,
   guessCreator,
   lengthen,
   planReel,
@@ -370,6 +371,92 @@ describe('planning', () => {
       expect(cuts).toContain(Math.round(c.start * 1000))
       expect(cuts).toContain(Math.round(c.end * 1000))
     }
+  })
+})
+
+describe('short videos', () => {
+  // Loops just under ten seconds, as a lot of libraries hold.
+  const loops = Array.from({ length: 40 }, (_, i) => video(`loop${i}.mp4`, [[6 + (i % 4), 0.2 + (i % 8) * 0.1]], { creator: `c${i % 7}` }))
+  const total = 600
+  const req = { from: 0, to: total, target: ramp(0.2, 0.9, total), breaks: [300] }
+
+  it('play whole when shorter than the shortest clip, rather than not at all', () => {
+    expect(poolSize(loops, 10)).toEqual({ chapters: 40, videos: 40 })
+    const c = candidates([loops[3]], 10)
+    expect(c).toHaveLength(1)
+    expect(c[0].key).toBe('loop3.mp4#whole')
+    const src = loops[3]
+    const w = chooseWindow(src, c[0].ch, 180_000, 10_000, 0.5)!
+    // Not stretched, not snapped a third of the way in: nearly all of it.
+    expect(w.startMs).toBeLessThanOrEqual(1000)
+    expect(w.endMs).toBeGreaterThanOrEqual(src.durationMs - 1500)
+    expect(w.endMs).toBeLessThanOrEqual(src.durationMs - endGuardMs(src.durationMs))
+    // A long video keeps its full guard at the end.
+    expect(endGuardMs(9000)).toBeLessThan(500)
+    expect(endGuardMs(600_000)).toBe(1500)
+  })
+
+  it('are a whole of what moves, past an idle intro, and a loop too short to be one is left out', () => {
+    const intro = video('intro.mp4', [[5, 0], [4, 0.6]])
+    const [c] = candidates([intro], 10)
+    expect(c.ch.start).toBe(5000)
+    expect(c.ch.intensity).toBeCloseTo(0.6)
+    expect(candidates([video('blip.mp4', [[2, 0.5]])], 10)).toEqual([])
+    // Longer than the shortest clip: its chapters as usual.
+    expect(candidates([video('long.mp4', [[30, 0.5], [30, 0.7]])], 10).map(x => x.key)).toEqual(['long.mp4#0', 'long.mp4#1'])
+  })
+
+  it('make a reel of 5 s clips that keeps moving: back to back, no video twice running, each a whole loop or a 5–10 s stretch', () => {
+    const mixed = [...loops, ...library(10)]
+    const t0 = performance.now()
+    const { clips, shortfall } = planReel(mixed, req, { seed: 3, minSec: 5, maxSec: 10 })
+    expect(performance.now() - t0).toBeLessThan(2000)
+    expect(shortfall).toBe(false)
+    expect(clips.length).toBeGreaterThan(55)
+    for (let i = 1; i < clips.length; i++) {
+      expect(clips[i].at).toBeCloseTo(clips[i - 1].at + clipSeconds(clips[i - 1]), 6)
+      expect(clips[i].video).not.toBe(clips[i - 1].video)
+    }
+    for (const c of clips) {
+      expect(clipSeconds(c)).toBeGreaterThanOrEqual(3.5)
+      expect(clipSeconds(c)).toBeLessThanOrEqual(10.5)
+    }
+    // Loops longer than the 5 s shortest clip are chapters like any other, and play (nearly) whole.
+    const looped = clips.filter(c => c.video.startsWith('loop'))
+    expect(looped.length).toBeGreaterThan(20)
+    const byVideo = new Map(mixed.map(v => [v.video, v]))
+    for (const c of looped)
+      expect(clipSeconds(c)).toBeGreaterThan(byVideo.get(c.video)!.durationMs / 1000 - 2)
+  })
+})
+
+describe('pools by time', () => {
+  const pool = library(30)
+  const total = 1200
+  const req = { from: 0, to: total, target: ramp(0.2, 0.9, total), breaks: [600] }
+  const early = new Set(pool.slice(0, 10).map(s => s.video))
+  const late = new Set(pool.slice(10, 20).map(s => s.video))
+
+  it('take each stretch\'s clips from its own pool', () => {
+    const { clips } = planReel(pool, req, { seed: 2, poolAt: t => (t < 600 ? early : late) })
+    for (const c of clips) {
+      const mid = c.at + clipSeconds(c) / 2
+      // A clip across the change comes from the side most of it is on.
+      if (Math.abs(mid - 600) > 90)
+        expect((mid < 600 ? early : late).has(c.video)).toBe(true)
+    }
+    expect(clips.some(c => late.has(c.video))).toBe(true)
+  })
+
+  it('repeat from a small pool before borrowing from the rest', () => {
+    const one = new Set([pool[0].video])
+    const { clips, shortfall } = planReel(pool, { ...req, to: 900 }, { seed: 2, poolAt: () => one })
+    expect(shortfall).toBe(true)
+    expect(clips.length).toBeGreaterThan(5)
+    expect(clips.every(c => c.video === pool[0].video)).toBe(true)
+    // A pool with nothing in it borrows rather than stopping.
+    const none = planReel(pool, req, { seed: 2, poolAt: () => new Set(['nope.mp4']) })
+    expect(none.clips.length).toBeGreaterThan(5)
   })
 })
 

@@ -21,6 +21,13 @@
  * - **Locks.** Clips the user locked stay, in order, re-timed to wherever the
  *   plan has got to; everything around them is planned fresh.
  *
+ * - **Short videos.** One shorter than the shortest clip plays whole, as a
+ *   single clip, rather than not at all: the lot of short loops a library
+ *   can hold would otherwise never come up.
+ * - **Pools.** `poolAt` can narrow what a stretch of the programme picks
+ *   from (a phase's own playlists); a stretch whose pool runs dry repeats
+ *   from it before it borrows from the rest.
+ *
  * Or **shuffled** (`shuffle`): any video, any order, each clip a random length
  * between the shortest and the longest and a random stretch of its chapter,
  * the arc and its breaks left out. The variety rules still hold.
@@ -46,6 +53,8 @@ export interface ReelChapter extends Omit<IndexedChapter, 'source'> {
   source: IndexedChapter['source'] | 'mine'
   /** What "no clip twice" compares, for one of the user's clips: by its own id rather than its place in the video. */
   key?: string
+  /** All that moves of a video shorter than the shortest clip, to play as it is (see `candidates`). */
+  whole?: boolean
 }
 
 /** One video the reel may draw from: an index record plus who made it. */
@@ -107,6 +116,13 @@ export interface ReelOptions {
   history?: ReelClip[]
   /** Any clip in any order, each a random length (see the file comment), rather than what fits the arc. */
   shuffle?: boolean
+  /**
+   * The videos a clip starting at programme time `t` may come from (a
+   * phase's playlists); null or absent: the whole pool. Asked about the
+   * middle of each slot, so a clip that starts just before a phase does
+   * comes from that phase's.
+   */
+  poolAt?: (t: number) => ReadonlySet<string> | null
 }
 
 export interface ReelPlan {
@@ -125,6 +141,10 @@ const SNAP_BACK = 3
 const SNAP_FORWARD = 6
 /** Never cut this close to a video's end: its `ended` would race the switch. */
 const END_GUARD_MS = 1500
+/** …but a short video keeps more of itself: a twentieth of it, not less than this. */
+const SHORT_END_GUARD_MS = 300
+/** A video shorter than the shortest clip plays whole if this much of it moves. */
+const WHOLE_MIN_MS = 2500
 /** How many candidates get the (costlier) window search after a rough sort. */
 const SHORTLIST = 40
 /** How far either end of one of the user's clips may move to land on a stroke bottom, ms. */
@@ -151,6 +171,16 @@ export function rng(seed: number): () => number {
 export function guessCreator(name: string): string | null {
   const m = /^\s*[([]([^)\]]{2,60})[)\]]/.exec(name)
   return m ? m[1].trim().toLowerCase() : null
+}
+
+/**
+ * How far from a video's end a clip of it must stop: 1.5 s, or for a short
+ * one a twentieth of it, so a 9 s loop doesn't lose a sixth of itself. The
+ * cut is timed to land first either way; should `ended` win, it moves the
+ * reel on just the same.
+ */
+export function endGuardMs(durationMs: number): number {
+  return Math.min(END_GUARD_MS, Math.max(SHORT_END_GUARD_MS, durationMs / 20))
 }
 
 function lowerBound(sorted: number[], v: number): number {
@@ -245,8 +275,9 @@ export function chooseWindow(
   /** Given, a long chapter is trimmed to a random stretch rather than the best-matching one. */
   random?: () => number,
 ): Window | null {
-  const limit = Math.max(0, src.durationMs - END_GUARD_MS)
+  const limit = Math.max(0, src.durationMs - endGuardMs(src.durationMs))
   const own = ch.source === 'mine'
+  const whole = !!ch.whole
   let a = ch.start
   let b = Math.min(ch.end, limit)
   const lenMs = Math.min(capMs, Math.max(minMs, trimMs))
@@ -271,18 +302,20 @@ export function chooseWindow(
     a = bestA
     b = a + lenMs
   }
-  else if (b - a < minMs && !own) {
+  else if (b - a < minMs && !own && !whole) {
     b = Math.min(limit, a + minMs)
     if (b - a < minMs)
       a = Math.max(0, b - minMs)
   }
   // Snap the start back towards the chapter's own boundary rather than past it,
   // and keep whatever we snap to inside the video. One of the user's clips
-  // keeps close to where they put A and B.
-  const sa = own ? snapCut(src.cuts, a, OWN_SNAP, OWN_SNAP) : a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
-  let sb = own ? snapCut(src.cuts, b, OWN_SNAP, OWN_SNAP) : snapCut(src.cuts, b)
+  // keeps close to where they put A and B; a short video played whole loses
+  // no more than a sliver of either end.
+  const reach = whole ? Math.min(OWN_SNAP, (b - a) * 0.15) : OWN_SNAP
+  const sa = own || whole ? snapCut(src.cuts, a, reach, reach) : a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
+  let sb = own || whole ? snapCut(src.cuts, b, reach, reach) : snapCut(src.cuts, b)
   if (sb > limit)
-    sb = snapCut(src.cuts, limit, SNAP_BACK * 1000 * 2, 0)
+    sb = snapCut(src.cuts, limit, whole ? reach : SNAP_BACK * 1000 * 2, 0)
   if (sb > limit)
     sb = limit
   if (sb - sa < Math.min(minMs, ch.end - ch.start) * 0.75)
@@ -299,17 +332,60 @@ interface Candidate {
   key: string
 }
 
-/** Every chapter worth playing on its own. Breaks and stubs are not. */
+/**
+ * Every chapter worth playing on its own. Breaks and stubs (shorter than
+ * half the shortest clip) are not. A video shorter than the shortest clip
+ * plays whole instead: its chapters, bar the breaks at either end, become
+ * one, so a library of short loops still has something to give. One of the
+ * user's own clips of such a video still plays as they saved it.
+ */
 export function candidates(pool: ReelSource[], minSec = DEFAULT_MIN_SEC): Candidate[] {
   const out: Candidate[] = []
   for (const src of pool) {
+    const short = src.durationMs < minSec * 1000
     src.chapters.forEach((ch, ci) => {
-      if (ch.kind === 'break' || ch.end - ch.start < minSec * 500)
+      if (ch.kind === 'break' || (short && ch.source !== 'mine') || ch.end - ch.start < minSec * 500)
         return
       out.push({ src, ci, ch, key: ch.key ?? `${src.video}#${ci}` })
     })
+    const whole = short ? wholeOf(src) : null
+    if (whole)
+      out.push({ src, ci: whole.ci, ch: whole.ch, key: `${src.video}#whole` })
   }
   return out
+}
+
+/** A short video's chapters (not its breaks, not the user's own clips) as one, rated over all of it. */
+function wholeOf(src: ReelSource): { ci: number, ch: ReelChapter } | null {
+  const parts = src.chapters
+    .map((ch, ci) => ({ ch, ci }))
+    .filter(({ ch }) => ch.kind !== 'break' && ch.source !== 'mine' && ch.end > ch.start)
+  if (!parts.length)
+    return null
+  const first = parts[0]
+  const start = first.ch.start
+  const end = Math.min(src.durationMs, parts[parts.length - 1].ch.end)
+  if (end - start < WHOLE_MIN_MS)
+    return null
+  // By time, as one chapter's own rating would be; most chapters of a loop this short are one anyway.
+  const span = parts.reduce((n, { ch }) => n + (ch.end - ch.start), 0)
+  const mean = (f: (ch: ReelChapter) => number) => parts.reduce((n, { ch }) => n + f(ch) * (ch.end - ch.start), 0) / span
+  const busiest = parts.reduce((x, y) => (y.ch.intensity > x.ch.intensity ? y : x))
+  return {
+    ci: first.ci,
+    ch: {
+      ...first.ch,
+      start,
+      end,
+      intensity: mean(ch => ch.intensity),
+      speed: mean(ch => ch.speed),
+      spm: Math.round(mean(ch => ch.spm)),
+      kind: busiest.ch.kind,
+      // A name its author gave it stays; a detected "Steady" would only puzzle next to a clip this short.
+      name: parts.length === 1 && first.ch.source === 'author' && first.ch.name ? first.ch.name : 'Whole video',
+      whole: true,
+    },
+  }
 }
 
 /** How many usable chapters and videos a pool holds. */
@@ -462,6 +538,18 @@ export function planReel(pool: ReelSource[], req: ReelRequest, opts: ReelOptions
   const spacing = Math.max(0, opts.spacing ?? DEFAULT_SPACING)
   const random = rng(opts.seed)
   const all = candidates(pool, minSec)
+  const tags = new Map(pool.map(s => [s.video, s.tags]))
+  const tagsOf = (video: string) => tags.get(video) ?? []
+  // Each pool's share of the candidates, worked out once per pool rather than per clip.
+  const narrowed = new Map<ReadonlySet<string>, Candidate[]>()
+  const within = (names: ReadonlySet<string>) => {
+    let list = narrowed.get(names)
+    if (!list) {
+      list = all.filter(c => names.has(c.src.video))
+      narrowed.set(names, list)
+    }
+    return list
+  }
   const breaks = [...(req.breaks ?? [])].sort((a, b) => a - b)
   const fixed = [...(opts.fixed ?? [])]
   const history = [...(opts.history ?? [])]
@@ -498,13 +586,23 @@ export function planReel(pool: ReelSource[], req: ReelRequest, opts: ReelOptions
     slot = Math.min(slot, Math.max(minSec, req.to - t))
     const target = meanOver(req.target, t, t + slot)
 
-    const shuffle = !!opts.shuffle
-    const pick = choose(all, { used, recent, last, spacing, slot, prefSec, minSec, target, random, shuffle })
+    const names = opts.poolAt?.(t + slot / 2) ?? null
+    const from = names ? within(names) : all
+    const ctx: ChooseCtx = { used, recent, last, spacing, slot, prefSec, minSec, target, random, shuffle: !!opts.shuffle, tagsOf }
+    // Ran dry: let videos come round again sooner, then let chapters repeat.
+    const relaxed = (list: Candidate[]) => choose(list, { ...ctx, recent: [], spacing: 0 })
+      ?? choose(list, { ...ctx, used: new Set(), recent: last ? [last] : [], spacing: 1 })
+    const pick = choose(from, ctx)
       ?? (() => {
-        // Ran dry: let videos come round again sooner, then let chapters repeat.
         shortfall = true
-        return choose(all, { used, recent: [], last, spacing: 0, slot, prefSec, minSec, target, random, shuffle })
-          ?? choose(all, { used: new Set(), recent: last ? [last] : [], last, spacing: 1, slot, prefSec, minSec, target, random, shuffle })
+        if (!names)
+          return relaxed(all)
+        // A small pool keeps to itself, even back to back (a one-video
+        // playlist plays that video), before the rest of the pool stands in.
+        return relaxed(from)
+          ?? choose(from, { ...ctx, used: new Set(), recent: [], spacing: 0 })
+          ?? choose(all, ctx)
+          ?? relaxed(all)
       })()
     if (!pick)
       break
@@ -532,12 +630,14 @@ interface ChooseCtx {
   target: number
   random: () => number
   shuffle: boolean
+  /** A video's tags, wherever in the pool it is. */
+  tagsOf: (video: string) => string[]
 }
 
 function choose(all: Candidate[], x: ChooseCtx): { c: Candidate, w: Window } | null {
   const recentVideos = new Set(x.recent.slice(-x.spacing).map(c => c.video))
   const recentCreators = x.recent.slice(-3).map(c => c.creator).filter(Boolean)
-  const lastTags = new Set(x.last ? tagsOf(all, x.last.video) : [])
+  const lastTags = new Set(x.last ? x.tagsOf(x.last.video) : [])
 
   // Rough pass on the chapter's own rating, then the real window for the best few.
   const open = all.filter(c => !x.used.has(c.key) && !recentVideos.has(c.src.video))
@@ -621,10 +721,6 @@ function chooseAny(open: Candidate[], x: ChooseCtx): { c: Candidate, w: Window }
   return sameCreator
 }
 
-function tagsOf(all: Candidate[], video: string): string[] {
-  return all.find(c => c.src.video === video)?.src.tags ?? []
-}
-
 /**
  * Move clips from index `from` on so the first starts at `at`, keeping their
  * gaps. Used when a switch lands a little early or late.
@@ -643,7 +739,7 @@ export function retime(clips: ReelClip[], from: number, at: number): ReelClip[] 
  * video. Returns the clip unchanged if there is no room.
  */
 export function lengthen(clip: ReelClip, src: Pick<ReelSource, 'cuts' | 'durationMs' | 'curve'>, seconds: number): ReelClip {
-  const limit = Math.max(0, src.durationMs - END_GUARD_MS)
+  const limit = Math.max(0, src.durationMs - endGuardMs(src.durationMs))
   let end = snapCut(src.cuts, Math.min(limit, (clip.end + seconds) * 1000))
   if (end > limit)
     end = limit

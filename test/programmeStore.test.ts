@@ -8,9 +8,10 @@ import { nextTick, reactive, ref } from 'vue'
 // The programme drives other subsystems; stand them in with just enough to
 // observe what it asks of them.
 const steer = ref<number | null>(null)
-const pickNext = vi.fn(() => null)
+const only = ref<ReadonlySet<string> | null>(null)
+const pickNext = vi.fn((_exclude?: string): VideoEntry | null => null)
 vi.mock('~/composables/useAutoDirector', () => ({
-  useAutoDirector: () => ({ steer, pickNext, summaries: ref({}), readyCount: () => 0 }),
+  useAutoDirector: () => ({ steer, only, pickNext, summaries: ref({}), readyCount: () => 0 }),
 }))
 
 const listeners = new Map<string, (() => void)[]>()
@@ -51,7 +52,7 @@ const playback = reactive({
   pause: vi.fn(),
   resume: vi.fn(),
   playAt,
-  currentEntry: null,
+  currentEntry: null as VideoEntry | null,
   trackSeq: 0,
   loading: false,
   takeover: null as Takeover,
@@ -80,6 +81,8 @@ const { useLibraryStore } = await import('../src/stores/libraryStore')
 const { usePlayerStore } = await import('../src/stores/playerStore')
 const { useSessionControlStore } = await import('../src/stores/sessionControlStore')
 const { useClipStore } = await import('../src/stores/clipStore')
+const { usePlaylistStore } = await import('../src/stores/playlistStore')
+const { toast } = await import('../src/composables/useToast')
 const { newPhase } = await import('../src/lib/programme')
 
 const CURVE_MS = 5000
@@ -158,6 +161,9 @@ function reset() {
   localStorage.clear()
   setActivePinia(createPinia())
   steer.value = null
+  only.value = null
+  pickNext.mockClear()
+  vi.mocked(toast.warn).mockClear()
   engineRunning = false
   canDrive.value = false
   listeners.clear()
@@ -166,6 +172,7 @@ function reset() {
   playAt.mockClear()
   playback.takeover = null
   playback.trackSeq = 0
+  playback.currentEntry = null
   records.clear()
   const audio = useAudioStore()
   audio.sessionActive.value = false
@@ -559,5 +566,99 @@ describe('highlight reel', () => {
     const held = prog.elapsed
     seconds(5)
     expect(prog.elapsed).toBeCloseTo(held, 0)
+  })
+})
+
+describe('videos from playlists', () => {
+  beforeEach(() => {
+    reset()
+    fillLibrary()
+    const player = usePlayerStore()
+    player.videoUrl = 'blob:x'
+    player.isPlaying = true
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Two playlists, the first five videos and the last five. */
+  function twoLists() {
+    const lists = usePlaylistStore()
+    const calm = lists.createPlaylist('Calm')
+    const wild = lists.createPlaylist('Wild')
+    for (let i = 0; i < 10; i++)
+      lists.addToPlaylist(i < 5 ? calm.id : wild.id, `v${i}.mp4`)
+    return { calm: calm.id, wild: wild.id }
+  }
+  const twoPhases = (calm: string, wild: string) => [
+    newPhase('warmup', { minutes: 3, from: 0.2, to: 0.4, playlists: [calm] }),
+    newPhase('peak', { minutes: 3, from: 0.6, to: 0.8, playlists: [wild] }),
+  ]
+
+  it('takes each phase\'s reel clips from its own playlists', () => {
+    const { calm, wild } = twoLists()
+    const prog = useProgrammeStore()
+    prog.start(programme({ phases: twoPhases(calm, wild) }))
+    expect(prog.mode).toBe('reel')
+    const inCalm = (v: string) => Number(v.slice(1, -4)) < 5
+    const mid = (c: (typeof prog.reel)[number]) => c.at + (c.end - c.start) / 2
+    expect(prog.reel.filter(c => mid(c) < 170).every(c => inCalm(c.video))).toBe(true)
+    expect(prog.reel.filter(c => mid(c) > 190).every(c => !inCalm(c.video))).toBe(true)
+    expect(toast.warn).not.toHaveBeenCalled()
+  })
+
+  it('falls back from a playlist that is gone or empty, and says so once', async () => {
+    const lists = usePlaylistStore()
+    const empty = lists.createPlaylist('Empty')
+    const prog = useProgrammeStore()
+    prog.start(programme({ playlists: ['from-another-machine'], phases: [newPhase('warmup', { minutes: 3 }), newPhase('peak', { minutes: 3, name: 'Peak', playlists: [empty.id] })] }))
+    // Still a reel, from the whole library.
+    expect(prog.mode).toBe('reel')
+    expect(prog.reel.length).toBeGreaterThan(2)
+    expect(prog.pools.phases.map(r => r.from)).toEqual(['library', 'library'])
+    expect(toast.warn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(toast.warn).mock.calls[0][1]?.detail).toContain('Peak: its playlist has no videos to play')
+    // A change elsewhere doesn't say it again.
+    lists.addToPlaylist(lists.createPlaylist('Other').id, 'v1.mp4')
+    await nextTick()
+    seconds(5)
+    expect(toast.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('plays a playlist the reel has nothing of yet as whole videos, rather than a reel from elsewhere', () => {
+    const lists = usePlaylistStore()
+    const library = useLibraryStore()
+    library.videos = [...library.videos, indexed('fresh', [0.5])]
+    records.delete('fresh.funscript')
+    const pl = lists.createPlaylist('Not indexed yet')
+    lists.addToPlaylist(pl.id, 'fresh.mp4')
+    const prog = useProgrammeStore()
+    prog.start(programme({ phases: [newPhase('warmup', { minutes: 3 }), newPhase('peak', { minutes: 3, playlists: [pl.id] })] }))
+    expect(prog.reelLacking).toBe(true)
+    expect(prog.mode).toBe('videos')
+    expect(toast.warn).not.toHaveBeenCalled()
+  })
+
+  it('has the director pick whole videos from the phase\'s playlists, changing at once when a phase takes others', async () => {
+    const { calm, wild } = twoLists()
+    const prog = useProgrammeStore()
+    const library = useLibraryStore()
+    playback.currentEntry = library.videos[7]
+    pickNext.mockImplementation(() => library.videos[1])
+    prog.start(programme({ reel: false, phases: twoPhases(calm, wild) }))
+    expect(prog.mode).toBe('videos')
+    expect([...only.value!].sort()).toEqual(['v0.mp4', 'v1.mp4', 'v2.mp4', 'v3.mp4', 'v4.mp4'])
+    // What played was not one of the first phase's: it opened on a pick from them.
+    expect(pickNext).toHaveBeenCalled()
+    expect(playback.play).toHaveBeenCalledWith(library.videos[1])
+    playback.currentEntry = library.videos[1]
+    next.mockClear()
+    seconds(181)
+    expect([...only.value!].sort()).toEqual(['v5.mp4', 'v6.mp4', 'v7.mp4', 'v8.mp4', 'v9.mp4'])
+    expect(next).toHaveBeenCalledTimes(1)
+    prog.halt()
+    expect(only.value).toBeNull()
+    pickNext.mockImplementation(() => null)
   })
 })

@@ -13,12 +13,16 @@ import {
   locate,
   MAX_EDGES,
   MAX_PHASE_MINUTES,
+  MIN_CLIP_SEC,
   newPhase,
   normalisePhase,
   normaliseProgramme,
   phaseCeiling,
   phaseIntensityAt,
   phaseSeconds,
+  poolFallbackNotes,
+  poolUnion,
+  resolvePools,
   runShape,
   sampleCurve,
   sampleShape,
@@ -387,7 +391,10 @@ describe('reel settings', () => {
     const q = normaliseProgramme({ reel: false, clipSec: [400, 2], phases: [{ kind: 'peak' }] })!
     expect(q.reel).toBe(false)
     expect(q.clipSec[0]).toBeLessThan(q.clipSec[1])
-    expect(q.clipSec[0]).toBeGreaterThanOrEqual(10)
+    expect(q.clipSec[0]).toBe(MIN_CLIP_SEC)
+    // Short loops: a 5 s shortest clip is allowed, nothing below it.
+    expect(MIN_CLIP_SEC).toBe(5)
+    expect(normaliseProgramme({ clipSec: [5, 8], phases: [{ kind: 'peak' }] })!.clipSec).toEqual([5, 8])
   })
 
   it('take clips from the chapters unless saved otherwise', () => {
@@ -404,6 +411,74 @@ describe('reel settings', () => {
     const c = cloneProgramme(TEMPLATES[0])
     c.clipSec[0] = 99
     expect(TEMPLATES[0].clipSec[0]).toBe(20)
+  })
+})
+
+describe('playlists', () => {
+  const lists: Record<string, string[]> = {
+    rock: ['a.mp4', 'b.mp4', 'audio.mp3'],
+    jazz: ['c.mp4'],
+    empty: [],
+    unscripted: ['loose.mp4'],
+  }
+  const listOf = (id: string) => lists[id] ?? null
+  const playable = (n: string) => n !== 'loose.mp4' && n !== 'audio.mp3'
+  const names = (s: ReadonlySet<string> | null) => (s ? [...s].sort() : null)
+
+  it('are kept as ids by the sanitiser, and absent for programmes saved before them', () => {
+    const old = normaliseProgramme({ phases: [{ kind: 'peak' }] })!
+    expect(old.playlists).toBeUndefined()
+    expect(old.phases[0].playlists).toBeUndefined()
+    const p = normaliseProgramme({
+      playlists: ['rock', 'rock', 3, '', 'gone'],
+      phases: [{ kind: 'warmup', playlists: ['jazz'] }, { kind: 'peak', playlists: [] }, { kind: 'peak', playlists: 'jazz' }],
+    })!
+    expect(p.playlists).toEqual(['rock', 'gone'])
+    expect(p.phases.map(ph => ph.playlists)).toEqual([['jazz'], undefined, undefined])
+    // A copy has its own lists.
+    const c = cloneProgramme(p)
+    c.playlists!.push('x')
+    c.phases[0].playlists!.push('x')
+    expect(p.playlists).toEqual(['rock', 'gone'])
+    expect(p.phases[0].playlists).toEqual(['jazz'])
+  })
+
+  it('give each phase its own videos, or the programme\'s, or the whole library', () => {
+    const lib = resolvePools({ phases: [ph()] }, listOf, playable)
+    expect(lib.phases[0]).toMatchObject({ names: null, from: 'library', fellBack: false })
+    expect(poolUnion(lib.phases)).toBeNull()
+
+    const r = resolvePools({ playlists: ['rock'], phases: [ph(), ph({ playlists: ['jazz', 'rock'] })] }, listOf, playable)
+    expect(r.phases[0].from).toBe('programme')
+    expect(names(r.phases[0].names)).toEqual(['a.mp4', 'b.mp4'])
+    expect(r.phases[1].from).toBe('phase')
+    expect(names(r.phases[1].names)).toEqual(['a.mp4', 'b.mp4', 'c.mp4'])
+    expect(names(poolUnion(r.phases))).toEqual(['a.mp4', 'b.mp4', 'c.mp4'])
+    expect(poolFallbackNotes({ playlists: ['rock'], phases: [ph(), ph()] }, r)).toEqual([])
+  })
+
+  it('fall back a step when a playlist is gone or has nothing to play, and say so', () => {
+    const p = {
+      playlists: ['gone'],
+      phases: [ph({ name: 'Warm-up' }), ph({ name: 'Build', playlists: ['empty', 'unscripted'] }), ph({ name: 'Peak', playlists: ['gone', 'jazz'] })],
+    }
+    const r = resolvePools(p, listOf, playable)
+    expect(r.programme).toMatchObject({ names: null, from: 'library', fellBack: true, missing: ['gone'] })
+    // Inheriting is not falling back.
+    expect(r.phases[0]).toMatchObject({ from: 'library', fellBack: false })
+    expect(r.phases[1]).toMatchObject({ names: null, from: 'library', fellBack: true })
+    // One gone among others that still play just drops out.
+    expect(r.phases[2]).toMatchObject({ from: 'phase', fellBack: false, missing: ['gone'] })
+    expect(poolFallbackNotes(p, r)).toEqual([
+      'The programme\'s playlist isn\'t here (deleted, or from another machine), so it plays from the whole library.',
+      'Build: its playlists have no videos to play, so it plays videos from the whole library.',
+    ])
+
+    const q = { playlists: ['jazz'], phases: [ph({ name: 'Peak', playlists: ['unscripted'] })] }
+    expect(names(resolvePools(q, listOf, playable).phases[0].names)).toEqual(['c.mp4'])
+    expect(poolFallbackNotes(q, resolvePools(q, listOf, playable))).toEqual([
+      'Peak: its playlist has no videos to play, so it plays the programme\'s videos.',
+    ])
   })
 })
 

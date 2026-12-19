@@ -4,6 +4,7 @@ import type { ReelClip } from '~/lib/reel'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, onMounted, ref, useId } from 'vue'
+import ProgrammePoolPicker from '~/components/inspectors/ProgrammePoolPicker.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
@@ -27,6 +28,7 @@ import {
   edgeCount,
   MAX_EDGES,
   MAX_PHASES,
+  MIN_CLIP_SEC,
   newPhase,
   PHASE_KINDS,
   runShape,
@@ -107,6 +109,15 @@ function span(sec: number) {
 
 const minutesOf = (p: Programme) => Math.round(totalSeconds(p.phases) / 60)
 
+/** Every playlist a programme takes videos from, its phases' too. */
+const listsOf = (p: Programme) => new Set([...(p.playlists ?? []), ...p.phases.flatMap(ph => ph.playlists ?? [])])
+
+/** Playlist names for a tooltip; one that isn't here says so. */
+function listNames(ids: readonly string[] | undefined): string {
+  const names = (ids ?? []).map(id => prog.playlistChoices.find(c => c.id === id)?.name ?? 'missing playlist')
+  return names.join(', ')
+}
+
 // ─── What is shown in the hero: the run, or the selection as a preview ─────
 
 // A finished run stays on show until another programme is picked.
@@ -123,6 +134,13 @@ const paused = computed(() => prog.status === 'paused')
 const stopping = computed(() => prog.status === 'stopping')
 const live = computed(() => running.value || paused.value)
 const reelMode = computed(() => live.value ? prog.mode === 'reel' : prog.canReel)
+
+/** The programme on show takes its videos from playlists (its own, or some phases'). */
+const usesLists = computed(() => listsOf(shown.value).size > 0)
+/** For lines that count what there is to choose from: its own playlists and its phases' alike. */
+const listsWord = 'its playlists'
+/** " in its playlists", or nothing for a programme of the whole library. */
+const inLists = computed(() => usesLists.value ? ` in ${listsWord}` : '')
 
 const progress = computed(() => {
   if (!showingRun.value || !shownTotal.value)
@@ -254,9 +272,16 @@ const fallbackReason = computed(() => {
     return null
   if (!library.hasVideos)
     return shown.value.clips === 'mine' ? 'Open a library to build a highlight reel from your clips.' : 'Open a library to build a highlight reel from its chapters.'
+  if (prog.reelLacking) {
+    return shown.value.clips === 'mine'
+      ? 'Some of its playlists have none of your clips, so whole videos play from them instead.'
+      : ix.value.running
+        ? 'Indexing chapters — some of its playlists have nothing indexed yet. Until they do, whole videos play from them.'
+        : 'The reel has nothing from some of its playlists (their scripts aren\'t indexed), so whole videos play from them instead.'
+  }
   const p = prog.poolInfo
   if (shown.value.clips === 'mine') {
-    const have = p.chapters ? `Only ${p.chapters} of your clips can be used` : 'None of your clips can be used yet'
+    const have = p.chapters ? `Only ${p.chapters} of your clips${inLists.value} can be used` : `None of your clips${inLists.value} can be used yet`
     return ix.value.running
       ? `Indexing scripts — ${p.chapters} of your clips usable so far. Until there are ${MIN_OWN_CLIPS}, whole videos play.`
       : `${have}; a reel of your clips needs ${MIN_OWN_CLIPS}. Save more with the A–B loop (Shift+A). Whole videos play instead.`
@@ -264,8 +289,8 @@ const fallbackReason = computed(() => {
   const what = shown.value.clips === 'both' ? 'chapters and clips' : 'chapters'
   const need = `${MIN_POOL_VIDEOS} videos and ${MIN_POOL_CHAPTERS} ${what}`
   return ix.value.running
-    ? `Indexing chapters — ${p.videos} videos and ${p.chapters} ${what} so far. Until there are ${need}, whole videos play.`
-    : `Only ${p.videos} videos and ${p.chapters} ${what} to choose from; a reel needs ${need}. Whole videos play instead.`
+    ? `Indexing chapters — ${p.videos} videos and ${p.chapters} ${what}${inLists.value} so far. Until there are ${need}, whole videos play.`
+    : `Only ${p.videos} videos and ${p.chapters} ${what}${inLists.value} to choose from; a reel needs ${need}. Whole videos play instead.`
 })
 
 /** Which of the user's clips the reel leaves out, and why, when it takes clips at all. */
@@ -284,7 +309,11 @@ const poolWord = computed(() => shown.value.clips === 'mine' ? 'of your clips' :
 
 // ─── Connections: what is actually driving what right now ──────────────────
 
-const ready = computed(() => director.readyCount())
+/** Videos the director can choose between for this programme: analysed, and in its playlists when it has some. */
+const ready = computed(() => {
+  const names = usesLists.value ? prog.videoPoolNames : null
+  return names ? [...names].filter(n => director.summaries.value[n]).length : director.readyCount()
+})
 
 const links = computed(() => {
   const sourceLabel = MOTION_SOURCES.find(s => s.id === motion.source)?.label ?? motion.source
@@ -296,12 +325,14 @@ const links = computed(() => {
         ? { text: 'Generated from the arc when no script plays, capped per phase', tone: 'ok' as const }
         : { text: `On ${sourceLabel} — not following the arc`, tone: 'warn' as const }
   const video = reelMode.value
-    ? { text: `Highlight reel from ${prog.poolInfo.chapters} ${poolWord.value} in ${prog.poolInfo.videos} ${prog.poolInfo.videos === 1 ? 'video' : 'videos'}`, tone: 'ok' as const, action: null }
+    ? { text: `Highlight reel from ${prog.poolInfo.chapters} ${poolWord.value} in ${prog.poolInfo.videos} ${prog.poolInfo.videos === 1 ? 'video' : 'videos'}${usesLists.value ? ` of ${listsWord}` : ''}`, tone: 'ok' as const, action: null }
     : !library.hasVideos
         ? { text: 'No library open', tone: 'warn' as const, action: null }
         : ready.value
-          ? { text: `Whole videos, by the director, from ${ready.value} analysed`, tone: 'ok' as const, action: null }
-          : { text: 'Queue — nothing analysed for the director yet', tone: 'warn' as const, action: { label: 'Analyse', run: () => ui.openInspector('director') } }
+          ? { text: `Whole videos, by the director, from ${ready.value} analysed${usesLists.value ? ` of ${listsWord}` : ''}`, tone: 'ok' as const, action: null }
+          : usesLists.value
+            ? { text: `Whole videos from ${listsWord}, at random until they're analysed`, tone: 'warn' as const, action: { label: 'Analyse', run: () => ui.openInspector('director') } }
+            : { text: 'Queue — nothing analysed for the director yet', tone: 'warn' as const, action: { label: 'Analyse', run: () => ui.openInspector('director') } }
   return [
     {
       icon: 'i-carbon-meter',
@@ -771,6 +802,7 @@ const edgeLine = computed(() => {
           <span class="text-[11.5px] text-fg-muted num flex-1">
             <template v-if="!library.hasVideos">No library open</template>
             <template v-else-if="ix.total">Indexed {{ ix.done }} / {{ ix.total }} videos<template v-if="ix.failed"> · {{ ix.failed }} unreadable</template></template>
+            <template v-else-if="usesLists && prog.videoPoolNames">{{ prog.videoPoolNames.size }} scripted videos{{ inLists }}</template>
             <template v-else>{{ prog.scriptedCount }} scripted videos</template>
           </span>
           <UiIconButton
@@ -811,6 +843,7 @@ const edgeLine = computed(() => {
           <div class="flex gap-1.5 items-center">
             <span class="rounded-full shrink-0 h-1.5 w-1.5" :style="{ background: KIND_TONE[g.phase.kind] }" />
             <span class="text-[11.5px] text-fg font-medium truncate">{{ g.phase.name }}</span>
+            <span v-if="g.phase.playlists?.length" v-tip="`From ${listNames(g.phase.playlists)}`" class="i-carbon-list text-[11px] text-fg-faint shrink-0" />
             <span class="text-[10.5px] text-fg-faint num ml-auto">{{ g.clips.length }} clips · {{ pct(g.phase.from) }} → {{ pct(g.phase.to) }}</span>
           </div>
           <TransitionGroup tag="ul" name="t-list" class="flex flex-col gap-0.5 relative">
@@ -903,6 +936,7 @@ const edgeLine = computed(() => {
           <div class="flex gap-1.5 items-center">
             <span class="rounded-full shrink-0 h-1.5 w-1.5" :style="{ background: KIND_TONE[g.phase.kind] }" />
             <span class="text-[11.5px] text-fg font-medium truncate">{{ g.phase.name }}</span>
+            <span v-if="g.phase.playlists?.length" v-tip="`From ${listNames(g.phase.playlists)}`" class="i-carbon-list text-[11px] text-fg-faint shrink-0" />
             <span class="text-[10.5px] text-fg-faint num ml-auto">{{ pct(g.phase.from) }} → {{ pct(g.phase.to) }}</span>
           </div>
           <TransitionGroup tag="ul" name="t-list" class="pl-3 border-l border-edge flex flex-col gap-0.5 relative">
@@ -955,6 +989,7 @@ const edgeLine = computed(() => {
                   <span class="text-[12.5px] text-fg font-medium truncate">{{ p.name }}</span>
                   <span class="text-[11px] text-fg-faint num shrink-0">{{ p.minutes }}m · {{ pct(p.from) }}→{{ pct(p.to) }}</span>
                   <span v-if="p.edges > 1" class="text-[10.5px] text-warn num shrink-0">×{{ p.edges }}</span>
+                  <span v-if="p.playlists?.length" v-tip="`From ${listNames(p.playlists)}`" class="i-carbon-list text-[12px] text-fg-faint shrink-0" />
                 </button>
                 <UiIconButton icon="i-carbon-arrow-up" label="Move up" size="xs" :disabled="i === 0" @click="movePhase(i, -1)" />
                 <UiIconButton icon="i-carbon-arrow-down" label="Move down" size="xs" :disabled="i === draft.phases.length - 1" @click="movePhase(i, 1)" />
@@ -1014,6 +1049,7 @@ const edgeLine = computed(() => {
                           <UiSlider :model-value="p.beat[1]" label="To" :min="0.5" :max="35" :step="0.5" unit=" Hz" tone="info" @update:model-value="setBeat(p, 1, $event)" />
                         </div>
                       </div>
+                      <ProgrammePoolPicker v-model="p.playlists" phase />
                     </div>
                   </div>
                 </div>
@@ -1038,6 +1074,8 @@ const edgeLine = computed(() => {
 
           <div class="divider-y" />
 
+          <ProgrammePoolPicker v-model="draft.playlists" />
+
           <UiSwitch
             v-model="draft.reel"
             label="Highlight reel"
@@ -1055,9 +1093,12 @@ const edgeLine = computed(() => {
                 <UiField label="How it picks" :hint="draft.order === 'shuffle' ? 'Any video, any order, each clip a random length between the two below. Make the phases one plateau to leave the clips as they are.' : 'The ones that fit the arc: gentle while it warms up, the hardest at the peak.'">
                   <UiSegmented v-model="draft.order" :options="ORDER_MODES" size="xs" block />
                 </UiField>
-                <div class="gap-3 grid grid-cols-2">
-                  <UiSlider :model-value="draft.clipSec[0]" label="Shortest clip" :min="10" :max="300" :step="5" :format="secFormat" @update:model-value="setClip(0, $event)" />
-                  <UiSlider :model-value="draft.clipSec[1]" label="Longest clip" :min="10" :max="600" :step="10" :format="secFormat" @update:model-value="setClip(1, $event)" />
+                <div class="flex flex-col gap-1.5">
+                  <div class="gap-3 grid grid-cols-2">
+                    <UiSlider :model-value="draft.clipSec[0]" label="Shortest clip" :min="MIN_CLIP_SEC" :max="300" :step="5" :format="secFormat" @update:model-value="setClip(0, $event)" />
+                    <UiSlider :model-value="draft.clipSec[1]" label="Longest clip" :min="MIN_CLIP_SEC" :max="600" :step="5" :format="secFormat" @update:model-value="setClip(1, $event)" />
+                  </div>
+                  <span class="hint">A video shorter than the shortest clip plays whole.</span>
                 </div>
               </div>
             </div>
@@ -1113,7 +1154,7 @@ const edgeLine = computed(() => {
             <div class="flex flex-1 flex-col min-w-0">
               <span class="text-[12.5px] font-medium truncate" :class="prog.selectedId === p.id ? 'text-accent-300' : 'text-fg'">{{ p.name }}</span>
               <span class="text-[10.5px] text-fg-faint num truncate">
-                {{ minutesOf(p) }} min · {{ p.phases.length }} {{ p.phases.length === 1 ? 'phase' : 'phases' }}<template v-if="p.phases.some(ph => ph.edges > 1)"> · edging</template><template v-if="p.reel"> · {{ p.order === 'shuffle' ? 'shuffled' : 'reel' }}<template v-if="p.clips === 'mine'"> of your clips</template><template v-else-if="p.clips === 'both'"> with your clips</template></template>
+                {{ minutesOf(p) }} min · {{ p.phases.length }} {{ p.phases.length === 1 ? 'phase' : 'phases' }}<template v-if="p.phases.some(ph => ph.edges > 1)"> · edging</template><template v-if="p.reel"> · {{ p.order === 'shuffle' ? 'shuffled' : 'reel' }}<template v-if="p.clips === 'mine'"> of your clips</template><template v-else-if="p.clips === 'both'"> with your clips</template></template><template v-if="listsOf(p).size"> · {{ listsOf(p).size }} {{ listsOf(p).size === 1 ? 'playlist' : 'playlists' }}</template>
               </span>
             </div>
             <UiBadge v-if="prog.active && prog.plan?.id === p.id" tone="ok" size="xs" dot pulse>

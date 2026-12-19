@@ -1,5 +1,5 @@
 import type { VideoEntry } from './libraryStore'
-import type { LiveEdges, Location, PhaseBounds, Programme, ProgrammePhase, RunShape } from '~/lib/programme'
+import type { LiveEdges, Location, PhaseBounds, Programme, ProgrammePhase, ResolvedPools, RunShape } from '~/lib/programme'
 import type { ReelClip, ReelSource } from '~/lib/reel'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -22,6 +22,9 @@ import {
   locate,
   normaliseProgramme,
   phaseCeiling,
+  poolFallbackNotes,
+  poolUnion,
+  resolvePools,
   runShape,
   shapeAt,
   shapeBreaks,
@@ -29,7 +32,7 @@ import {
   switchPoint,
   TEMPLATES,
 } from '~/lib/programme'
-import { clipSeconds, cutSoon, guessCreator, lengthen, planReel, poolSize, retime, withOwnClips } from '~/lib/reel'
+import { candidates, clipSeconds, cutSoon, guessCreator, lengthen, planReel, poolSize, retime, withOwnClips } from '~/lib/reel'
 import { manualTags } from '~/lib/tags'
 import { useAudioStore } from './audio'
 import { useClipStore } from './clipStore'
@@ -37,6 +40,7 @@ import { useLibraryStore } from './libraryStore'
 import { useMotionStore } from './motionStore'
 import { usePlaybackStore } from './playbackStore'
 import { usePlayerStore } from './playerStore'
+import { evaluateSmartPlaylist, usePlaylistStore } from './playlistStore'
 import { useSafetyStore } from './safetyStore'
 import { useScriptStore } from './scriptStore'
 import { useSessionControlStore } from './sessionControlStore'
@@ -142,6 +146,7 @@ export const useProgrammeStore = defineStore('programme', () => {
   const scripts = useScriptStore()
   const control = useSessionControlStore()
   const clipStore = useClipStore()
+  const lists = usePlaylistStore()
   const director = useAutoDirector()
   const session = useSessionEngine()
   const binaural = useBinauralBeats()
@@ -317,31 +322,116 @@ export const useProgrammeStore = defineStore('programme', () => {
 
   /** The programme the reel is for: the one running, else the selection. */
   const reelProgramme = computed(() => plan.value && active.value ? plan.value : selected.value)
+
+  // ─── Where the videos come from ─────────────────────────────────────────────
+
   /**
-   * What the reel draws from, for where its programme takes clips from: the
-   * chapters, the user's own clips (Clips view), or both (lib/reel
-   * `withOwnClips`). A clip saved or deleted mid-run counts from the next
-   * replan.
+   * A playlist's videos, by name, or null when there is no such playlist
+   * (deleted, or named by a programme from another machine's backup). Smart
+   * ones are worked out against the library as it is now.
    */
-  const reelFrom = computed(() => withOwnClips(chapterPool.value, clipStore.clips, reelProgramme.value.clips, reelProgramme.value.clipSec[0]))
+  function playlistVideos(id: string): string[] | null {
+    const pl = lists.playlists.find(p => p.id === id)
+    if (pl)
+      return pl.entries.map(e => e.videoName)
+    const smart = lists.smartPlaylists.find(p => p.id === id)
+    if (smart)
+      return evaluateSmartPlaylist(smart, library.videos, name => director.summaries.value[name]).map(v => v.name)
+    return null
+  }
+
+  /** Scripted library videos, by name: what whole videos can be. */
+  const scriptedNames = computed(() => new Set(library.videos.filter(v => v.hasScript).map(v => v.name)))
+
+  /** How many scripted library videos these playlists hold between them, and how many of the ids aren't here. */
+  function scriptedIn(ids: readonly string[]): { videos: number, missing: number } {
+    const names = new Set<string>()
+    let missing = 0
+    for (const id of ids) {
+      const list = playlistVideos(id)
+      if (!list) {
+        missing++
+        continue
+      }
+      for (const n of list) {
+        if (scriptedNames.value.has(n))
+          names.add(n)
+      }
+    }
+    return { videos: names.size, missing }
+  }
+
+  /**
+   * The playlists a programme can take videos from, smart ones included,
+   * each with how many scripted videos it holds. Smart ones that only ever
+   * hold videos without a script are left out.
+   */
+  const playlistChoices = computed(() => {
+    const count = (names: string[]) => new Set(names.filter(n => scriptedNames.value.has(n))).size
+    return [
+      ...lists.playlists.map(p => ({ id: p.id, name: p.name, smart: false, videos: count(p.entries.map(e => e.videoName)) })),
+      ...lists.smartPlaylists
+        .filter(p => !p.rules.some(r => r.type === 'no_script'))
+        .map(p => ({ id: p.id, name: p.name, smart: true, videos: count(playlistVideos(p.id) ?? []) })),
+    ]
+  })
+
+  /**
+   * What a programme's reel draws from: the chapters, the user's own clips
+   * (Clips view), or both (lib/reel `withOwnClips`), and which of those
+   * videos each phase may take (its playlists, lib/programme
+   * `resolvePools`): only videos with something the reel can play count. A
+   * clip saved or deleted mid-run counts from the next replan.
+   *
+   * `lacking`: some phase's playlists have scripted videos but nothing the
+   * reel can play of them yet (not indexed, none of the user's clips). That
+   * programme plays those videos whole rather than a reel from elsewhere.
+   */
+  function reelSetup(p: Programme) {
+    const from = withOwnClips(chapterPool.value, clipStore.clips, p.clips, p.clipSec[0])
+    const playable = new Set(candidates(from.pool, p.clipSec[0]).map(c => c.src.video))
+    const pools = resolvePools(p, playlistVideos, n => playable.has(n))
+    const whole = resolvePools(p, playlistVideos, n => scriptedNames.value.has(n))
+    const lacking = pools.phases.some((r, i) => r.from !== whole.phases[i]?.from)
+    const union = poolUnion(pools.phases)
+    const info = poolSize(union ? from.pool.filter(s => union.has(s.video)) : from.pool, p.clipSec[0])
+    return { pool: from.pool, own: from.own, pools, info, lacking }
+  }
+
+  const reelFrom = computed(() => reelSetup(reelProgramme.value))
+  /** Everything the reel can draw from, every phase's pool within it. */
   const pool = computed<ReelSource[]>(() => reelFrom.value.pool)
   /** How many of the user's clips the reel can use, and why not the rest. */
   const ownClips = computed(() => reelFrom.value.own)
   const poolByVideo = computed(() => new Map(pool.value.map(s => [s.video, s])))
-  const poolInfo = computed(() => poolSize(pool.value, reelProgramme.value.clipSec[0]))
+  /** How much the programme's phases have to choose from between them. */
+  const poolInfo = computed(() => reelFrom.value.info)
   /** Enough to make a reel of, for where a programme takes its clips from. */
   const enough = (from: Programme['clips'], info: { chapters: number, videos: number }) => from === 'mine'
     ? info.chapters >= MIN_OWN_CLIPS
     : info.videos >= MIN_POOL_VIDEOS && info.chapters >= MIN_POOL_CHAPTERS
-  const poolReady = computed(() => enough(reelProgramme.value.clips, poolInfo.value))
-  /** Whether a programme about to start can play as a reel: its own clip source and bounds, not the selection's. */
+  /** Some phase's playlists have nothing the reel can play yet, so whole videos play from them. */
+  const reelLacking = computed(() => reelFrom.value.lacking)
+  const poolReady = computed(() => !reelLacking.value && enough(reelProgramme.value.clips, poolInfo.value))
+  /** Whether a programme about to start can play as a reel: its own clip source, bounds and playlists, not the selection's. */
   function reelReadyFor(p: Programme): boolean {
-    const from = withOwnClips(chapterPool.value, clipStore.clips, p.clips, p.clipSec[0])
-    return from.pool.length > 0 && enough(p.clips, poolSize(from.pool, p.clipSec[0]))
+    const s = reelSetup(p)
+    return s.pool.length > 0 && !s.lacking && enough(p.clips, s.info)
   }
 
   /** The selected programme will play as a reel (or would, if started now). */
   const canReel = computed(() => selected.value.reel && poolReady.value)
+
+  /** Which videos each phase picks from when it plays whole videos: any scripted one in its playlists. */
+  const videoPools = computed(() => resolvePools(reelProgramme.value, playlistVideos, n => scriptedNames.value.has(n)))
+  /**
+   * Where each phase of the running programme (or the selection, as it
+   * would start) takes its videos from, for how it plays: a reel's pools
+   * or whole videos'.
+   */
+  const pools = computed<ResolvedPools>(() => (active.value ? mode.value === 'reel' : canReel.value) ? reelFrom.value.pools : videoPools.value)
+  /** Every video the whole-video phases may play between them; null for the whole library. */
+  const videoPoolNames = computed(() => poolUnion(videoPools.value.phases))
 
   let timer: ReturnType<typeof setInterval> | null = null
   let lastTs = 0
@@ -368,6 +458,8 @@ export const useProgrammeStore = defineStore('programme', () => {
   let lastTotal = 0
   /** Last video time seen, to tell a seek from playback. */
   let lastT = 0
+  /** Pool fallbacks told about this run, so each is said once. */
+  let toldPools = new Set<string>()
 
   function writeIntensity(v: number) {
     output.value = v
@@ -421,6 +513,9 @@ export const useProgrammeStore = defineStore('programme', () => {
 
   function planFrom(sh: RunShape, from: number, opts: { history?: ReelClip[], fixed?: ReelClip[], salt?: number, to?: number }) {
     const p = plan.value && active.value ? plan.value : selected.value
+    // Each phase's clips from its own pool, by where the phase falls as things stand.
+    const phases = reelFrom.value.pools.phases
+    const poolAt = phases.some(r => r.names) ? (t: number) => phases[locate(sh.bounds, t).index]?.names ?? null : undefined
     return planReel(pool.value, {
       from,
       to: opts.to ?? sh.total,
@@ -434,6 +529,7 @@ export const useProgrammeStore = defineStore('programme', () => {
       fixed: opts.fixed,
       history: opts.history,
       shuffle: p.order === 'shuffle',
+      poolAt,
     })
   }
 
@@ -482,7 +578,7 @@ export const useProgrammeStore = defineStore('programme', () => {
       planPreview()
     }, 250)
   }
-  watch([() => JSON.stringify(selected.value), pool, () => control.settings.cooldownSec, () => control.settings.rebuildSec, () => control.settings.fallSec], () => {
+  watch([() => JSON.stringify(selected.value), pool, () => reelFrom.value.pools, () => control.settings.cooldownSec, () => control.settings.rebuildSec, () => control.settings.fallSec], () => {
     if (!active.value)
       schedulePreview()
   })
@@ -799,6 +895,26 @@ export const useProgrammeStore = defineStore('programme', () => {
     void playback.next()
   }
 
+  /** The videos phase `i` plays whole, by name; null for any. */
+  const phaseVideos = (i: number) => videoPools.value.phases[i]?.names ?? null
+
+  /**
+   * The director picks from the current phase's videos while whole videos
+   * play (its playlists, or the programme's); from anything otherwise.
+   */
+  function applyVideoPool() {
+    director.only.value = active.value && mode.value === 'videos' ? phaseVideos(Math.max(0, phaseIndex.value)) : null
+  }
+
+  /** What is loaded is not one of the videos phase `i` takes, so it should change. */
+  function outsidePool(i: number): boolean {
+    const names = phaseVideos(i)
+    if (!names || !player.videoUrl)
+      return false
+    const current = playback.currentEntry?.name ?? null
+    return current === null || !names.has(current)
+  }
+
   /**
    * Due for a change: at the script's next chapter break if one is close,
    * otherwise now. Never later than CHAPTER_WAIT past due, whatever the
@@ -839,7 +955,12 @@ export const useProgrammeStore = defineStore('programme', () => {
       icon: 'i-carbon-roadmap',
       key: 'programme-phase',
     })
-    if (mode.value === 'videos' && plan.value!.video === 'phase')
+    if (mode.value !== 'videos')
+      return
+    applyVideoPool()
+    // A phase that takes other videos (playlists of its own) moves on now
+    // when what plays isn't one of them; otherwise at the next change.
+    if (plan.value!.video === 'phase' || outsidePool(i))
       switchVideo()
   }
 
@@ -980,14 +1101,15 @@ export const useProgrammeStore = defineStore('programme', () => {
     }
     else {
       director.steer.value = shuffled() ? null : target.value
-      if (player.videoUrl) {
-        logCurrent()
-      }
-      else {
+      applyVideoPool()
+      // What plays stays, unless it isn't one of the first phase's videos.
+      const pick = player.videoUrl && !outsidePool(0) ? null : director.pickNext(player.videoPath || undefined)
+      if (pick) {
         // Open on something that suits the first phase, when there is something analysed.
-        const pick = director.pickNext()
-        if (pick)
-          void playback.play(pick)
+        void playback.play(pick)
+      }
+      else if (player.videoUrl) {
+        logCurrent()
       }
     }
 
@@ -996,7 +1118,35 @@ export const useProgrammeStore = defineStore('programme', () => {
       icon: 'i-carbon-roadmap',
       key: 'programme',
     })
+    toldPools = new Set()
+    tellPoolFallbacks()
   }
+
+  /**
+   * Say when a phase's playlists (or the programme's) have nothing to play
+   * and it plays from elsewhere: as the run starts, and if it happens later
+   * (a playlist deleted or emptied mid-run). Once each.
+   */
+  function tellPoolFallbacks() {
+    const p = plan.value
+    if (!p || !active.value)
+      return
+    const notes = poolFallbackNotes(p, pools.value).filter(n => !toldPools.has(n))
+    if (!notes.length)
+      return
+    for (const n of notes)
+      toldPools.add(n)
+    toast.warn('Playlists with nothing to play', { detail: notes.join(' '), icon: 'i-carbon-list', key: 'programme-pool', duration: 8000 })
+  }
+
+  watch(pools, () => {
+    if (!active.value)
+      return
+    tellPoolFallbacks()
+    // A playlist changed mid-run: the director picks from it as it is now.
+    if (mode.value === 'videos')
+      applyVideoPool()
+  })
 
   function pause() {
     if (status.value !== 'running')
@@ -1070,6 +1220,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     pausedVideo = false
     status.value = 'stopping'
     director.steer.value = null
+    director.only.value = null
     target.value = 0
     clearCutTimer()
     // Nothing of ours to ease while the script holds intensity.
@@ -1095,6 +1246,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     clearCutTimer()
     status.value = 'idle'
     director.steer.value = null
+    director.only.value = null
     if (playback.takeover?.label === 'Programme')
       playback.setTakeover(null)
     restoreCeiling()
@@ -1198,8 +1350,14 @@ export const useProgrammeStore = defineStore('programme', () => {
     pool,
     poolInfo,
     poolReady,
+    reelLacking,
     ownClips,
     scriptedCount,
+    // where the videos come from
+    pools,
+    videoPoolNames,
+    playlistChoices,
+    scriptedIn,
     indexState,
     ensureIndex,
     cancelIndex,
