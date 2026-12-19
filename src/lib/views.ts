@@ -118,7 +118,7 @@ export const INSPECTOR_GROUPS: ViewGroup<InspectorId | FloatingId>[] = [
       { id: 'device', kind: 'inspector', label: 'Device', icon: 'i-carbon-plug', hint: 'Serial / Intiface connection and axes', hotkey: 'device' },
       { id: 'motion', kind: 'inspector', label: 'Motion', icon: 'i-carbon-wave-height', hint: 'What drives the device: script, session, beat or manual' },
       { id: 'emulator', kind: 'floating', label: 'Emulator', icon: 'i-carbon-cube', hint: 'Floating OSR preview over any view' },
-      { id: 'kerfus', kind: 'floating', label: 'Kerfus', icon: 'i-carbon-bot', hint: 'The face, floating over any view' },
+      { id: 'kerfus', kind: 'floating', label: 'Kerfus', icon: 'i-app-kerfus', hint: 'The face, floating over any view' },
       { id: 'remote', kind: 'inspector', label: 'Remote', icon: 'i-carbon-mobile', hint: 'Control playback from your phone' },
       { id: 'headset', kind: 'inspector', label: 'Headset', icon: 'i-carbon-augmented-reality', hint: 'Watch in a VR headset; the device follows it' },
       { id: 'face', kind: 'inspector', label: 'Face', icon: 'i-carbon-face-wink', hint: 'The CYD face: what it shows and how it reacts' },

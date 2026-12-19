@@ -147,6 +147,10 @@ export default defineConfig({
         brand: {
           intiface: () => readFileSync(new URL('./src/assets/brands/intiface.svg', import.meta.url), 'utf8'),
         },
+        // playhound's own glyphs, drawn in currentColor like the carbon set.
+        app: {
+          kerfus: () => readFileSync(new URL('./src/assets/icons/kerfus.svg', import.meta.url), 'utf8'),
+        },
       },
     }),
     presetWebFonts({

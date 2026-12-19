@@ -47,7 +47,7 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
   <FloatingPanel
     id="kerfus"
     title="Kerfus"
-    icon="i-carbon-bot"
+    icon="i-app-kerfus"
     :size="{ w: 288, h: 144 }"
     :aspect="2"
     bare
