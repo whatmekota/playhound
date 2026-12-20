@@ -21,7 +21,7 @@ export { newer } from './storeMeta'
  * sources. A new one here reaches existing users once (see addNewDefaults):
  * one they removed stays removed.
  */
-export const DEFAULT_SOURCES = ['whatmekota/playmate', 'whatmekota/ph2gether', 'whatmekota/phbrowser', 'whatmekota/phthreads', 'whatmekota/phbeatbar', 'whatmekota/phstash', 'whatmekota/phvr', 'whatmekota/phpmv', 'whatmekota/phgacha', 'whatmekota/phsounds', 'whatmekota/phboard']
+export const DEFAULT_SOURCES = ['whatmekota/playmate', 'whatmekota/ph2gether', 'whatmekota/phbrowser', 'whatmekota/phthreads', 'whatmekota/phbeatbar', 'whatmekota/phstash', 'whatmekota/phvr', 'whatmekota/phpmv', 'whatmekota/phgacha', 'whatmekota/phsounds', 'whatmekota/phboard', 'whatmekota/phbridge', 'whatmekota/phtease']
 
 /** Plugins from this owner's repositories are playhound's own. */
 export const OFFICIAL_OWNER = 'whatmekota'

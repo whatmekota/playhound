@@ -32,6 +32,12 @@
       "added": "2026-12-16"
     }
   ],
-  "official": [],
+  "official": [
+    {
+      "repo": "whatmekota/phbridge",
+      "name": "Event bridge",
+      "added": "2026-12-20"
+    }
+  ],
   "trusted": []
 }
