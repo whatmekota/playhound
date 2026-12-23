@@ -3,7 +3,7 @@ import type { DesktopDisplay } from '~/lib/browserApi'
 import type { PlayerAction } from '~/lib/hotkeys'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import ThanksAfterVideo from '~/components/thanks/ThanksAfterVideo.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -56,8 +56,11 @@ import NowPlayingActions from './NowPlayingActions.vue'
 import PhoneStrip from './PhoneStrip.vue'
 import PictureSwitcher from './PictureSwitcher.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
-import SbsViewer from './SbsViewer.vue'
 import SubtitleText from './SubtitleText.vue'
+
+const props = defineProps<{ mini?: boolean }>()
+
+const emit = defineEmits<{ 'expand': [], 'close-mini': [] }>()
 
 /**
  * The video, and everything drawn over it.
@@ -71,8 +74,8 @@ import SubtitleText from './SubtitleText.vue'
  * Popped out, the whole element moves into the pop-out window (a Teleport
  * into that window's document) and draws a compact bar of its own there.
  */
-const props = defineProps<{ mini?: boolean }>()
-const emit = defineEmits<{ 'expand': [], 'close-mini': [] }>()
+// The VR view brings three.js with it: loaded when a VR video first shows, not with the app.
+const SbsViewer = defineAsyncComponent(() => import('./SbsViewer.vue'))
 
 const player = usePlayerStore()
 const playback = usePlaybackStore()
@@ -1465,17 +1468,17 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
       <ExternalPlaybackCard v-if="isExternal" :mini="isMini" />
 
       <!-- 180° viewer over the (hidden but live) video -->
-      <SbsViewer
-        v-if="vrView && hasMedia"
-        v-picture-fx
-        :video-el="videoEl"
-        :format="vrFormat(player.vrFormat)"
-        :eye="player.vrEye"
-        :layout="player.vrLayout"
-        class="inset-0 absolute z-[1]"
-        @click="onSbsClick"
-        @dblclick="onSbsDblClick"
-      />
+      <div v-if="vrView && hasMedia" v-picture-fx class="inset-0 absolute z-[1]">
+        <SbsViewer
+          :video-el="videoEl"
+          :format="vrFormat(player.vrFormat)"
+          :eye="player.vrEye"
+          :layout="player.vrLayout"
+          class="h-full w-full relative"
+          @click="onSbsClick"
+          @dblclick="onSbsDblClick"
+        />
+      </div>
 
       <!-- Gesture surface: click, double-click edges and centre -->
       <div
