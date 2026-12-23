@@ -25,6 +25,12 @@ const props = withDefaults(defineProps<{
   flush?: boolean
   /** The card's greatest height; any CSS length. */
   maxHeight?: string
+  /**
+   * The card is always its greatest height and the body does not scroll: the
+   * content fills it (flex-1 min-h-0) and scrolls its own panes. For dialogs
+   * with a side menu, such as Settings.
+   */
+  fill?: boolean
 }>(), { width: '480px', maxHeight: 'min(86vh, 900px)' })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -122,7 +128,7 @@ useAndroidBack(() => open.value, close)
         <div
           ref="card"
           class="ui-modal-card outline-none rounded-[var(--radius-xl)] bg-surface-850 flex flex-col max-w-full shadow-[var(--shadow-pop)] overflow-hidden"
-          :style="{ width, maxHeight }"
+          :style="{ width, maxHeight, height: fill ? maxHeight : undefined }"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="title && !$slots.header ? titleId : undefined"
@@ -153,7 +159,7 @@ useAndroidBack(() => open.value, close)
               <span class="i-carbon-close text-[16px]" />
             </button>
           </header>
-          <div class="scroll-y flex-1" :class="flush ? '' : 'px-5 pb-5'">
+          <div class="flex-1 min-h-0" :class="[fill ? 'flex flex-col overflow-hidden' : 'scroll-y', flush ? '' : 'px-5 pb-5']">
             <slot />
           </div>
           <footer v-if="$slots.footer" class="px-5 py-3 border-t border-edge bg-surface-900/50 flex shrink-0 gap-2 items-center justify-end">

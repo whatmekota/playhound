@@ -347,8 +347,8 @@ function runSetup() {
 </script>
 
 <template>
-  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="min(1040px, 92vw)" flush>
-    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'h-[min(758px,calc(86vh-62px))]'">
+  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="min(1040px, 92vw)" max-height="min(820px, 88vh)" :fill="!compact" flush>
+    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'flex-1 min-h-0'">
       <!-- Sections -->
       <nav
         ref="navEl"
