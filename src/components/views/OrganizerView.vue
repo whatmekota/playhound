@@ -537,7 +537,8 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
         <UiButton size="md" variant="ghost" icon="i-carbon-video-chat" @click="organizer.useLibraryFolder()">
           Use library folder
         </UiButton>
-        <UiButton size="md" :variant="organizer.hasRoot ? 'secondary' : 'primary'" icon="i-carbon-folder-open" @click="organizer.openFolder()">
+        <!-- With no folder yet the one main button is the one in the middle of the page. -->
+        <UiButton size="md" variant="secondary" icon="i-carbon-folder-open" @click="organizer.openFolder()">
           Open folder
         </UiButton>
       </div>
@@ -583,7 +584,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
           Use library folder
         </UiButton>
         <UiButton variant="primary" icon="i-carbon-folder-open" @click="organizer.openFolder()">
-          Choose folder
+          Open folder
         </UiButton>
       </UiEmpty>
     </div>
@@ -669,7 +670,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
               <span :class="allShownSelected ? 'i-carbon-checkbox-checked-filled' : shownSelected ? 'i-carbon-checkbox-indeterminate-filled' : 'i-carbon-checkbox'" class="block" />
             </button>
             <span class="flex-1">Name</span>
-            <span class="w-28 hidden lg:block">Modified</span>
+            <span class="w-28 hidden lg:block">{{ sort === 'largest' ? 'Size' : 'Modified' }}</span>
             <span class="w-40 hidden xl:block">Files</span>
             <span class="w-24">Status</span>
             <span class="w-16" />
@@ -747,7 +748,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                 </div>
 
                 <span v-tip="`${new Date(p.modified).toLocaleString()} · ${formatSize(p.size)}`" class="text-[11.5px] text-fg-muted num w-28 hidden lg:block">
-                  {{ formatDate(p.modified) }}
+                  {{ sort === 'largest' ? formatSize(p.size) : formatDate(p.modified) }}
                 </span>
 
                 <div class="text-[11.5px] text-fg-muted gap-1.5 w-40 hidden items-center xl:flex">
