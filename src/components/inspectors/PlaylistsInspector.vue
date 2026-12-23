@@ -217,7 +217,7 @@ function newPlaylist() {
               label="Play"
               size="xs"
               tip="left"
-              class="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+              class="reveal"
               @click.stop="quickPlay({ kind: 'list', id: p.id })"
             />
             <span class="i-carbon-chevron-right text-[13px] text-fg-faint shrink-0" />
@@ -251,7 +251,7 @@ function newPlaylist() {
             label="Play"
             size="xs"
             tip="left"
-            class="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            class="reveal"
             @click.stop="quickPlay({ kind: 'smart', id: s.id })"
           />
           <span class="i-carbon-chevron-right text-[13px] text-fg-faint shrink-0" />

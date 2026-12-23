@@ -254,7 +254,7 @@ function loopClip(c: Clip) {
             @blur="commitEdit"
           >
           <span v-else class="text-[12.5px] text-fg flex-1 min-w-0 truncate" @dblclick.stop="startEdit(b)">{{ b.label }}</span>
-          <span v-if="editingId !== b.id" class="opacity-0 flex shrink-0 gap-0.5 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <span v-if="editingId !== b.id" class="reveal flex shrink-0 gap-0.5">
             <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" @click.stop="startEdit(b)" />
             <UiIconButton icon="i-carbon-trash-can" label="Delete" size="xs" @click.stop="remove(b)" />
           </span>

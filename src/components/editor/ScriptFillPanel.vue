@@ -378,7 +378,7 @@ watch(() => [rateKind.value, isAt.value, f.value.ramp, !!errorText.value, fast.v
             </button>
             <div
               v-if="s.pattern && !s.pattern.builtin && renaming !== s.id"
-              class="opacity-0 flex transition-opacity right-0.5 top-0.5 absolute group-focus-within:opacity-100 group-hover:opacity-100"
+              class="reveal flex right-0.5 top-0.5 absolute"
             >
               <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" variant="solid" @click="startRename(s.pattern)" />
               <UiIconButton icon="i-carbon-trash-can" label="Delete" size="xs" variant="solid" @click="removePattern(s.pattern)" />

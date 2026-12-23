@@ -316,7 +316,7 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
               icon="i-carbon-close"
               label="Remove"
               size="xs"
-              class="opacity-0 shrink-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              class="reveal shrink-0"
               @click.stop="removeUpcoming(item, i)"
             />
           </div>

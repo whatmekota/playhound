@@ -1774,7 +1774,7 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
                 label="Preset actions"
                 size="xs"
                 :active="open"
-                class="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                class="reveal"
                 :class="open ? '!opacity-100' : ''"
                 @click="toggle"
               />
