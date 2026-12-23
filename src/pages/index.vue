@@ -106,6 +106,8 @@ defineOptions({ name: 'IndexPage' })
 
 /** How long the device config rests before it is saved (as the Device panel had it). */
 const DEVICE_SAVE_MS = 250
+/** How long the player box keeps its transition after a full ↔ mini change: a little over --dur-slow. */
+const MORPH_MS = 420
 
 // The Android app's device picker and session service: its own chunk, never loaded elsewhere.
 const AndroidDevices = isAndroidApp ? defineAsyncComponent(() => import('~/components/shell/AndroidDevices.vue')) : null
@@ -316,6 +318,23 @@ watch(() => playback.trackSeq, () => (miniDismissed.value = false))
 watch(() => ui.onPlayer, on => on && (miniDismissed.value = false))
 
 const mini = computed(() => !ui.onPlayer && !phoneFs.value)
+/**
+ * The box glides only between the full player and the mini one. The rest of
+ * the time it has to sit exactly on the stage: a drawer opening, the window
+ * or the script editor being resized give it a new size every frame, and a
+ * transition would have the video chase each of them.
+ */
+const morphing = ref(false)
+let morphTimer: ReturnType<typeof setTimeout> | undefined
+watch(mini, () => {
+  // Nothing to glide from before the stage has been measured.
+  if (!stageSize.value.w)
+    return
+  morphing.value = true
+  clearTimeout(morphTimer)
+  morphTimer = setTimeout(() => (morphing.value = false), MORPH_MS)
+})
+onBeforeUnmount(() => clearTimeout(morphTimer))
 
 /** The script editor, docked under the video on the player view. */
 const editorShown = computed(() => scriptEdit.open && ui.onPlayer)
@@ -340,6 +359,9 @@ const showingExternalOwner = computed(() => ui.view === 'plugin' && !!playback.e
 const playerVisible = computed(() => ui.onPlayer || (!!player.videoUrl && !showingExternalOwner.value && !miniDismissed.value && !popout.active.value))
 
 const MINI_W = 352
+/** On a narrow stage the mini player is smaller, to cover less of the view under it. */
+const MINI_W_NARROW = 280
+const MINI_NARROW_BELOW = 1200
 const MINI_MARGIN = 16
 /** On a phone the mini player is smaller, and clear of the bottom bar's sheet edge. */
 const MINI_W_COMPACT = 220
@@ -353,10 +375,18 @@ const playerBox = computed(() => {
   // may not be decoded.
   if (compact.value)
     return { left: 0, top: 0, width: 1, height: 1, radius: 0, hidden: true }
-  const mw = compact.value ? Math.min(MINI_W_COMPACT, w * 0.6) : Math.min(MINI_W, Math.max(200, w * 0.4))
+  const mw = compact.value ? Math.min(MINI_W_COMPACT, w * 0.6) : Math.min(w < MINI_NARROW_BELOW ? MINI_W_NARROW : MINI_W, Math.max(200, w * 0.4))
   const mh = mw * 9 / 16
   return { left: w - mw - MINI_MARGIN, top: h - mh - MINI_MARGIN, width: mw, height: mh, radius: 14 }
 })
+
+// What other parts of the page go by, on <html>: `ph-mini` while the mini
+// player is on screen (toasts keep clear of it), `ph-playing` while something
+// plays (full-window backdrops drop their blur over a moving picture).
+const miniShown = computed(() => mini.value && playerVisible.value && !playerBox.value.hidden)
+watchEffect(() => document.documentElement.classList.toggle('ph-mini', miniShown.value))
+watchEffect(() => document.documentElement.classList.toggle('ph-playing', player.isPlaying))
+onBeforeUnmount(() => document.documentElement.classList.remove('ph-mini', 'ph-playing'))
 
 function closeMini() {
   playback.pause()
@@ -651,7 +681,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
         <div
           v-show="playerVisible"
           class="player-box bg-black absolute z-10 overflow-hidden"
-          :class="[mini && !playerBox.hidden ? 'shadow-[var(--shadow-lg)] ring-1 ring-edge-strong' : '', playerBox.hidden ? 'opacity-0 pointer-events-none' : '']"
+          :class="[mini && !playerBox.hidden ? 'shadow-[var(--shadow-lg)] ring-1 ring-edge-strong' : '', playerBox.hidden ? 'opacity-0 pointer-events-none' : '', morphing ? 'is-morphing' : '']"
           :style="{
             left: `${playerBox.left}px`,
             top: `${playerBox.top}px`,
@@ -761,7 +791,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 </template>
 
 <style scoped>
-.player-box {
+.player-box.is-morphing {
   transition:
     left var(--dur-slow) var(--ease-out),
     top var(--dur-slow) var(--ease-out),
