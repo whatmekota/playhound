@@ -206,6 +206,10 @@ watch([section, () => ui.settingsOpen, compact], () => {
     void nextTick(() => navEl.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 })
 
+// Each section starts at its top, not where the last one was left.
+const scrollEl = ref<HTMLElement | null>(null)
+watch(section, () => scrollEl.value && (scrollEl.value.scrollTop = 0), { flush: 'post' })
+
 // ─── Safety ──────────────────────────────────────────────────────────────────
 const IDLE_OPTIONS = [
   { value: 0, label: 'Never' },
@@ -359,13 +363,13 @@ function runSetup() {
 </script>
 
 <template>
-  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="780px" flush>
-    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'h-[min(560px,70vh)]'">
+  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="min(1040px, 92vw)" flush>
+    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'h-[min(758px,calc(86vh-62px))]'">
       <!-- Sections -->
       <nav
         ref="navEl"
         class="p-2 bg-surface-900/40 flex shrink-0 gap-0.5"
-        :class="compact ? 'border-b border-edge overflow-x-auto' : 'border-r border-edge flex-col w-[184px]'"
+        :class="compact ? 'border-b border-edge overflow-x-auto' : 'border-r border-edge flex-col w-[200px] scroll-y'"
         aria-label="Settings sections"
       >
         <button
@@ -383,8 +387,8 @@ function runSetup() {
       </nav>
 
       <!-- Content -->
-      <div class="scroll-y flex-1 min-h-0 min-w-0" :class="compact ? 'px-4 py-4' : 'px-6 py-5'">
-        <Transition name="t-view" mode="out-in">
+      <div ref="scrollEl" class="scroll-y flex-1 min-h-0 min-w-0" :class="compact ? 'px-4 py-4' : 'px-6 py-5'">
+        <Transition name="t-swap" mode="out-in">
           <div :key="section" class="flex flex-col gap-5">
             <h3 class="text-[15px] text-fg font-semibold m-0">
               {{ current.label }}
