@@ -13,7 +13,6 @@ import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
 import { ensureThumb } from '~/lib/thumbs'
-import { formatTime } from '~/lib/time'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -59,9 +58,6 @@ const title = computed(() => {
   const name = player.videoPath?.split(/[\\/]/).pop() ?? ''
   return name.replace(/\.[^.]+$/, '')
 })
-
-const elapsed = computed(() => formatTime(player.currentTime, '0:00'))
-const remaining = computed(() => `-${formatTime(Math.max(0, player.videoDuration - player.currentTime), '0:00')}`)
 
 /**
  * Sideways on the player, the bar lies over the video and fades with its
@@ -206,7 +202,7 @@ function toggleControls() {
           </span>
           <span class="min-w-0">
             <span class="text-[13px] text-fg leading-tight font-medium block truncate">{{ title }}</span>
-            <span class="text-[11.5px] text-fg-faint num mt-0.5 block">{{ elapsed }} / {{ formatTime(player.videoDuration, '0:00') }}</span>
+            <span class="text-[11.5px] text-fg-faint num mt-0.5 block"><PlayerClock part="elapsed" /> / <PlayerClock part="duration" /></span>
           </span>
         </button>
         <button type="button" class="cd-btn cd-play" :aria-label="player.isPlaying ? 'Pause' : 'Play'" @click="playback.togglePlay()">
@@ -224,9 +220,9 @@ function toggleControls() {
       <div v-if="!rail" class="px-3 pt-2.5">
         <FunscriptTimeline class="h-10" :heatmap="heatmap" />
         <div class="text-[12px] mt-1 flex gap-2 items-center justify-between">
-          <span class="text-fg num shrink-0">{{ elapsed }}</span>
+          <PlayerClock part="elapsed" class="text-fg num shrink-0" />
           <span v-if="currentChapter" class="text-[11.5px] text-fg-muted text-center min-w-0 truncate">{{ currentChapter.name }}</span>
-          <span class="text-fg-muted num shrink-0">{{ remaining }}</span>
+          <PlayerClock part="remaining" class="text-fg-muted num shrink-0" />
         </div>
       </div>
 
@@ -250,9 +246,9 @@ function toggleControls() {
 
         <!-- Sideways: the timeline between the transport and the rest -->
         <div v-if="rail" class="flex flex-1 gap-2 min-w-0 items-center">
-          <span class="text-[12px] text-fg num shrink-0">{{ elapsed }}</span>
+          <PlayerClock part="elapsed" class="text-[12px] text-fg num shrink-0" />
           <FunscriptTimeline class="flex-1 h-9 min-w-0" :heatmap="heatmap" />
-          <span class="text-[12px] text-fg-muted num shrink-0">{{ remaining }}</span>
+          <PlayerClock part="remaining" class="text-[12px] text-fg-muted num shrink-0" />
         </div>
 
         <div class="cd-side justify-end">

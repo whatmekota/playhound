@@ -3,7 +3,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
 import type { DockItem } from '~/lib/playerControls'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, defineComponent, h, nextTick, onUpdated, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -49,6 +49,7 @@ import { useUiStore } from '~/stores/uiStore'
 import EdgeBadge from './EdgeBadge.vue'
 import FunscriptTimeline from './FunscriptTimeline.vue'
 import LoopControls from './LoopControls.vue'
+import PlayerClock from './PlayerClock.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import ScriptOffsetControl from './ScriptOffsetControl.vue'
 import ScrubPreview from './ScrubPreview.vue'
@@ -124,11 +125,6 @@ const title = computed(() => {
 const axes = computed(() => [...new Set(scriptStore.activeScripts.map(s => s.channel))])
 // A running programme always has a next clip.
 const canNext = computed(() => !!playback.takeover || queue.hasNext || director.enabled.value)
-
-// Computed strings only notify when the text changes, so the dock re-renders
-// once a second rather than on every timeupdate.
-const timeText = computed(() => formatTime(player.currentTime, '0:00'))
-const durationText = computed(() => formatTime(player.videoDuration, '0:00'))
 
 // ─── Thumbnail ───────────────────────────────────────────────────────────────
 const thumb = ref<string | null>(null)
@@ -274,11 +270,22 @@ const scrubX = ref(0)
 const scrubbing = ref(false)
 const scrubW = useElementSize(scrubEl).width
 
+/** The second the slim bar last said to a screen reader: written when it changes, not through a render. */
+let scrubSaid = ''
 const { redraw: redrawScrub } = useSmoothPlayhead((t) => {
-  if (scrubbing.value)
+  const el = scrubEl.value
+  if (!el)
     return
   const d = player.videoDuration
-  scrubEl.value?.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
+  const said = `${Math.floor(t)}/${Math.round(d)}`
+  if (said !== scrubSaid || !el.hasAttribute('aria-valuetext')) {
+    scrubSaid = said
+    el.setAttribute('aria-valuenow', String(Math.floor(t)))
+    el.setAttribute('aria-valuetext', `${formatTime(t, '0:00')} of ${formatTime(d, '0:00')}`)
+  }
+  if (scrubbing.value)
+    return
+  el.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
 })
 watch(scrubEl, el => el && redrawScrub())
 
@@ -376,11 +383,56 @@ function overflows(el: HTMLElement) {
 }
 function checkFit() {
   const el = rightEl.value
-  if (el && level.value < 3 && overflows(el))
+  if (el && level.value < 3 && overflows(el)) {
     squeeze.value++
+    return true
+  }
+  return false
 }
-onUpdated(checkFit)
 watch(level, () => nextTick(checkFit))
+/**
+ * And whenever what is on the right changes: a control coming or going, or
+ * one of them growing (a recording's chip, an edge's countdown). Looked at
+ * once, at the next frame, where the layout is worked out anyway; measuring
+ * after every render of the dock made the browser lay it out twice each time.
+ */
+let fitFrame = 0
+function fitSoon() {
+  if (fitFrame)
+    return
+  fitFrame = requestAnimationFrame(async () => {
+    // Each fold changes the row, so look again before the frame is painted.
+    for (let i = 0; i < 3 && checkFit(); i++)
+      await nextTick()
+    fitFrame = 0
+  })
+}
+let fitSizes: ResizeObserver | null = null
+let fitKids: MutationObserver | null = null
+function watchKids(el: HTMLElement) {
+  fitSizes?.disconnect()
+  for (const kid of el.children)
+    fitSizes?.observe(kid)
+}
+watch(rightEl, (el) => {
+  fitSizes?.disconnect()
+  fitKids?.disconnect()
+  fitSizes = fitKids = null
+  if (!el || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined')
+    return
+  fitSizes = new ResizeObserver(fitSoon)
+  fitKids = new MutationObserver(() => {
+    watchKids(el)
+    fitSoon()
+  })
+  fitKids.observe(el, { childList: true })
+  watchKids(el)
+}, { immediate: true, flush: 'post' })
+onBeforeUnmount(() => {
+  fitSizes?.disconnect()
+  fitKids?.disconnect()
+  cancelAnimationFrame(fitFrame)
+})
 const showTools = computed(() => level.value === 0)
 const showStatus = computed(() => level.value <= 1)
 const showVolumeSlider = computed(() => level.value <= 2)
@@ -433,7 +485,6 @@ function onDockMenu(e: MouseEvent) {
       aria-label="Seek"
       :aria-valuemin="0"
       :aria-valuemax="Math.round(player.videoDuration)"
-      :aria-valuetext="`${timeText} of ${durationText}`"
       @pointerdown="onScrubDown"
       @pointermove="onScrubMove"
       @pointerup="onScrubUp"
@@ -681,7 +732,7 @@ function onDockMenu(e: MouseEvent) {
 
       <!-- ═══ Transport ═══ -->
       <div class="flex gap-1 items-center">
-        <span class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'">{{ timeText }}</span>
+        <PlayerClock part="elapsed" class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'" />
         <UiIconButton
           v-if="!stage && showModes && show('shuffle')"
           icon="i-carbon-shuffle"
@@ -711,7 +762,7 @@ function onDockMenu(e: MouseEvent) {
           :active="queue.repeatMode !== 'off'"
           @click="playback.cycleRepeat()"
         />
-        <span class="text-[11.5px] text-fg-faint num w-12" :class="hasTrack ? '' : 'opacity-0'">{{ durationText }}</span>
+        <PlayerClock part="duration" class="text-[11.5px] text-fg-faint num w-12" :class="hasTrack ? '' : 'opacity-0'" />
       </div>
 
       <!-- ═══ Tools and status ═══ -->

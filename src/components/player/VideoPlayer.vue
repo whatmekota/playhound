@@ -55,6 +55,7 @@ import FunscriptTimeline from './FunscriptTimeline.vue'
 import NowPlayingActions from './NowPlayingActions.vue'
 import PhoneStrip from './PhoneStrip.vue'
 import PictureSwitcher from './PictureSwitcher.vue'
+import PlayerClock from './PlayerClock.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import SubtitleText from './SubtitleText.vue'
 
@@ -1292,9 +1293,6 @@ const volumeModel = computed({
   set: (v: number) => setVolume(v),
 })
 
-const timeText = computed(() => formatTime(player.currentTime, '0:00'))
-const durationText = computed(() => formatTime(player.videoDuration, '0:00'))
-
 // ─── Mini progress line ──────────────────────────────────────────────────────
 const miniBar = ref<HTMLElement | null>(null)
 const { redraw: redrawMiniBar } = useSmoothPlayhead((t) => {
@@ -1744,7 +1742,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               </div>
 
               <span class="text-[12.5px] text-white/85 num ml-2">
-                {{ timeText }} <span class="text-white/45">/ {{ durationText }}</span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="duration" /></span>
               </span>
 
               <div v-if="chapters.length > 1" class="ml-3 flex gap-0.5 min-w-0 items-center">
@@ -1970,7 +1968,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <PlayPauseIcon :playing="player.isPlaying" />
               </button>
               <span class="text-[11.5px] text-white/85 num ml-1.5 min-w-0 truncate">
-                {{ timeText }} <span class="text-white/45">/ {{ durationText }}</span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="duration" /></span>
               </span>
               <div class="flex-1" />
               <UiIconButton
