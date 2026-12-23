@@ -16,7 +16,7 @@
   --surface-200: #dcdce2;
   --text: #f3f3f6;
   --text-muted: rgba(243, 243, 246, 0.62);
-  --text-faint: rgba(243, 243, 246, 0.36);
+  --text-faint: rgba(243, 243, 246, 0.48);
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.13);
   --accent: #d946ef;
@@ -24,6 +24,9 @@
   --accent-light: #f0abfc;
   --accent-soft: rgba(217, 70, 239, 0.16);
   --accent-contrast: #ffffff;
+  /* Filled controls with text on them (primary button, solid badge): white on
+     --accent is 3.5:1 in this theme, so the fill is a step darker. */
+  --accent-fill: #c026d3;
   --ok: #34d399;
   --warn: #fbbf24;
   --danger: #f43f5e;
@@ -45,7 +48,7 @@
   --surface-200: #e5e5ea;
   --text: #17171c;
   --text-muted: rgba(23, 23, 28, 0.64);
-  --text-faint: rgba(23, 23, 28, 0.42);
+  --text-faint: rgba(23, 23, 28, 0.6);
   --border: rgba(23, 23, 28, 0.09);
   --border-strong: rgba(23, 23, 28, 0.16);
   --accent: #a21caf;
@@ -53,10 +56,11 @@
   --accent-light: #a21caf;
   --accent-soft: rgba(162, 28, 175, 0.12);
   --accent-contrast: #ffffff;
-  --ok: #059669;
-  --warn: #d97706;
-  --danger: #e11d48;
-  --info: #0d9488;
+  --accent-fill: var(--accent);
+  --ok: #047857;
+  --warn: #b45309;
+  --danger: #be123c;
+  --info: #0f766e;
   --scrollbar: #c8c8d0;
   --shadow-color: 240 10% 30%;
   --glass: rgba(255, 255, 255, 0.78);
@@ -75,7 +79,7 @@
   --surface-200: #a6adc8;
   --text: #cdd6f4;
   --text-muted: #a6adc8;
-  --text-faint: #7f849c;
+  --text-faint: #8b90a8;
   --border: rgba(205, 214, 244, 0.08);
   --border-strong: rgba(205, 214, 244, 0.15);
   --accent: #cba6f7;
@@ -83,6 +87,7 @@
   --accent-light: #f5c2e7;
   --accent-soft: rgba(203, 166, 247, 0.16);
   --accent-contrast: #1e1e2e;
+  --accent-fill: var(--accent);
   --ok: #a6e3a1;
   --warn: #f9e2af;
   --danger: #f38ba8;
@@ -104,7 +109,7 @@
   --surface-200: #c8c8c2;
   --text: #f8f8f2;
   --text-muted: #b6bde0;
-  --text-faint: #6f7cb0;
+  --text-faint: #8a95c4;
   --border: rgba(248, 248, 242, 0.08);
   --border-strong: rgba(248, 248, 242, 0.15);
   --accent: #ff79c6;
@@ -112,39 +117,84 @@
   --accent-light: #bd93f9;
   --accent-soft: rgba(255, 121, 198, 0.16);
   --accent-contrast: #1f2029;
+  --accent-fill: var(--accent);
   --ok: #50fa7b;
   --warn: #f1fa8c;
-  --danger: #ff5555;
+  --danger: #ff6e6e;
   --info: #8be9fd;
   --scrollbar: #44475a;
   --shadow-color: 235 20% 5%;
   --glass: rgba(38, 40, 51, 0.78);
 }
 
+/* A colour of the user's own (Settings → Appearance; src/lib/appearance.ts sets
+   --accent-user and --accent-user-contrast inline on <html>). It replaces the
+   theme's accent everywhere; a subtree with its own data-theme (the theme
+   previews) keeps that theme's. */
+html[data-accent] {
+  --accent: var(--accent-user);
+  --accent-strong: color-mix(in oklab, var(--accent-user) 84%, black);
+  --accent-light: color-mix(in oklab, var(--accent-user) 62%, white);
+  --accent-soft: color-mix(in srgb, var(--accent-user) 16%, transparent);
+  --accent-contrast: var(--accent-user-contrast);
+  --accent-fill: var(--accent-user);
+}
+html[data-theme='light'][data-accent] {
+  --accent-light: var(--accent-user);
+}
+
 /* Theme-independent tokens */
 :root {
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  /* Corners: Settings → Appearance scales all five (Sharp 0.4, Round 1.5). */
+  --radius-xs: calc(4px * var(--radius-scale, 1));
+  --radius-sm: calc(6px * var(--radius-scale, 1));
+  --radius-md: calc(10px * var(--radius-scale, 1));
+  --radius-lg: calc(14px * var(--radius-scale, 1));
+  --radius-xl: calc(20px * var(--radius-scale, 1));
 
+  /* Motion. --motion scales every duration and --shift every distance, so the
+     animation level (html[data-motion], below) reaches all of it at once. */
+  --motion: 1;
+  --shift: 1;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* exits */
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --dur-fast: 120ms;
-  --dur: 200ms;
-  --dur-slow: 360ms;
+  --dur-exit: calc(100ms * var(--motion));
+  --dur-fast: calc(120ms * var(--motion));
+  --dur: calc(200ms * var(--motion));
+  --dur-slow: calc(360ms * var(--motion));
 
   --shadow-sm: 0 1px 2px hsl(var(--shadow-color) / 0.25);
   --shadow-md: 0 4px 12px -2px hsl(var(--shadow-color) / 0.35), 0 1px 3px hsl(var(--shadow-color) / 0.2);
   --shadow-lg: 0 18px 48px -12px hsl(var(--shadow-color) / 0.55), 0 4px 12px -4px hsl(var(--shadow-color) / 0.3);
   --shadow-pop: 0 0 0 1px var(--border-strong), var(--shadow-lg);
 
+  /* The tint behind a dialog, the palette, a phone sheet, the drop target;
+     the stronger one where there is no blur to help (see .ui-backdrop). */
+  --scrim: rgb(0 0 0 / 0.55);
+  --scrim-strong: rgb(0 0 0 / 0.68);
+  /* Drawn over the picture: the same in every theme, never a theme token. */
+  --on-video: #fff;
+  --accent-on-video: #f0abfc;
+
   /* Shell metrics, read by the shell and by views that need to line up with it. */
   --nav-w: 60px;
+  --nav-w-open: 196px;
   --rail-w: 48px;
   --dock-h: 76px;
+}
+html[data-radius='sharp'] {
+  --radius-scale: 0.4;
+}
+html[data-radius='round'] {
+  --radius-scale: 1.5;
+}
+/* Animation level "Subtle": shorter, fades only, no travel and no spring. */
+html[data-motion='subtle'] {
+  --motion: 0.6;
+  --shift: 0;
+  --ease-spring: var(--ease-out);
 }
 
 /* ══ Base ═════════════════════════════════════════════════════════════════════ */
@@ -381,6 +431,9 @@ input[type='number']::-webkit-inner-spin-button {
 .t-pop-leave-active,
 .t-modal-leave-active,
 .t-slide-up-leave-active,
+.t-toast-leave-active,
+.t-swap-leave-active,
+.t-sheet-leave-active,
 .t-view-leave-active {
   pointer-events: none;
 }
@@ -403,13 +456,15 @@ input[type='number']::-webkit-inner-spin-button {
 }
 .t-pop-leave-active {
   transition:
-    opacity 90ms ease-in,
-    transform 90ms ease-in;
+    opacity var(--dur-exit) var(--ease-in),
+    transform var(--dur-exit) var(--ease-in);
 }
 .t-pop-enter-from,
 .t-pop-leave-to {
   opacity: 0;
-  transform: scale(0.96) translateY(var(--pop-dy, 4px));
+  /* --pop-dx / --pop-dy: where it comes from, set by UiPopover per placement. */
+  transform: scale(calc(1 - 0.04 * var(--shift)))
+    translate(calc(var(--pop-dx, 0px) * var(--shift)), calc(var(--pop-dy, 4px) * var(--shift)));
 }
 
 /* t-modal — dialogs: backdrop fades, card rises */
@@ -427,7 +482,7 @@ input[type='number']::-webkit-inner-spin-button {
 }
 .t-modal-enter-from .ui-modal-card,
 .t-modal-leave-to .ui-modal-card {
-  transform: translateY(12px) scale(0.98);
+  transform: translateY(calc(12px * var(--shift))) scale(calc(1 - 0.02 * var(--shift)));
 }
 
 /* t-slide-up — toasts, cards entering from below */
@@ -438,16 +493,87 @@ input[type='number']::-webkit-inner-spin-button {
 }
 .t-slide-up-leave-active {
   transition:
-    opacity var(--dur-fast) ease-in,
-    transform var(--dur-fast) ease-in;
+    opacity var(--dur-fast) var(--ease-in),
+    transform var(--dur-fast) var(--ease-in);
 }
 .t-slide-up-enter-from {
   opacity: 0;
-  transform: translateY(12px);
+  transform: translateY(calc(12px * var(--shift)));
 }
 .t-slide-up-leave-to {
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
+  transform: translateY(calc(6px * var(--shift))) scale(calc(1 - 0.02 * var(--shift)));
+}
+
+/* t-toast — the toast stack (TransitionGroup): t-slide-up, and the ones that
+   stay glide to their new place while the leaving one steps out of the flow. */
+.t-toast-enter-active {
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+}
+.t-toast-leave-active {
+  transition:
+    opacity var(--dur-fast) var(--ease-in),
+    transform var(--dur-fast) var(--ease-in);
+  position: absolute;
+}
+.t-toast-move {
+  transition: transform var(--dur) var(--ease-out);
+}
+.t-toast-enter-from {
+  opacity: 0;
+  transform: translateY(calc(12px * var(--shift)));
+}
+.t-toast-leave-to {
+  opacity: 0;
+  transform: translateY(calc(6px * var(--shift))) scale(calc(1 - 0.02 * var(--shift)));
+}
+
+/* t-swap — content replaced in place (an inspector, a tab's panel, a settings
+   section), with mode="out-in": a quick fade out, then in with a small rise. */
+.t-swap-enter-active {
+  transition:
+    opacity calc(160ms * var(--motion)) var(--ease-out),
+    transform calc(160ms * var(--motion)) var(--ease-out);
+}
+.t-swap-leave-active {
+  transition: opacity calc(80ms * var(--motion)) var(--ease-in);
+}
+.t-swap-enter-from {
+  opacity: 0;
+  transform: translateY(calc(4px * var(--shift)));
+}
+.t-swap-leave-to {
+  opacity: 0;
+}
+
+/* t-sheet — a phone sheet: on the backdrop element; it fades while the
+   .mobile-sheet inside slides up from the bottom bar (in from the right when
+   the phone is held sideways). */
+.t-sheet-enter-active {
+  transition: opacity var(--dur) var(--ease-out);
+}
+.t-sheet-leave-active {
+  transition: opacity var(--dur-fast) var(--ease-in);
+}
+.t-sheet-enter-active .mobile-sheet {
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+.t-sheet-leave-active .mobile-sheet {
+  transition: transform var(--dur-fast) var(--ease-in);
+}
+.t-sheet-enter-from,
+.t-sheet-leave-to {
+  opacity: 0;
+}
+.t-sheet-enter-from .mobile-sheet,
+.t-sheet-leave-to .mobile-sheet {
+  transform: translateY(calc(100% * var(--shift)));
+}
+.ph-rail .t-sheet-enter-from .mobile-sheet,
+.ph-rail .t-sheet-leave-to .mobile-sheet {
+  transform: translateX(calc(100% * var(--shift)));
 }
 
 /* t-slide-right — drawers and panels docked on the right */
@@ -460,7 +586,7 @@ input[type='number']::-webkit-inner-spin-button {
 .t-slide-right-enter-from,
 .t-slide-right-leave-to {
   opacity: 0;
-  transform: translateX(16px);
+  transform: translateX(calc(16px * var(--shift)));
 }
 
 /* t-view — switching the main stage between views */
@@ -470,11 +596,11 @@ input[type='number']::-webkit-inner-spin-button {
     transform var(--dur-slow) var(--ease-out);
 }
 .t-view-leave-active {
-  transition: opacity 100ms ease-in;
+  transition: opacity var(--dur-exit) var(--ease-in);
 }
 .t-view-enter-from {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(calc(6px * var(--shift)));
 }
 .t-view-leave-to {
   opacity: 0;
@@ -491,15 +617,15 @@ input[type='number']::-webkit-inner-spin-button {
 }
 .t-list-leave-active {
   transition:
-    opacity var(--dur-fast) ease-in,
-    transform var(--dur-fast) ease-in;
+    opacity var(--dur-fast) var(--ease-in),
+    transform var(--dur-fast) var(--ease-in);
   position: absolute;
   width: 100%;
 }
 .t-list-enter-from,
 .t-list-leave-to {
   opacity: 0;
-  transform: translateX(-8px);
+  transform: translateX(calc(-8px * var(--shift)));
 }
 
 /* t-collapse — height reveal for sections (UiSection drives max-height) */
@@ -529,13 +655,13 @@ input[type='number']::-webkit-inner-spin-button {
 @keyframes ph-rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(calc(8px * var(--shift, 1)));
   }
 }
 @keyframes ph-scale-in {
   from {
     opacity: 0;
-    transform: scale(0.94);
+    transform: scale(calc(1 - 0.06 * var(--shift, 1)));
   }
 }
 @keyframes ph-shimmer {
@@ -584,13 +710,107 @@ html.ph-video-solo body *:not(.ph-solo-keep, .ph-solo-keep *) {
   animation: ph-shimmer 1.6s linear infinite;
 }
 
-/* ══ Motion preferences ═══════════════════════════════════════════════════════ */
+/* ══ Helpers that go with the shortcuts in uno.config.ts ═════════════════════ */
+
+/* The focus ring, for scoped styles (the `focusable` shortcut draws the same). */
+.focus-ring {
+  outline: none;
+}
+.focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* `reveal`: an action that shows while its `group` is hovered or holds the
+   focus. Nothing hovers on a touch screen or in the phone layout: shown. */
+@media (hover: none) {
+  .reveal {
+    opacity: 1;
+  }
+}
+.ph-compact .reveal {
+  opacity: 1;
+}
+
+/* ══ Frosted glass ════════════════════════════════════════════════════════════ */
+
+/* What dims the whole window behind a dialog, the palette or a drop target.
+   Blurred, except while a video plays: then the GPU would blur the whole
+   window again on every frame, so the tint does the work alone. */
+.ui-backdrop {
+  background-color: var(--scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.ph-playing .ui-backdrop,
+[data-glass='off'] .ui-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--scrim-strong);
+}
+
+/*
+ * No frosted glass: always in the Android app (html.ph-android), and where
+ * Settings → Appearance has it switched off (html[data-glass='off']).
+ *
+ * A backdrop-filter has the GPU blur what is behind its surface again each
+ * time that changes: over a playing video, every frame, for every surface
+ * over it (the player's buttons, menus, sheet and readouts, the phone's
+ * player bar and quick buttons, badges, a dialog's backdrop). A tester's
+ * phone (Qualcomm Adreno) had its GPU driver crash in the WebView while a
+ * video played. So there each frosted surface gets its own colour, nearly
+ * solid, and what's written on it reads as well as on the blur. A surface
+ * blurred in its component's own styles gets its fill there (`.ph-android …`).
+ */
+:is(.ph-android, [data-glass='off']) *,
+:is(.ph-android, [data-glass='off']) ::before,
+:is(.ph-android, [data-glass='off']) ::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Black glass over the picture: the player's buttons, menus, sheet, cards
+   and readouts, the edge badge, the wall's tile bars. A dimmer over the
+   whole screen behind a dialog (inset-0) has nothing on it and keeps its tint. */
+:is(.ph-android, [data-glass='off']) [class*='backdrop-blur'][class*='bg-black/']:not(.inset-0) {
+  background-color: rgb(0 0 0 / 0.86);
+}
+/* In the theme's colours: the wall's and slideshow's panels, the Organizer's header. */
+:is(.ph-android, [data-glass='off']) [class*='backdrop-blur'][class*='bg-surface-900/'] {
+  background-color: var(--bg-900);
+}
+:is(.ph-android, [data-glass='off']) [class*='backdrop-blur'][class*='bg-surface-950/'] {
+  background-color: var(--bg-base);
+}
+/* The glass shortcut (uno.config.ts): its colour laid twice, about 92% where it was 75%. */
+:is(.ph-android, [data-glass='off']) .glass {
+  background-image: linear-gradient(var(--glass), var(--glass));
+}
+
+/* ══ Motion preferences ═══════════════════════════════════════════════════════
+   The animation level is on <html data-motion> (Settings → Appearance):
+   system = the OS decides, full = animate whatever the OS says, subtle (above),
+   off = nothing moves. What says "still working" keeps moving at every level:
+   .keep-motion (spinners, a loading ring, an indeterminate progress bar). */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
+  html:not([data-motion='full'], [data-motion='subtle'])
+    *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *),
+  html:not([data-motion='full'], [data-motion='subtle'])
+    *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *)::before,
+  html:not([data-motion='full'], [data-motion='subtle'])
+    *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *)::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
   }
+}
+html[data-motion='off'] *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *),
+html[data-motion='off'] *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *)::before,
+html[data-motion='off'] *:not(.keep-motion, .keep-motion *, .ph-spinner, .ph-progress > *)::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
 }
