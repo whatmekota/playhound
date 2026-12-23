@@ -523,6 +523,23 @@ const steerGraph = computed(() => {
 // The status line and its tones are useDeviceConnect's.
 const live = computed(() => status.value.tone === 'ok' || status.value.tone === 'info')
 
+/** Which links are up, whatever tab is being looked at: each gets a dot on its segment. */
+const linksUp = computed(() => TRANSPORTS.value.map(t => t.value === 'serial'
+  ? device.serialUp || net.status.value !== 'idle'
+  : t.value === 'buttplug'
+    ? bp.connected.value
+    : t.value === 'handy' ? handy.connected.value : ofs.state.value.players.length > 0))
+
+// The moment a link comes up or is lost: one ring around the tile, or one short shake.
+// Only on a change seen here, never for the state the panel opens in.
+const moment = ref<{ kind: 'up' | 'lost', n: number } | null>(null)
+watch(() => status.value.tone, (tone, was) => {
+  if (tone === 'ok' && was !== 'ok')
+    moment.value = { kind: 'up', n: (moment.value?.n ?? 0) + 1 }
+  else if (tone === 'danger' && was !== 'danger')
+    moment.value = { kind: 'lost', n: (moment.value?.n ?? 0) + 1 }
+})
+
 // ─── Axes ─────────────────────────────────────────────────────────────────────
 const axesOpen = useSectionOpen('device', 'axes', true)
 const expanded = ref<string | null>(null)
@@ -740,7 +757,12 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
       />
 
       <div class="flex gap-3 items-center relative">
-        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors relative duration-300" :class="TILE[status.tone]">
+        <div
+          class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors relative duration-300"
+          :class="[TILE[status.tone], moment?.kind === 'lost' ? 'conn-shake' : '']"
+          @animationend.self="moment = null"
+        >
+          <span v-if="moment?.kind === 'up'" :key="moment.n" class="conn-ring" aria-hidden="true" @animationend="moment = null" />
           <span :class="TRANSPORT_ICON[transport]" class="text-[19px]" />
           <span
             class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5"
@@ -762,7 +784,7 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
         </UiButton>
       </div>
 
-      <UiSegmented v-model="transport" :options="TRANSPORTS" block class="relative" />
+      <UiSegmented v-model="transport" :options="TRANSPORTS" block class="tp relative" :class="linksUp.map((up, i) => up ? `tp-up-${i + 1}` : '')" />
 
       <Transition name="t-fade" mode="out-in">
         <!-- TCode over the network -->
@@ -1845,6 +1867,55 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
   }
   52% {
     transform: scale(1);
+  }
+}
+
+/* A link that is up has a dot on its segment, whichever one is selected. */
+.tp.tp-up-1 :deep([data-seg]:nth-of-type(1))::after,
+.tp.tp-up-2 :deep([data-seg]:nth-of-type(2))::after,
+.tp.tp-up-3 :deep([data-seg]:nth-of-type(3))::after,
+.tp.tp-up-4 :deep([data-seg]:nth-of-type(4))::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ok);
+}
+
+/* Just connected: one ring out from the tile. Just lost: one short shake. */
+.conn-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--ok);
+  pointer-events: none;
+  opacity: 0;
+  animation: conn-ring calc(var(--dur-slow) * 2) var(--ease-out);
+}
+@keyframes conn-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+.conn-shake {
+  animation: conn-shake var(--dur-slow) var(--ease-in-out);
+}
+@keyframes conn-shake {
+  20%,
+  60% {
+    transform: translateX(calc(-3px * var(--shift, 1)));
+  }
+  40%,
+  80% {
+    transform: translateX(calc(3px * var(--shift, 1)));
   }
 }
 
