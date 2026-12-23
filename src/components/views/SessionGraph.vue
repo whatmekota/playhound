@@ -2,7 +2,7 @@
 import type { SessionEdge, SessionFinish, SessionLog } from '~/lib/sessionLog'
 import type { ContextColumn, ContextSpan, SessionTrace, Span, TraceRule } from '~/lib/sessionTrace'
 import { useElementSize } from '@vueuse/core'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { contextAt, contextSpans, playSpans, sessionSpan, TRACE_STEP_MS, traceSpans } from '~/lib/sessionTrace'
 import { heatColor } from '~/lib/shareCard'
@@ -275,11 +275,26 @@ function tAt(e: PointerEvent): number | null {
     return null
   return Math.min(span.value, Math.max(0, ((px - INSET) / plotW.value) * span.value))
 }
+// The pointer moves more often than the screen draws: the moment shown follows once a frame.
+let moveFrame = 0
+let moveT: number | null = null
 function onMove(e: PointerEvent) {
   if (e.pointerType === 'touch')
     return
-  hoverT.value = tAt(e)
+  moveT = tAt(e)
+  if (moveFrame)
+    return
+  moveFrame = requestAnimationFrame(() => {
+    moveFrame = 0
+    hoverT.value = moveT
+  })
 }
+function onLeave() {
+  cancelAnimationFrame(moveFrame)
+  moveFrame = 0
+  hoverT.value = null
+}
+onBeforeUnmount(() => cancelAnimationFrame(moveFrame))
 function onClick(e: PointerEvent) {
   const t = tAt(e)
   pinnedT.value = t === null || (pinnedT.value !== null && Math.abs(x(pinnedT.value) - x(t)) < 4) ? null : t
@@ -469,7 +484,7 @@ function fmtElapsed(sec: number) {
             role="img"
             :aria-label="`Session graph, ${fmtElapsed(span)} long`"
             @pointermove="onMove"
-            @pointerleave="hoverT = null"
+            @pointerleave="onLeave"
             @click="onClick"
           >
             <!-- Grid and axes -->

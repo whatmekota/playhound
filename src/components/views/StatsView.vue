@@ -41,7 +41,8 @@ const AXIS_H = 20
 // The running session is only written to the totals when it ends, so tick a
 // clock while one is live and fold it in, or "today" lags behind reality.
 const now = ref(Date.now())
-useIntervalFn(() => (now.value = Date.now()), 15_000)
+// Now and then with nothing playing: the insights are rebuilt from it, and only the day turning over changes them.
+useIntervalFn(() => (now.value = Date.now()), () => (stats.live ? 15_000 : 5 * 60_000))
 const liveMs = computed(() => (stats.live ? Math.max(0, now.value - stats.live.since) : 0))
 
 const all = computed(() => stats.allStats())
@@ -224,7 +225,7 @@ const top = computed(() =>
 const topMax = computed(() => top.value[0]?.v ?? 1)
 const fmtMetric = (v: number) => (metric.value === 'time' ? fmtDur(v) : String(v))
 
-const entryFor = (name: string) => library.videos.find(v => v.name === name) ?? null
+const entryFor = (name: string) => libraryByName.value.get(name) ?? null
 function play(name: string) {
   const e = entryFor(name)
   if (e)

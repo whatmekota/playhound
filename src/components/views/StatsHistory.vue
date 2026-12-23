@@ -43,7 +43,8 @@ const library = useLibraryStore()
 const playback = usePlaybackStore()
 
 const now = ref(Date.now())
-useIntervalFn(() => (now.value = Date.now()), 15_000)
+// Often while a session runs (its length and "running" follow), now and then otherwise (the day turning over).
+useIntervalFn(() => (now.value = Date.now()), () => (stats.live ? 15_000 : 5 * 60_000))
 
 const sessions = computed(() => stats.history.sessions)
 const links = computed(() => stats.history.links ?? [])
@@ -271,7 +272,8 @@ const usageRows = computed<UsageRow[]>(() => {
   return rows
 })
 
-const entryFor = (name: string) => library.videos.find(v => v.name === name) ?? null
+const libraryByName = computed(() => new Map(library.videos.map(v => [v.name, v])))
+const entryFor = (name: string) => libraryByName.value.get(name) ?? null
 const thumb = (name: string) => entryFor(name)?.thumbnailUrl ?? null
 const canPlay = (name: string) => !!entryFor(name)
 function play(name: string, at = 0) {
