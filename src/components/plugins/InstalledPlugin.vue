@@ -9,6 +9,7 @@ import TrustMark from '~/components/plugins/TrustMark.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiCollapse from '~/components/ui/UiCollapse.vue'
+import UiConfirmButton from '~/components/ui/UiConfirmButton.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { toast } from '~/composables/useToast'
 import { trustOf } from '~/plugins/sources'
@@ -28,8 +29,7 @@ const ui = useUiStore()
 
 const p = () => props.plugin
 
-const confirmRemove = ref(false)
-let confirmTimer: ReturnType<typeof setTimeout> | null = null
+/** Remove asks once more first (the button does); unloading a folder plugin deletes nothing and doesn't. */
 async function remove() {
   const info = p()
   if (info.dev) {
@@ -38,14 +38,6 @@ async function remove() {
     toast(`Unloaded ${info.manifest.name}`, { icon: 'i-carbon-folder' })
     return
   }
-  if (!confirmRemove.value) {
-    confirmRemove.value = true
-    if (confirmTimer)
-      clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(() => (confirmRemove.value = false), 3500)
-    return
-  }
-  confirmRemove.value = false
   await store.remove(info.manifest.id)
   toast(`Removed ${info.manifest.name}`, { icon: 'i-carbon-application' })
 }
@@ -195,13 +187,9 @@ const kb = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))
           <UiButton v-if="plugin.dev" v-tip="'Its folder, settings and data stay'" icon="i-carbon-folder-off" class="ml-auto" @click="remove">
             Unload
           </UiButton>
-          <UiButton v-else variant="danger" icon="i-carbon-trash-can" class="ml-auto" @click="remove">
-            <!-- Both texts take the same place, so the button is as wide either way. -->
-            <span class="text-center grid">
-              <span class="col-start-1 row-start-1" :class="confirmRemove && 'invisible'" :aria-hidden="confirmRemove">Remove</span>
-              <span class="col-start-1 row-start-1" :class="!confirmRemove && 'invisible'" :aria-hidden="!confirmRemove">Click again to remove</span>
-            </span>
-          </UiButton>
+          <UiConfirmButton v-else variant="danger" icon="i-carbon-trash-can" class="ml-auto" confirm-label="Remove it?" @confirm="remove">
+            Remove
+          </UiConfirmButton>
         </div>
       </div>
     </UiCollapse>

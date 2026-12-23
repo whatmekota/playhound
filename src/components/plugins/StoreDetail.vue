@@ -9,6 +9,7 @@ import StoreScreenshots from '~/components/plugins/StoreScreenshots.vue'
 import TrustMark from '~/components/plugins/TrustMark.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiConfirmButton from '~/components/ui/UiConfirmButton.vue'
 import { toast } from '~/composables/useToast'
 import { readme } from '~/plugins/storeCache'
 import { iconRef, screenshotRefs } from '~/plugins/storeEntry'
@@ -71,20 +72,11 @@ const notes = computed(() => props.entry.release?.notes?.trim() ?? '')
 const notesLong = computed(() => notes.value.length > 600 || notes.value.split('\n').length > 12)
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
-const confirmRemove = ref(false)
-let confirmTimer: ReturnType<typeof setTimeout> | null = null
+/** Remove asks once more first (the button does). */
 async function remove() {
   const info = p.value
   if (!info)
     return
-  if (!confirmRemove.value) {
-    confirmRemove.value = true
-    if (confirmTimer)
-      clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(() => (confirmRemove.value = false), 3500)
-    return
-  }
-  confirmRemove.value = false
   await store.remove(info.manifest.id)
   toast(`Removed ${info.manifest.name}`, { icon: 'i-carbon-application' })
   // Nothing left to show for a plugin no followed repository offers.
@@ -193,13 +185,9 @@ const TRUST_NOTE = {
         <UiButton icon="i-carbon-settings" @click="emit('settings', p.manifest.id)">
           Settings
         </UiButton>
-        <UiButton v-if="!p.dev" variant="danger" icon="i-carbon-trash-can" @click="remove">
-          <!-- Both texts take the same place, so the button is as wide either way. -->
-          <span class="text-center grid">
-            <span class="col-start-1 row-start-1" :class="confirmRemove && 'invisible'" :aria-hidden="confirmRemove">Remove</span>
-            <span class="col-start-1 row-start-1" :class="!confirmRemove && 'invisible'" :aria-hidden="!confirmRemove">Click again to remove</span>
-          </span>
-        </UiButton>
+        <UiConfirmButton v-if="!p.dev" variant="danger" icon="i-carbon-trash-can" confirm-label="Remove it?" @confirm="remove">
+          Remove
+        </UiConfirmButton>
       </template>
       <span class="flex-1" />
       <UiButton v-if="following" variant="ghost" size="xs" @click="unfollow">
