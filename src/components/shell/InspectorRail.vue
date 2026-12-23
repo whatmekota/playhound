@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FloatingId, InspectorId, ViewDef } from '~/lib/views'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { offeredHere } from '~/lib/android/features'
 import { INSPECTOR_GROUPS, isFloatingId, pluginFloatingId } from '~/lib/views'
@@ -83,82 +83,142 @@ const status = computed<Partial<Record<string, 'ok' | 'info' | 'accent' | null>>
 }))
 
 const upcomingCount = computed(() => queue.upcoming.length)
+
+// A short window does not fit every button: the rail scrolls, and fades at
+// the edge that has more beyond it.
+const scroller = ref<HTMLElement | null>(null)
+const more = ref({ up: false, down: false })
+function measure() {
+  const el = scroller.value
+  if (!el)
+    return
+  const up = el.scrollTop > 2
+  const down = el.scrollTop + el.clientHeight < el.scrollHeight - 2
+  if (up !== more.value.up || down !== more.value.down)
+    more.value = { up, down }
+}
+let ro: ResizeObserver | null = null
+onMounted(() => {
+  const el = scroller.value
+  if (!el)
+    return
+  // The rail's own height (the window), and its content's (plugins' buttons come and go).
+  ro = new ResizeObserver(measure)
+  ro.observe(el)
+  if (el.firstElementChild)
+    ro.observe(el.firstElementChild)
+  measure()
+})
+onBeforeUnmount(() => ro?.disconnect())
 </script>
 
 <template>
   <nav
-    class="py-2 scroll-y border-l border-edge bg-surface-900 flex shrink-0 flex-col gap-0.5 w-[var(--rail-w)] select-none items-center relative z-20"
+    class="border-l border-edge bg-surface-900 flex shrink-0 flex-col w-[var(--rail-w)] select-none relative z-20"
     aria-label="Tools"
   >
-    <template v-for="(group, gi) in groups" :key="group.id">
-      <div v-if="gi > 0" class="my-1.5 bg-edge-strong shrink-0 h-px w-5" role="separator" />
-      <button
-        v-for="item in group.items"
-        :key="item.id"
-        v-tip="{ text: item.label + (item.kind === 'inspector' ? ' · middle-click to pin' : ''), kbd: item.hotkey && hotkeys.tip(item.hotkey), placement: 'left' }"
-        type="button"
-        class="group focusable rounded-[var(--radius-md)] flex shrink-0 h-9 w-9 transition-colors items-center justify-center relative"
-        :class="isOn(item.id)
-          ? 'text-accent-300 bg-accent-soft'
-          : 'text-fg-muted hover:text-fg hover:bg-fg/6'"
-        :aria-label="item.label"
-        :aria-pressed="isOn(item.id)"
-        @click="click(item.id)"
-        @click.middle.prevent="pin(item.id)"
-        @auxclick.prevent
-      >
-        <span v-if="item.svg" class="plugin-icon text-[17px] transition-transform duration-200 group-active:scale-90" v-html="item.svg" />
-        <span v-else :class="item.icon" class="text-[17px] transition-transform duration-200 group-active:scale-90" />
-        <!-- active edge marker -->
-        <span
-          class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-7px] absolute"
-          :class="ui.inspector === item.id ? 'h-4 opacity-100' : 'h-0 opacity-0'"
-        />
-        <!-- pinned -->
-        <span
-          v-if="ui.pinned === item.id"
-          class="i-carbon-pin-filled text-[9px] text-accent-300 left-0.5 top-0.5 absolute"
-        />
-        <!-- live status -->
-        <span
-          v-if="status[item.id]"
-          class="border-2 border-surface-900 rounded-full h-2.5 w-2.5 right-1 top-1 absolute"
-          :class="{ ok: 'bg-ok', info: 'bg-info', accent: 'bg-accent' }[status[item.id]!]"
-        />
-        <span
-          v-if="item.id === 'queue' && upcomingCount > 0"
-          class="text-[9px] text-fg font-semibold num px-1 rounded-full bg-surface-600 center h-3.5 min-w-3.5 right-0 top-0 absolute"
-        >{{ upcomingCount > 99 ? '99+' : upcomingCount }}</span>
-      </button>
-    </template>
+    <div
+      ref="scroller"
+      class="rail-scroll scroll-y flex-1 overflow-x-hidden"
+      :class="{ 'more-up': more.up, 'more-down': more.down }"
+      @scroll.passive="measure"
+    >
+      <div class="py-2 flex flex-col gap-0.5 items-center">
+        <template v-for="(group, gi) in groups" :key="group.id">
+          <div v-if="gi > 0" class="my-1.5 bg-edge-strong shrink-0 h-px w-5" role="separator" />
+          <button
+            v-for="item in group.items"
+            :key="item.id"
+            v-tip="{ text: item.label + (item.kind === 'inspector' ? ' · middle-click to pin' : ''), kbd: item.hotkey && hotkeys.tip(item.hotkey), placement: 'left' }"
+            type="button"
+            class="group focusable rounded-[var(--radius-md)] flex shrink-0 h-9 w-9 transition-colors items-center justify-center relative"
+            :class="isOn(item.id)
+              ? 'text-accent-300 bg-accent-soft'
+              : 'text-fg-muted hover:text-fg hover:bg-fg/6'"
+            :aria-label="item.label"
+            :aria-pressed="isOn(item.id)"
+            @click="click(item.id)"
+            @click.middle.prevent="pin(item.id)"
+            @auxclick.prevent
+          >
+            <span v-if="item.svg" class="plugin-icon text-[17px] transition-transform duration-200 group-active:scale-90" v-html="item.svg" />
+            <span v-else :class="item.icon" class="text-[17px] transition-transform duration-200 group-active:scale-90" />
+            <!-- active edge marker -->
+            <span
+              class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-5px] absolute"
+              :class="ui.inspector === item.id ? 'h-4 opacity-100' : 'h-0 opacity-0'"
+            />
+            <!-- pinned -->
+            <span
+              v-if="ui.pinned === item.id"
+              class="i-carbon-pin-filled text-[9px] text-accent-300 left-0.5 top-0.5 absolute"
+            />
+            <!-- live status -->
+            <span
+              v-if="status[item.id]"
+              class="border-2 border-surface-900 rounded-full h-2.5 w-2.5 right-1 top-1 absolute"
+              :class="{ ok: 'bg-ok', info: 'bg-info', accent: 'bg-accent' }[status[item.id]!]"
+            />
+            <span
+              v-if="item.id === 'queue' && upcomingCount > 0"
+              class="text-[9px] text-fg font-semibold num px-1 rounded-full bg-surface-600 center h-3.5 min-w-3.5 right-0 top-0 absolute"
+            >{{ upcomingCount > 99 ? '99+' : upcomingCount }}</span>
+          </button>
+        </template>
 
-    <!-- A button per plugin with a panel, with the plugin's own icon -->
-    <template v-if="pluginStore.panels.length">
-      <div class="my-1.5 bg-edge-strong shrink-0 h-px w-5" role="separator" />
-      <button
-        v-for="p in pluginStore.panels"
-        :key="p.manifest.id"
-        v-tip="{ text: p.note ? `${p.panel?.title || p.manifest.name}: ${p.note.text}` : p.panel?.title || p.manifest.name, placement: 'left' }"
-        type="button"
-        class="group focusable rounded-[var(--radius-md)] flex shrink-0 h-9 w-9 transition-colors items-center justify-center relative"
-        :class="showsPlugin(p.manifest.id) ? 'text-accent-300 bg-accent-soft' : 'text-fg-muted hover:text-fg hover:bg-fg/6'"
-        :aria-label="p.panel?.title || p.manifest.name"
-        :aria-pressed="showsPlugin(p.manifest.id)"
-        @click="openPlugin(p.manifest.id)"
-      >
-        <span v-if="p.panel?.icon" class="plugin-icon text-[17px] transition-transform duration-200 group-active:scale-90" v-html="p.panel.icon" />
-        <span v-else class="i-carbon-application text-[17px] transition-transform duration-200 group-active:scale-90" />
-        <!-- What the plugin says about itself (ui.status) -->
-        <span
-          v-if="p.note && (p.note.tone ?? 'neutral') !== 'neutral'"
-          class="rounded-full h-2 w-2 ring-2 ring-surface-900 bottom-1 right-1 absolute"
-          :class="[NOTE_DOT[p.note.tone ?? 'neutral'], p.note.tone === 'busy' && 'animate-pulse']"
-        />
-        <span
-          class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-7px] absolute"
-          :class="ui.inspector === 'plugins' && showsPlugin(p.manifest.id) ? 'h-4 opacity-100' : 'h-0 opacity-0'"
-        />
-      </button>
-    </template>
+        <!-- A button per plugin with a panel, with the plugin's own icon -->
+        <template v-if="pluginStore.panels.length">
+          <div class="my-1.5 bg-edge-strong shrink-0 h-px w-5" role="separator" />
+          <button
+            v-for="p in pluginStore.panels"
+            :key="p.manifest.id"
+            v-tip="{ text: p.note ? `${p.panel?.title || p.manifest.name}: ${p.note.text}` : p.panel?.title || p.manifest.name, placement: 'left' }"
+            type="button"
+            class="group focusable rounded-[var(--radius-md)] flex shrink-0 h-9 w-9 transition-colors items-center justify-center relative"
+            :class="showsPlugin(p.manifest.id) ? 'text-accent-300 bg-accent-soft' : 'text-fg-muted hover:text-fg hover:bg-fg/6'"
+            :aria-label="p.panel?.title || p.manifest.name"
+            :aria-pressed="showsPlugin(p.manifest.id)"
+            @click="openPlugin(p.manifest.id)"
+          >
+            <span v-if="p.panel?.icon" class="plugin-icon text-[17px] transition-transform duration-200 group-active:scale-90" v-html="p.panel.icon" />
+            <span v-else class="i-carbon-application text-[17px] transition-transform duration-200 group-active:scale-90" />
+            <!-- What the plugin says about itself (ui.status) -->
+            <span
+              v-if="p.note && (p.note.tone ?? 'neutral') !== 'neutral'"
+              class="rounded-full h-2 w-2 ring-2 ring-surface-900 bottom-1 right-1 absolute"
+              :class="[NOTE_DOT[p.note.tone ?? 'neutral'], p.note.tone === 'busy' && 'animate-pulse']"
+            />
+            <span
+              class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-5px] absolute"
+              :class="ui.inspector === 'plugins' && showsPlugin(p.manifest.id) ? 'h-4 opacity-100' : 'h-0 opacity-0'"
+            />
+          </button>
+        </template>
+      </div>
+    </div>
   </nav>
 </template>
+
+<style scoped>
+.rail-scroll {
+  --fade-up: 0px;
+  --fade-down: 0px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-up),
+    #000 calc(100% - var(--fade-down)),
+    transparent
+  );
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+.rail-scroll.more-up {
+  --fade-up: 28px;
+}
+.rail-scroll.more-down {
+  --fade-down: 28px;
+}
+</style>
