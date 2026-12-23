@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useAndroidBack } from '~/lib/android/back'
 import { useOccluder } from '~/lib/occluders'
+import { isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
 
 /**
  * Dialog. Teleported, backdrop-blurred, closes on Escape and backdrop click
@@ -33,7 +34,13 @@ function close() {
     open.value = false
 }
 
+/** Its place in the stack of open layers, while open. */
+let layer: symbol | null = null
+
 function onKey(e: KeyboardEvent) {
+  // Escape belongs to the layer in front: one press closes one thing.
+  if (e.key === 'Escape' && !isTopOverlay(layer))
+    return
   if (e.key === 'Escape') {
     if (!props.passEscape) {
       e.stopPropagation()
@@ -73,16 +80,23 @@ function focusBack() {
 
 watch(open, (v) => {
   if (v) {
+    layer ??= pushOverlay('modal')
     document.addEventListener('keydown', onKey, true)
     void focusIn()
   }
   else {
+    popOverlay(layer)
+    layer = null
     document.removeEventListener('keydown', onKey, true)
     focusBack()
   }
 }, { immediate: true })
 
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
+onBeforeUnmount(() => {
+  popOverlay(layer)
+  layer = null
+  document.removeEventListener('keydown', onKey, true)
+})
 
 // Its backdrop covers the window, plugins' web pages included.
 useOccluder(() => open.value)

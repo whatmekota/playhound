@@ -29,13 +29,13 @@ const TONE = { accent: 'var(--accent)', info: 'var(--info)', ok: 'var(--ok)', wa
       :aria-checked="model"
       :aria-label="label"
       :disabled="disabled"
-      class="ui-switch focusable rounded-full shrink-0 transition-colors duration-200 relative"
+      class="ui-switch focusable rounded-full shrink-0 transition-colors relative duration-200"
       :class="[size === 'sm' ? 'h-4 w-7' : 'h-5 w-9', model ? 'is-on' : '', tone === 'accent' ? 'is-accent' : '']"
       :style="{ '--tone': TONE[tone] }"
       @click.prevent="model = !model"
     >
       <span
-        class="ui-switch-knob rounded-full shadow-sm transition-transform duration-250 ease-[var(--ease-spring)] left-0.5 top-0.5 absolute"
+        class="ui-switch-knob rounded-full shadow-sm transition-transform ease-[var(--ease-spring)] left-0.5 top-0.5 absolute duration-250"
         :class="[
           size === 'sm' ? 'h-3 w-3' : 'h-4 w-4',
           model ? (size === 'sm' ? 'translate-x-3' : 'translate-x-4') : 'translate-x-0',

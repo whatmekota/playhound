@@ -39,7 +39,7 @@ function onKey(e: KeyboardEvent) {
   <label class="flex flex-col gap-1 min-w-0">
     <span v-if="label" class="label">{{ label }}</span>
     <span
-      class="border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 flex transition-[border-color,box-shadow] duration-150 items-center relative focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-accent-soft"
+      class="border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 flex transition-[border-color,box-shadow] items-center relative duration-150 focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-accent-soft"
       :class="[SIZE[size], disabled ? 'opacity-45' : '']"
     >
       <span v-if="icon" :class="icon" class="text-[14px] text-fg-faint ml-2.5 shrink-0" />
