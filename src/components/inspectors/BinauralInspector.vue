@@ -15,6 +15,7 @@ import { useScriptPulse } from '~/composables/useScriptPulse'
 import { useSessionEngine } from '~/composables/useSessionEngine'
 import { CARRIER_MAX, CARRIER_RECOMMENDED, MAX_BEAT_HZ, useAudioStore } from '~/stores/audio'
 import { useScriptStore } from '~/stores/scriptStore'
+import { phaseStartedAt, sessionStartedAt } from './binauralClock'
 
 const {
   baseFrequency,
@@ -148,13 +149,27 @@ const openBreath = useLocalStorage('ph:ui.binaural.breathOpen', false)
 // ─── Preset morphing ────────────────────────────────────────────────────────
 
 let morphRaf: number | null = null
+/** Where the glide in progress ends. */
+let morphTarget: { base: number, delta: number } | null = null
 function cancelMorphAnim() {
   if (morphRaf !== null) {
     cancelAnimationFrame(morphRaf)
     morphRaf = null
   }
+  morphTarget = null
 }
-onBeforeUnmount(cancelMorphAnim)
+/**
+ * The drawer closing mid-glide: the sound carries on to the preset (the engine ramps on its own
+ * timer), so the store gets where it ends instead of staying at whatever the last frame wrote.
+ */
+onBeforeUnmount(() => {
+  const target = morphRaf !== null ? morphTarget : null
+  cancelMorphAnim()
+  if (target) {
+    baseFrequency.value = target.base
+    beatDelta.value = target.delta
+  }
+})
 
 /**
  * While playing, a preset glides there over five seconds rather than jumping;
@@ -174,6 +189,7 @@ function applyPreset(p: Preset) {
   const startTime = Date.now()
   const dur = 5000
   binaural.morphTo(p.base, p.delta, 5)
+  morphTarget = { base: p.base, delta: p.delta }
 
   const frame = () => {
     const t = Math.min(1, (Date.now() - startTime) / dur)
@@ -181,6 +197,8 @@ function applyPreset(p: Preset) {
     baseFrequency.value = startBase + (p.base - startBase) * eased
     beatDelta.value = startDelta + (p.delta - startDelta) * eased
     morphRaf = t < 1 ? requestAnimationFrame(frame) : null
+    if (morphRaf === null)
+      morphTarget = null
   }
   morphRaf = requestAnimationFrame(frame)
 }
@@ -305,15 +323,13 @@ function toggleSession() {
 
 // ─── Session clock ──────────────────────────────────────────────────────────
 
+// When the session and the phase began is kept in binauralClock, outside the panel.
 const now = ref(Date.now())
-const phaseStartedAt = ref(Date.now())
-const sessionStartedAt = ref(Date.now())
 
 const clock = useIntervalFn(() => { now.value = Date.now() }, 500, { immediate: false })
 
 watch(sessionActive, (on) => {
   if (on) {
-    sessionStartedAt.value = Date.now()
     now.value = Date.now()
     clock.resume()
   }
@@ -323,7 +339,6 @@ watch(sessionActive, (on) => {
 }, { immediate: true })
 
 watch(phase, () => {
-  phaseStartedAt.value = Date.now()
   now.value = Date.now()
 })
 
