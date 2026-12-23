@@ -221,7 +221,7 @@ function togglePopout() {
 }
 const heatmap = useLocalStorage(KEYS.timelineHeatmap.key, true)
 /** The end-of-video card, while it counts down. */
-const upNext = ref<{ entry: VideoEntry, directed: boolean, key: number } | null>(null)
+const upNext = ref<{ entry: VideoEntry, directed: boolean, key: number, seconds: number } | null>(null)
 /** In-player menu open in fullscreen or the pop-out (popovers cannot show there). */
 const fsMenu = ref<'speed' | 'subs' | 'screens' | null>(null)
 /** The screens the pop-out can fill, while its "Full screen on …" menu is open. */
@@ -1217,7 +1217,8 @@ function handleEnded() {
       void playback.next()
     return
   }
-  upNext.value = { ...choice, key: ++upNextSeq }
+  // The ring runs for the wait this countdown started with, whatever the setting becomes meanwhile.
+  upNext.value = { ...choice, key: ++upNextSeq, seconds: delayMs / 1000 }
   upNextThumb.value = choice.entry.thumbnailUrl
   void loadThumb(choice.entry).then((url) => {
     if (upNext.value?.entry === choice.entry)
@@ -2039,12 +2040,12 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           <button type="button" class="center h-12 w-12 pressable relative" aria-label="Play now" @click="commitUpNext">
             <svg viewBox="0 0 48 48" class="h-full w-full inset-0 absolute -rotate-90">
               <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="3" />
-              <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING }" />
+              <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING, 'animationDuration': `${upNext.seconds}s` }" />
             </svg>
             <span class="i-carbon-play-filled-alt text-[18px]" />
           </button>
           <p class="text-[10.5px] text-white/55 tracking-[0.08em] font-semibold mt-1 uppercase">
-            Up next
+            Up next <span class="tracking-normal num normal-case">in {{ upNextLeft }}s</span>
           </p>
           <p class="text-[12px] font-medium max-w-full truncate">
             {{ upNext.entry.basename }}
@@ -2076,7 +2077,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   <span class="center h-12 w-12 relative">
                     <svg viewBox="0 0 48 48" class="h-full w-full inset-0 absolute -rotate-90">
                       <circle cx="24" cy="24" r="21" fill="none" stroke="white" stroke-opacity="0.3" stroke-width="3" />
-                      <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING }" />
+                      <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING, 'animationDuration': `${upNext.seconds}s` }" />
                     </svg>
                     <span class="i-carbon-play-filled-alt text-[18px] transition-transform group-hover:scale-110" />
                   </span>
