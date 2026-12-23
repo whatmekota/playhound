@@ -3,7 +3,10 @@ import type { LinkPreset } from '~/lib/axisLink'
 import type { MotionSourceId, StrokeShape } from '~/stores/motionStore'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import AxisTraces from '~/components/inspectors/AxisTraces.vue'
+import GamepadSticks from '~/components/inspectors/GamepadSticks.vue'
 import MoodEditor from '~/components/inspectors/MoodEditor.vue'
+import MotionReadout from '~/components/inspectors/MotionReadout.vue'
+import MusicLoudness from '~/components/inspectors/MusicLoudness.vue'
 import PluginMotionNotice from '~/components/inspectors/PluginMotionNotice.vue'
 import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
@@ -298,13 +301,9 @@ onActivated(start)
 onDeactivated(stop)
 onBeforeUnmount(stop)
 
-const spmReadout = computed(() =>
-  motion.isGenerated ? Math.round(motion.currentSpm) : scriptSpm.value,
-)
-const depthReadout = computed(() =>
-  motion.isGenerated ? motion.currentDepth : travel.value,
-)
-const nearCeiling = computed(() => motion.isGenerated && motion.currentSpm >= motion.maxSpm - 1 && motion.maxSpm > 0)
+// The numbers under the trace are MotionReadout's: they change on every engine tick, and read
+// here they rendered this whole panel again each time. It gets the trace's estimates as refs.
+const scriptReadout = { spm: scriptSpm, travel }
 
 // ─── Recording ────────────────────────────────────────────────────────────────
 const recordHint = computed(() => {
@@ -490,23 +489,7 @@ const tapLine = computed(() => {
   return 'Tap along to set the tempo by hand (T)'
 })
 
-/** How the music source is stroking relative to the beat, in words. */
-const subdivisionLabel = computed(() => ({
-  2: 'Twice a beat',
-  1: 'Every beat',
-  0.5: 'Every 2 beats',
-  0.25: 'Every bar',
-} as Record<number, string>)[motion.musicStrokesPerBeat] ?? '')
-
 // ─── Gamepad ──────────────────────────────────────────────────────────────────
-function stickBar(v: number) {
-  const half = Math.min(1, Math.abs(v)) * 50
-  return v >= 0 ? { left: '50%', width: `${half}%` } : { right: '50%', width: `${half}%` }
-}
-const sticks = computed(() => [
-  { label: 'Left Y', value: -(pad.axes.value[1] ?? 0), role: motion.manualMode === 'direct' ? 'Position' : 'Rate' },
-  { label: 'Right Y', value: -(pad.axes.value[3] ?? 0), role: 'Depth' },
-])
 const PAD_MAP = [
   ['A', 'Play / pause'],
   ['B', 'Generator on / off'],
@@ -619,38 +602,7 @@ const PAD_MAP = [
 
       <div class="rounded-[var(--radius-md)] bg-surface-950/60 ring-1 ring-edge relative overflow-hidden">
         <canvas ref="canvas" class="h-[84px] w-full block" aria-hidden="true" />
-        <div class="px-2.5 pb-2 pt-1 flex gap-4 items-end">
-          <div class="flex flex-col">
-            <span class="flex gap-1 items-baseline">
-              <span
-                class="text-[22px] tracking-[-0.02em] font-semibold num transition-colors"
-                :class="nearCeiling ? 'text-warn' : 'text-fg'"
-              >{{ spmReadout }}</span>
-              <span class="text-[11px] text-fg-faint">spm</span>
-            </span>
-            <span class="eyebrow">{{ motion.isGenerated ? 'Rate' : 'Est. rate' }}</span>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-[15px] text-fg font-semibold num">{{ pct(depthReadout) }}</span>
-            <span class="eyebrow">{{ motion.isGenerated ? 'Depth' : 'Travel' }}</span>
-          </div>
-          <div v-if="motion.source === 'beat'" class="flex flex-col">
-            <span class="text-[15px] text-fg font-semibold num">÷{{ motion.beatDivisor }}</span>
-            <span class="eyebrow">Divisor</span>
-          </div>
-          <div v-else-if="motion.source === 'session'" class="flex flex-col">
-            <span class="text-[15px] text-fg font-semibold capitalize">{{ audio.phase.value }}</span>
-            <span class="eyebrow">Phase</span>
-          </div>
-          <div v-else-if="motion.source === 'music' && videoBeat.bpm.value" class="flex flex-col">
-            <span class="text-[15px] text-fg font-semibold num">{{ videoBeat.bpm.value }}</span>
-            <span class="eyebrow">{{ subdivisionLabel || 'BPM' }}</span>
-          </div>
-          <span v-if="nearCeiling" v-tip="'Held back by the speed ceiling below'" class="text-[11px] text-warn ml-auto flex gap-1 items-center">
-            <span class="i-carbon-warning-alt text-[13px]" />
-            At ceiling
-          </span>
-        </div>
+        <MotionReadout :script="scriptReadout" />
         <AxisTraces />
       </div>
 
@@ -852,13 +804,7 @@ const PAD_MAP = [
               <span class="eyebrow">Onsets</span>
             </div>
           </div>
-          <div class="flex flex-col gap-1">
-            <div class="flex justify-between">
-              <span class="label">Loudness</span>
-              <span class="text-[11.5px] text-fg-muted num">{{ pct(motion.musicEnergy) }}</span>
-            </div>
-            <UiProgress :value="motion.musicEnergy" tone="accent" />
-          </div>
+          <MusicLoudness />
           <div class="flex flex-col gap-1.5">
             <span class="label">Pace</span>
             <UiSegmented v-model="motion.musicPace" :options="PACES" size="xs" block />
@@ -1201,19 +1147,7 @@ const PAD_MAP = [
 
               <!-- Live stick values make "is the stick even being read?" answerable without devtools. -->
               <div v-else class="flex flex-col gap-1.5">
-                <div v-for="s in sticks" :key="s.label" class="text-[11px] flex gap-2 items-center">
-                  <span class="text-fg-muted shrink-0 w-12">{{ s.label }}</span>
-                  <div class="rounded-full bg-surface-700 flex-1 h-1.5 relative overflow-hidden">
-                    <div class="bg-edge-strong w-px inset-y-0 left-1/2 absolute" />
-                    <div class="rounded-full bg-accent inset-y-0 absolute" :style="stickBar(s.value)" />
-                  </div>
-                  <span class="text-fg-faint num text-right w-9">{{ s.value.toFixed(2) }}</span>
-                  <span class="text-fg-faint text-right w-12">{{ s.role }}</span>
-                </div>
-                <p v-if="pad.mapping.value && pad.mapping.value !== 'standard'" class="hint text-warn">
-                  This pad reports a non-standard layout, so the sticks may sit on other axes:
-                  <span class="num">{{ pad.axes.value.map(a => a.toFixed(1)).join(', ') }}</span>
-                </p>
+                <GamepadSticks />
                 <p class="hint">
                   Moving a stick switches the source to Manual.
                 </p>
