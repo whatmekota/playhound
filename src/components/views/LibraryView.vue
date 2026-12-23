@@ -429,7 +429,8 @@ function onBackgroundClick(e: MouseEvent) {
             <span class="num">{{ plural(library.videos.length, 'video') }}</span>
             <span class="text-fg-faint">·</span>
             <span class="num">{{ lq.counts.scripted.toLocaleString() }} scripted</span>
-            <span v-if="lq.filtering" class="text-accent-300 num">· {{ results.length.toLocaleString() }} shown</span>
+            <!-- On a desktop the Clear button says it, beside the chips; a phone's is off the end of its strip -->
+            <span v-if="lq.filtering && compact" class="text-accent-300 num">· {{ results.length.toLocaleString() }} shown</span>
             <UiBadge
               v-if="library.isWatching"
               v-tip="library.watchNative ? 'New videos show up as they arrive' : 'Checking for new videos every minute, while nothing plays'"
@@ -512,12 +513,12 @@ function onBackgroundClick(e: MouseEvent) {
         class="w-full"
       />
       <div class="chip-strip px-4 overflow-x-auto -mx-4">
-        <FilterChips :lq="lq" compact nowrap />
+        <FilterChips :lq="lq" :shown="results.length" compact nowrap />
       </div>
       <div class="flex gap-1 items-center">
         <UiPopover placement="bottom" align="start" flush>
           <template #trigger="{ toggle, open }">
-            <UiButton variant="ghost" size="sm" :active="open" :icon="lq.sort.asc ? 'i-carbon-sort-ascending' : 'i-carbon-sort-descending'" @click="toggle">
+            <UiButton variant="ghost" size="sm" :active="open || lq.sorted" :icon="lq.sort.asc ? 'i-carbon-sort-ascending' : 'i-carbon-sort-descending'" @click="toggle">
               {{ lq.sortLabel }}
             </UiButton>
           </template>
@@ -601,14 +602,14 @@ function onBackgroundClick(e: MouseEvent) {
       </div>
 
       <div class="flex gap-2 items-start">
-        <FilterChips :lq="lq" class="flex-1 min-w-0" />
+        <FilterChips :lq="lq" :shown="results.length" class="flex-1 min-w-0" />
         <UiPopover placement="bottom" align="end" flush>
           <template #trigger="{ toggle, open }">
             <button
               v-tip="'Sort'"
               type="button"
               class="sort-chip focusable pressable"
-              :class="open ? 'is-open' : ''"
+              :class="[open ? 'is-open' : '', lq.sorted ? 'is-on' : '']"
               :aria-expanded="open"
               aria-haspopup="menu"
               @click="toggle"
@@ -1107,6 +1108,13 @@ function onBackgroundClick(e: MouseEvent) {
 .sort-chip.is-open {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+/* Any order but the one a library starts in shows, like a chip that is on. */
+.sort-chip.is-on,
+.sort-chip.is-on:hover {
+  color: var(--accent-light);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
 }
 /* ── Grid cards ───────────────────────────────────────────────────────────── */
 .card-item .thumb {

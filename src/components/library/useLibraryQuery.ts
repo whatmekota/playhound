@@ -143,6 +143,10 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   })
 
   const counts = computed(() => filterCounts(videos()))
+  /** How many there are before any search or chip: the "of M" beside Clear. */
+  const total = computed(() => videos().length)
+  /** Anything but the order a library starts in (name, A to Z). */
+  const sorted = computed(() => sort.value.key !== 'name' || !sort.value.asc)
   /** Who made the scripts, with how many each: the creator filter's list. */
   const creatorTally = computed(() => creatorCounts(videos()))
   const bandTally = computed(() => {
@@ -220,6 +224,8 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
     filtering,
     scriptAware,
     results,
+    total,
+    sorted,
     counts,
     creatorTally,
     bandTally,

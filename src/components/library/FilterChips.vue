@@ -26,7 +26,14 @@ const props = defineProps<{
   compact?: boolean
   /** One row (the phone's, in a strip that scrolls sideways) instead of wrapping. */
   nowrap?: boolean
+  /**
+   * How many videos the search and chips leave, when the caller already holds
+   * the count (the Library view keeps its list while hidden); else the query's own.
+   */
+  shown?: number
 }>()
+
+const shownCount = computed(() => props.shown ?? props.lq.results.length)
 
 /** The Audio chip only in a library that has audio files, or while it is on. */
 const chips = computed(() => FILTER_CHIPS.filter(f => f.key !== 'audio' || props.lq.counts.audio > 0 || props.lq.filters.has('audio')))
@@ -198,8 +205,8 @@ function onTagEdited(from: string, to: string | null) {
     </template>
 
     <Transition name="t-fade">
-      <UiButton v-if="lq.filtering" variant="ghost" size="xs" icon="i-carbon-close" @click="lq.clearFilters()">
-        Clear
+      <UiButton v-if="lq.filtering" variant="ghost" :size="compact ? 'xs' : 'sm'" icon="i-carbon-close" class="num" @click="lq.clearFilters()">
+        Clear · {{ shownCount.toLocaleString() }} of {{ lq.total.toLocaleString() }}
       </UiButton>
     </Transition>
 
