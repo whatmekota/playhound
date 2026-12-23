@@ -9,8 +9,9 @@
  * gathered elsewhere (useAchievements) and handed in.
  */
 
-import type { SessionLog } from './sessionLog'
+import type { DeviceLink, SessionLog } from './sessionLog'
 import { sessionLength, toFirstFinish } from './sessionLog'
+import { toysDuring } from './sessionTrace'
 
 export type AchievementGroup = 'watching' | 'edging' | 'finishing' | 'time' | 'library' | 'scripts' | 'devices' | 'features' | 'meta'
 
@@ -57,6 +58,16 @@ export interface AchievementFacts {
   /** Fastest and slowest script rate at a finish, strokes a minute; 0 / null when unknown. */
   finishTopSpm: number
   finishLowSpm: number | null
+  /** Highest heart rate at a finish (then, or over the two minutes before); 0 with none. */
+  finishTopBpm: number
+  /** The latest a finish came in its session, in playing time, ms. */
+  latestFinishMs: number
+  /** Sessions with a note written on them, ones added by hand too. */
+  notedSessions: number
+  /** Finishes added by hand in History. */
+  manualFinishes: number
+  /** The most toys connected during one session. */
+  maxToysInSession: number
   heartMax: number
   heartSessions: number
   /** Edges by who called them: key, heart, programme, rule… */
@@ -83,6 +94,8 @@ export interface AchievementFacts {
   patterns: number
   rules: number
   programmes: number
+  /** Moods of the user's own. */
+  moods: number
   plugins: number
   /** Counted moments (see achievementEvents): 'edit-save', 'panic', 'device:handy'… */
   counters: Record<string, number>
@@ -156,6 +169,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'edges-100', title: 'Edge lord', description: 'Call 100 edges', icon: 'i-carbon-hourglass', group: 'edging', tier: 2, value: f => f.edges, target: 100 },
   { id: 'session-edges-5', title: 'Holding on', description: 'Five edges in one session', icon: 'i-carbon-touch-1', group: 'edging', tier: 2, value: f => f.maxEdgesInSession, target: 5 },
   { id: 'heart-edge', title: 'Listen to your heart', description: 'Have the heart-rate guard call an edge for you', icon: 'i-carbon-favorite', group: 'edging', tier: 2, value: f => f.edgeSources.heart ?? 0, target: 1 },
+  { id: 'denial', title: 'Not yet', description: 'Five edges before the first finish of a session', icon: 'i-carbon-pending', group: 'edging', tier: 2, value: f => f.edgesBeforeFinish, target: 5 },
+  { id: 'denial-10', title: 'Ten times no', description: 'Ten edges before the first finish of a session', icon: 'i-carbon-close-outline', group: 'edging', tier: 3, hidden: true, value: f => f.edgesBeforeFinish, target: 10 },
+  { id: 'rule-edge', title: 'By the book', description: 'Have a rule call an edge for you', icon: 'i-carbon-rule', group: 'edging', tier: 1, value: f => f.edgeSources.rule ?? 0, target: 1 },
+  { id: 'programme-edges-10', title: 'On schedule', description: 'Have programmes call 10 edges', icon: 'i-carbon-event-schedule', group: 'edging', tier: 2, value: f => f.edgeSources.programme ?? 0, target: 10 },
+  { id: 'headset-edge', title: 'Hands full', description: 'Call an edge from the headset or the phone remote', icon: 'i-carbon-touch-interaction', group: 'edging', tier: 1, hidden: true, value: f => (f.edgeSources.headset ?? 0) + (f.edgeSources.remote ?? 0), target: 1 },
 
   // ── Finishing ───────────────────────────────────────────────────────────
   { id: 'first-finish', title: 'The end', description: 'Mark your first finish', icon: 'i-carbon-flag-filled', group: 'finishing', tier: 1, value: f => f.finishes, target: 1 },
@@ -174,6 +192,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'full-throttle', title: 'Full throttle', description: 'Finish while the script goes at 250 strokes a minute or more', icon: 'i-carbon-meter-alt', group: 'finishing', tier: 2, value: f => yes(f.finishTopSpm >= 250), target: 1 },
   { id: 'gentle-touch', title: 'Gentle touch', description: 'Finish while the script goes slower than 60 strokes a minute', icon: 'i-carbon-cloud', group: 'finishing', tier: 2, hidden: true, value: f => yes(f.finishLowSpm !== null && f.finishLowSpm < 60), target: 1 },
   { id: 'racing-heart', title: 'Racing heart', description: 'Reach 150 beats a minute', icon: 'i-carbon-activity', group: 'finishing', tier: 2, value: f => yes(f.heartMax >= 150), target: 1 },
+  { id: 'heart-finish', title: 'Photo finish', description: 'Finish with your heart at 140 beats a minute or more', icon: 'i-carbon-camera-action', group: 'finishing', tier: 2, value: f => yes(f.finishTopBpm >= 140), target: 1 },
+  { id: 'long-game', title: 'The long game', description: 'Finish more than two hours of playing into a session', icon: 'i-carbon-timer', group: 'finishing', tier: 3, value: f => yes(f.latestFinishMs > 2 * H), target: 1 },
   { id: 'cardio', title: 'Cardio', description: 'Ten sessions with a heart-rate monitor on', icon: 'i-carbon-favorite-filled', group: 'finishing', tier: 2, value: f => f.heartSessions, target: 10 },
 
   // ── Time and dates ──────────────────────────────────────────────────────
@@ -193,6 +213,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     [100, 'Hundred days', 'Play on 100 different days', 3],
     [365, 'A year of it', 'Play on 365 different days', 4],
   ]),
+  { id: 'notes-1', title: 'Dear diary', description: 'Write a note on a session', icon: 'i-carbon-notebook', group: 'time', tier: 1, value: f => f.notedSessions, target: 1 },
+  { id: 'notes-25', title: 'Chronicler', description: 'Write notes on 25 sessions', icon: 'i-carbon-notebook-reference', group: 'time', tier: 2, value: f => f.notedSessions, target: 25 },
+  { id: 'by-hand', title: 'Off the record', description: 'Add a finish by hand in History', icon: 'i-carbon-calendar-add', group: 'time', tier: 1, hidden: true, value: f => f.manualFinishes, target: 1 },
   { id: 'xmas', title: 'Ho ho ho', description: 'Play something on Christmas Day', icon: 'i-carbon-gift', group: 'time', tier: 1, hidden: true, value: f => yes(f.specialDays.includes('xmas')), target: 1 },
   { id: 'new-year', title: 'New year, same me', description: 'Play something on New Year\'s Day', icon: 'i-carbon-chart-line-smooth', group: 'time', tier: 1, hidden: true, value: f => yes(f.specialDays.includes('newyear')), target: 1 },
   { id: 'halloween', title: 'Spooky', description: 'Play something on Halloween', icon: 'i-carbon-moon', group: 'time', tier: 1, hidden: true, value: f => yes(f.specialDays.includes('halloween')), target: 1 },
@@ -243,6 +266,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'share-1', title: 'Show and tell', description: 'Make a share card', icon: 'i-carbon-image', group: 'scripts', tier: 1, value: f => c(f, 'share-card'), target: 1 },
   { id: 'share-25', title: 'Poster child', description: 'Make 25 share cards', icon: 'i-carbon-image-copy', group: 'scripts', tier: 2, value: f => c(f, 'share-card'), target: 25 },
   { id: 'programme-1', title: 'Programmed', description: 'Save a programme', icon: 'i-carbon-roadmap', group: 'scripts', tier: 1, value: f => f.programmes, target: 1 },
+  { id: 'own-mood', title: 'In my own way', description: 'Make a mood of your own', icon: 'i-carbon-paint-brush', group: 'scripts', tier: 1, value: f => f.moods, target: 1 },
   { id: 'rule-1', title: 'Automation', description: 'Make a rule', icon: 'i-carbon-rule', group: 'scripts', tier: 1, value: f => f.rules, target: 1 },
   { id: 'rule-10', title: 'Rulebook', description: 'Make 10 rules', icon: 'i-carbon-rule', group: 'scripts', tier: 2, value: f => f.rules, target: 10 },
 
@@ -254,6 +278,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'toy', title: 'Good vibes', description: 'Have a toy follow along through Intiface', icon: 'i-carbon-activity', group: 'devices', tier: 1, value: f => c(f, 'device:toy'), target: 1 },
   { id: 'devices-2', title: 'Double trouble', description: 'Two devices at once', icon: 'i-carbon-connect', group: 'devices', tier: 2, value: f => c(f, 'devices-max'), target: 2 },
   { id: 'devices-4', title: 'Orchestra', description: 'Four devices at once', icon: 'i-carbon-network-3', group: 'devices', tier: 3, hidden: true, value: f => c(f, 'devices-max'), target: 4 },
+  { id: 'toys-3', title: 'Ensemble', description: 'A session with three toys connected', icon: 'i-carbon-events', group: 'devices', tier: 2, value: f => f.maxToysInSession, target: 3 },
   { id: 'estim', title: 'Shocking', description: 'Run e-stim', icon: 'i-carbon-lightning', group: 'devices', tier: 2, value: f => c(f, 'device:estim'), target: 1 },
   { id: 'heart', title: 'Heart on your sleeve', description: 'Connect a heart-rate monitor', icon: 'i-carbon-favorite', group: 'devices', tier: 1, value: f => c(f, 'device:heart'), target: 1 },
   { id: 'gamepad', title: 'Player two', description: 'Drive the stroke with a gamepad', icon: 'i-carbon-game-console', group: 'devices', tier: 1, value: f => c(f, 'gamepad'), target: 1 },
@@ -387,9 +412,19 @@ export function dayFacts(days: Iterable<string>): Pick<AchievementFacts, 'daysAc
 /** From the session log: lengths, edges and finishes per session, hours of the day, heart rate. */
 export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementFacts, 'sessions' | 'longestSessionMs' | 'maxEdgesInSession' | 'maxFinishesInSession' | 'maxVideosInSession' | 'edgesBeforeFinish'
   | 'fastestFinishMs' | 'longestFinishedSessionMs' | 'finishTopSpm' | 'finishLowSpm' | 'heartMax' | 'heartSessions'
-  | 'edgeSources' | 'hours' | 'lunchPlays'> {
-  // A session of finishes added by hand didn't run here: it earns nothing.
+  | 'edgeSources' | 'hours' | 'lunchPlays' | 'finishTopBpm' | 'latestFinishMs' | 'notedSessions' | 'manualFinishes'> {
+  // What was written or added by hand is counted over every session.
+  let noted = 0
+  let byHand = 0
+  for (const s of sessions) {
+    if (s.note?.trim())
+      noted++
+    byHand += s.finishes.filter(f => f.manual).length
+  }
+  // A session of finishes added by hand didn't run here: it earns nothing else.
   const ran = sessions.filter(s => !s.manual)
+  let topBpm = 0
+  let latest = 0
   const hours = Array.from({ length: 24 }, () => 0)
   const edgeSources: Record<string, number> = {}
   let longest = 0
@@ -432,6 +467,8 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
           top = Math.max(top, f.spm)
           low = low === null ? f.spm : Math.min(low, f.spm)
         }
+        topBpm = Math.max(topBpm, f.bpm ?? 0, f.peakBpm ?? 0)
+        latest = Math.max(latest, f.played ?? 0)
       }
     }
     if (s.heart && s.heart.n > 0) {
@@ -455,7 +492,23 @@ export function sessionFacts(sessions: readonly SessionLog[]): Pick<AchievementF
     edgeSources,
     hours,
     lunchPlays: lunch,
+    finishTopBpm: topBpm,
+    latestFinishMs: latest,
+    notedSessions: noted,
+    manualFinishes: byHand,
   }
+}
+
+/** The most toys connected during any one session that ran here (the heart-rate monitor is not a toy). */
+export function maxToys(sessions: readonly SessionLog[], links: readonly DeviceLink[]): number {
+  if (!links.length)
+    return 0
+  let most = 0
+  for (const s of sessions) {
+    if (!s.manual)
+      most = Math.max(most, toysDuring(links, s.start, s.end).length)
+  }
+  return most
 }
 
 /** A short line for a counted one's progress: "37 / 100", "6.5 / 10 h". */

@@ -1,8 +1,10 @@
 import type { AchievementFacts } from '~/lib/achievements'
 import type { SessionLog } from '~/lib/sessionLog'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ACHIEVEMENTS, dayFacts, newlyEarned, progressOf, sessionFacts } from '~/lib/achievements'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { useToast } from '~/composables/useToast'
+import { ACHIEVEMENTS, dayFacts, maxToys, newlyEarned, progressOf, sessionFacts } from '~/lib/achievements'
 import { readManifest } from '~/plugins/manifest'
 import { cleanPluginAchievements, useAchievementStore } from '~/stores/achievementStore'
 
@@ -22,6 +24,7 @@ function blank(): Omit<AchievementFacts, 'earned'> {
     videosFinished: 0,
     edges: 0,
     ...sessionFacts([]),
+    maxToysInSession: 0,
     ...dayFacts([]),
     library: { videos: 0, scripted: 0, multiAxis: 0, starred: 0, tagged: 0 },
     playlists: 0,
@@ -30,6 +33,7 @@ function blank(): Omit<AchievementFacts, 'earned'> {
     patterns: 0,
     rules: 0,
     programmes: 0,
+    moods: 0,
     plugins: 0,
     counters: {},
   }
@@ -86,6 +90,141 @@ describe('achievements', () => {
     expect(f.hours[3]).toBe(2)
     expect(f.finishTopSpm).toBe(260)
     expect(f.edgeSources).toEqual({ key: 2, heart: 1 })
+  })
+})
+
+describe('achievements from what the session log already holds', () => {
+  const start = new Date(2026, 11, 20, 21, 0).getTime()
+  const min = 60_000
+  const session = (over: Partial<SessionLog> = {}): SessionLog => ({ start, end: start + 60 * min, plays: [{ video: 'a', from: start, ms: 0 }], edges: [], finishes: [], ...over })
+  const earnedFrom = (sessions: SessionLog[], more: Partial<AchievementFacts> = {}) => newlyEarned({ ...blank(), ...sessionFacts(sessions), ...more }, new Set())
+
+  it('counts notes and finishes added by hand over every session, the ones that never ran here too', () => {
+    const f = sessionFacts([
+      session({ note: 'A good one' }),
+      session({ start: start + 100 * min, end: start + 160 * min, note: '   ', finishes: [{ ts: start + 150 * min, video: '', at: 0, manual: true }] }),
+      { start: start - 500 * min, end: start - 500 * min, plays: [], edges: [], finishes: [{ ts: start - 500 * min, video: '', at: 0, manual: true }], note: 'Away', manual: true },
+    ])
+    expect(f.notedSessions).toBe(2)
+    expect(f.manualFinishes).toBe(2)
+    // Added by hand, they still earn nothing else.
+    expect(f.sessions).toBe(2)
+    expect(f.maxFinishesInSession).toBe(0)
+    const got = earnedFrom([session({ note: 'x' }), { start, end: start, plays: [], edges: [], finishes: [{ ts: start, video: '', at: 0, manual: true }], manual: true }])
+    expect(got).toEqual(expect.arrayContaining(['notes-1', 'by-hand']))
+    expect(got).not.toContain('notes-25')
+    expect(got).not.toContain('first-finish')
+  })
+
+  it('reads the heart rate at a finish and how late it came, leaving out the ones added by hand', () => {
+    const f = sessionFacts([session({
+      end: start + 200 * min,
+      finishes: [
+        { ts: start + 30 * min, video: 'a', at: 0, bpm: 128, peakBpm: 143, played: 25 * min },
+        { ts: start + 190 * min, video: 'a', at: 0, bpm: 120, played: 130 * min },
+        { ts: start + 195 * min, video: '', at: 0, manual: true, bpm: 190, played: 500 * min },
+      ],
+    })])
+    expect(f.finishTopBpm).toBe(143)
+    expect(f.latestFinishMs).toBe(130 * min)
+    expect(earnedFrom([session({ finishes: [{ ts: start + min, video: 'a', at: 0, bpm: 139, played: 120 * min }] })])).not.toEqual(expect.arrayContaining(['heart-finish']))
+    const got = earnedFrom([session({ finishes: [{ ts: start + min, video: 'a', at: 0, bpm: 140, played: 121 * min }] })])
+    expect(got).toEqual(expect.arrayContaining(['heart-finish', 'long-game']))
+  })
+
+  it('earns "Not yet" from edges before the first finish, not from the ones after', () => {
+    const edges = (ts: number[]) => ts.map(t => ({ ts: start + t * min, video: 'a', at: 0 }))
+    const finishes = [{ ts: start + 10 * min, video: 'a', at: 0 }]
+    expect(earnedFrom([session({ edges: edges([1, 2, 3, 4, 11, 12, 13]), finishes })])).not.toContain('denial')
+    const got = earnedFrom([session({ edges: edges([1, 2, 3, 4, 5, 11]), finishes })])
+    expect(got).toContain('denial')
+    expect(got).not.toContain('denial-10')
+    // With no finish at all there is nothing they came before.
+    expect(earnedFrom([session({ edges: edges([1, 2, 3, 4, 5, 6]) })])).not.toContain('denial')
+    expect(earnedFrom([session({ edges: edges([1, 2, 3, 4, 5, 6, 7, 8, 9, 9.5]), finishes })])).toContain('denial-10')
+  })
+
+  it('earns the edges a rule, a programme, the headset or the remote called', () => {
+    const by = (sources: string[]) => session({ edges: sources.map((source, i) => ({ ts: start + i * min, video: 'a', at: 0, source })) })
+    expect(earnedFrom([by(['rule'])])).toContain('rule-edge')
+    expect(earnedFrom([by(['key', 'heart'])])).not.toEqual(expect.arrayContaining(['rule-edge', 'headset-edge']))
+    expect(earnedFrom([by(['remote'])])).toContain('headset-edge')
+    expect(earnedFrom([by(['headset'])])).toContain('headset-edge')
+    expect(earnedFrom([by(Array.from({ length: 9 }, () => 'programme'))])).not.toContain('programme-edges-10')
+    expect(earnedFrom([by(Array.from({ length: 6 }, () => 'programme')), by(Array.from({ length: 4 }, () => 'programme'))])).toContain('programme-edges-10')
+  })
+
+  it('finds the most toys connected during one session, the heart-rate monitor aside', () => {
+    const link = (kind: 'intiface' | 'handy' | 'heart' | 'tcode', name: string, from: number, to: number) => ({ kind, name, from: start + from * min, to: start + to * min })
+    const links = [link('tcode', 'OSR2', 0, 50), link('intiface', 'Lovense Hush', 5, 40), link('heart', 'Polar H10', 0, 60), link('handy', 'The Handy', 200, 260)]
+    const sessions = [session(), session({ start: start + 190 * min, end: start + 270 * min })]
+    expect(maxToys(sessions, links)).toBe(2)
+    expect(maxToys(sessions, [...links, link('intiface', 'Lovense Edge', 20, 30)])).toBe(3)
+    expect(maxToys(sessions, [])).toBe(0)
+    // A session added by hand never ran, so nothing was connected "during" it.
+    expect(maxToys([{ ...session(), manual: true }], links)).toBe(0)
+    expect(newlyEarned({ ...blank(), maxToysInSession: 3 }, new Set())).toContain('toys-3')
+    expect(newlyEarned({ ...blank(), maxToysInSession: 2 }, new Set())).not.toContain('toys-3')
+  })
+
+  it('earns a mood of your own', () => {
+    expect(newlyEarned({ ...blank(), moods: 1 }, new Set())).toContain('own-mood')
+  })
+})
+
+describe('telling the user', () => {
+  const { toasts, dismiss } = useToast()
+  const flush = async () => {
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(400)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    setActivePinia(createPinia())
+    for (const t of [...toasts])
+      dismiss(t.id)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('shows one notice at a time, the next once the one showing has gone', async () => {
+    const store = useAchievementStore()
+    store.saved.seeded = true
+    store.earn(['first-play', 'first-edge'])
+    expect(toasts.map(t => t.message)).toEqual(['Press play'])
+    // One earned meanwhile waits its turn too.
+    store.earn(['first-finish'])
+    expect(toasts).toHaveLength(1)
+    dismiss(toasts[0].id)
+    await flush()
+    expect(toasts.map(t => t.message)).toEqual(['Brakes work'])
+    // Left alone, it goes by itself and the last one follows.
+    await vi.advanceTimersByTimeAsync(3000)
+    await flush()
+    expect(toasts.map(t => t.message)).toEqual(['The end'])
+    await vi.advanceTimersByTimeAsync(3000)
+    await flush()
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('makes one line of more than three waiting', async () => {
+    const store = useAchievementStore()
+    store.saved.seeded = true
+    store.earn(['first-play', 'first-edge', 'first-finish', 'plays-10', 'hours-1'])
+    expect(toasts).toHaveLength(1)
+    expect(toasts[0].message).toBe('5 achievements earned')
+    expect(toasts[0].detail).toBe('Press play, Brakes work, The end, Regular…')
+    dismiss(toasts[0].id)
+    await flush()
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('earns what was already there quietly, with one line', () => {
+    const store = useAchievementStore()
+    store.earn(['first-play', 'first-edge'])
+    expect(toasts.map(t => t.message)).toEqual(['You\'ve already earned 2 achievements'])
+    expect(Object.keys(store.saved.unlocked)).toHaveLength(2)
   })
 })
 

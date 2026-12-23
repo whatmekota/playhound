@@ -1,7 +1,7 @@
 import type { AchievementFacts } from '~/lib/achievements'
 import { watchDebounced } from '@vueuse/core'
 import { computed, effectScope, watch } from 'vue'
-import { dayFacts, newlyEarned, sessionFacts } from '~/lib/achievements'
+import { dayFacts, maxToys, newlyEarned, sessionFacts } from '~/lib/achievements'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { useAchievementStore } from '~/stores/achievementStore'
 import { useAudioStore } from '~/stores/audio'
@@ -29,6 +29,7 @@ import { heartRate } from './useHeartRate'
 import { usePopout } from './usePopout'
 import { useRemoteStatus } from './useRemoteStatus'
 import { useRules } from './useRules'
+import { customMoods } from './useSessionMood'
 
 /**
  * Checks the achievements (lib/achievements) against what playhound knows,
@@ -96,6 +97,7 @@ function setup() {
       videosFinished: finishedVideos,
       edges: per.reduce((n, s) => n + (s.edgeEvents?.length ?? 0), 0),
       ...sessionFacts(sessions),
+      maxToysInSession: maxToys(sessions, stats.history.links ?? []),
       ...dayFacts(days),
       library: {
         videos: videos.length,
@@ -111,6 +113,7 @@ function setup() {
       patterns: patterns.saved.length,
       rules: rules.config.value.rules.filter(r => !r.id.startsWith('tpl-')).length,
       programmes: programmes.userProgrammes.length,
+      moods: customMoods.value.length,
       plugins: plugins.plugins.length,
       counters: { ...achievementCounts },
     }
@@ -135,6 +138,10 @@ function setup() {
     patterns.saved.length,
     rules.config.value.rules.length,
     programmes.userProgrammes.length,
+    customMoods.value.length,
+    // A note written or a finish added on an older session, a device connected.
+    stats.history.sessions.reduce((n, s) => n + (s.note?.trim() ? 1 : 0) + s.finishes.length, 0),
+    stats.history.links?.length ?? 0,
     plugins.plugins.length,
     JSON.stringify(achievementCounts),
   ].join('|'))
