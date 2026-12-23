@@ -778,7 +778,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                     icon="i-carbon-edit"
                     label="Rename"
                     size="xs"
-                    class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    class="reveal"
                     @click.stop="startEdit(p)"
                   />
                 </div>

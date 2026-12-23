@@ -683,7 +683,7 @@ function onDragEnd() {
                 <span v-if="!row.entry" class="text-[11.5px] text-warn block">Not in the library</span>
               </span>
               <!-- A phone has no hover: there its menu button stays, and the rest is in that menu. -->
-              <span v-if="!compact" class="opacity-0 flex shrink-0 gap-0.5 transition-opacity items-center group-focus-within:opacity-100 group-hover:opacity-100">
+              <span v-if="!compact" class="reveal flex shrink-0 gap-0.5 items-center">
                 <UiIconButton icon="i-carbon-add-alt" label="Add to list" size="xs" @click.stop="openAddMenu($event, row)" />
                 <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" @click.stop="startClipRename(row.clip)" />
                 <UiIconButton

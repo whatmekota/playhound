@@ -515,7 +515,7 @@ function fmtDay(ts: number, long = false) {
                   icon="i-carbon-play-filled-alt"
                   label="Play"
                   size="xs"
-                  class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                  class="reveal"
                   @click="play(s.videoName)"
                 />
               </li>

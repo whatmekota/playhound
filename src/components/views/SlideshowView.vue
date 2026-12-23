@@ -379,7 +379,7 @@ function toggleTray(t: 'transition' | 'timing') {
     <!-- Progress through the current slide -->
     <div
       v-if="items.length"
-      class="h-0.5 pointer-events-none transition-opacity duration-500 inset-x-0 top-0 absolute z-20"
+      class="h-0.5 pointer-events-none transition-opacity inset-x-0 top-0 absolute z-20 duration-500"
       :class="isPlaying && chrome.visible.value ? 'opacity-100' : 'opacity-40'"
     >
       <div class="bg-accent h-full w-full origin-left" :style="{ transform: `scaleX(${progress})` }" />
@@ -389,7 +389,7 @@ function toggleTray(t: 'transition' | 'timing') {
     <Transition name="t-fade">
       <div v-if="!items.length" class="p-6 bg-surface-950 center inset-0 absolute z-20">
         <div
-          class="border-2 rounded-[var(--radius-xl)] border-dashed flex flex-col h-full max-h-[520px] max-w-[760px] w-full transition-colors duration-200 items-center justify-center"
+          class="border-2 rounded-[var(--radius-xl)] border-dashed flex flex-col h-full max-h-[520px] max-w-[760px] w-full transition-colors items-center justify-center duration-200"
           :class="drop.over.value ? 'border-accent/70 bg-accent-soft' : 'border-edge-strong bg-surface-900/40'"
         >
           <UiEmpty
@@ -670,7 +670,7 @@ function toggleTray(t: 'transition' | 'timing') {
                   label="Remove slide"
                   size="xs"
                   tip="left"
-                  class="opacity-0 shrink-0 focus-visible:opacity-100 group-hover:opacity-100"
+                  class="reveal shrink-0"
                   @click.stop="removeSlide(item.id)"
                 />
               </li>

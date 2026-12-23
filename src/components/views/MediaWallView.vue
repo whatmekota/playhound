@@ -374,7 +374,7 @@ function typeIcon(t: WallItem['type']) {
     <Transition name="t-fade">
       <div v-if="!items.length" class="p-6 center inset-0 absolute">
         <div
-          class="border-2 rounded-[var(--radius-xl)] border-dashed flex flex-col h-full max-h-[520px] max-w-[760px] w-full transition-colors duration-200 items-center justify-center"
+          class="border-2 rounded-[var(--radius-xl)] border-dashed flex flex-col h-full max-h-[520px] max-w-[760px] w-full transition-colors items-center justify-center duration-200"
           :class="drop.over.value ? 'border-accent/70 bg-accent-soft' : 'border-edge-strong bg-surface-900/40'"
         >
           <UiEmpty
@@ -532,7 +532,7 @@ function typeIcon(t: WallItem['type']) {
                   label="Remove"
                   size="xs"
                   tip="left"
-                  class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                  class="reveal"
                   @click.stop="remove(item.id)"
                 />
               </li>

@@ -629,7 +629,7 @@ function deleteSession() {
               icon="i-carbon-play-filled-alt"
               :label="`Play ${stripExt(v.name)}`"
               size="xs"
-              class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+              class="reveal"
               @click="play(v.name)"
             />
           </li>

@@ -730,7 +730,7 @@ function smartIcon(pl: SmartPlaylist) {
                 <span class="text-[12px] text-fg-muted num text-right shrink-0 w-14">{{ row.entry?.duration ? formatTime(row.entry.duration) : '' }}</span>
                 <!-- A phone has no hover: there its menu button stays, and the
                      rest (remove, moving) is in that menu. -->
-                <span class="flex shrink-0 gap-0.5 transition-opacity items-center" :class="compact ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'">
+                <span class="reveal flex shrink-0 gap-0.5 items-center">
                   <UiIconButton
                     v-if="activeList && !compact"
                     icon="i-carbon-close"
