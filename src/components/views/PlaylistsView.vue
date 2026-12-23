@@ -60,15 +60,31 @@ const renameEl = ref<HTMLInputElement | null>(null)
 // ─── Selection ────────────────────────────────────────────────────────────────
 const sel = useLocalStorage<Sel>(KEYS.playlistsSelected.key, { kind: 'list', id: 'favorites' })
 
+// Kept alive behind another view, what the page shows is held as it was: a
+// smart playlist over the whole library is otherwise worked out again each
+// time a video or a script changes, with nobody looking.
+const shown = ref(true)
+onActivated(() => (shown.value = true))
+onDeactivated(() => (shown.value = false))
+function held<T>(live: { readonly value: T }) {
+  let last: { v: T } | null = null
+  return computed(() => {
+    if (shown.value || !last)
+      last = { v: live.value }
+    return last.v
+  })
+}
+
+const list = usePlaylistRows(sel)
+const rows = held(list.rows)
+const playable = held(list.playable)
+const missingCount = held(list.missingCount)
+const totalDuration = held(list.totalDuration)
 const {
   activeList,
   activeSmart,
   canEdit,
-  rows,
-  playable,
-  missingCount,
   activeName,
-  totalDuration,
   coverFor,
   playFrom,
   playAll,
@@ -76,7 +92,7 @@ const {
   onRowClick,
   remove,
   rowEditItems,
-} = usePlaylistRows(sel)
+} = list
 
 // A deleted or imported-away selection falls back to Favorites.
 watch([activeList, activeSmart], ([l, s]) => {
@@ -117,12 +133,6 @@ useIntersectionObserver(sentinel, ([e]) => {
 
 // Intensity markers for the rows shown; analysis is cheap and runs in idle
 // time, and stops asking while the view is hidden.
-const shown = ref(true)
-onActivated(() => (shown.value = true))
-onDeactivated(() => (shown.value = false))
-
-// Kept alive behind another view, the rows are not asked for at all: a smart
-// playlist would otherwise be worked out again each time the library changes.
 const NO_ROWS: Row[] = []
 const NO_ENTRIES: typeof playable.value = []
 watch(() => (shown.value ? playable.value : NO_ENTRIES), (list) => {
@@ -354,13 +364,13 @@ function removeRule(i: number) {
   setRules((activeSmart.value?.rules ?? []).filter((_, j) => j !== i))
 }
 
-const smartCounts = computed(() => {
+const smartCounts = held(computed(() => {
   void scripts.settledCount.value
   const out: Record<string, number> = {}
   for (const pl of plStore.smartPlaylists)
     out[pl.id] = library.hasVideos ? evaluateSmartPlaylist(pl, library.videos, scripts.peek).length : 0
   return out
-})
+}))
 
 // ─── Reorder (drag) ───────────────────────────────────────────────────────────
 // Rows swap live as the pointer crosses them, so TransitionGroup animates the
