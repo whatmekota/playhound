@@ -1,15 +1,13 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { ShellAction } from '~/lib/hotkeys'
 import { useWindowSize } from '@vueuse/core'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import OsrEmulator from '~/components/device/OsrEmulator.vue'
 import ScriptEditor from '~/components/editor/ScriptEditor.vue'
 import UnsavedEditsModal from '~/components/editor/UnsavedEditsModal.vue'
 import KerfusWindow from '~/components/face/KerfusWindow.vue'
 import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
-import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
-import ConvertModal from '~/components/library/ConvertModal.vue'
-import DeleteScriptsModal from '~/components/library/DeleteScriptsModal.vue'
 import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
@@ -20,21 +18,16 @@ import PopoutCard from '~/components/player/PopoutCard.vue'
 import VideoPlayer from '~/components/player/VideoPlayer.vue'
 import PluginFloatings from '~/components/plugins/PluginFloatings.vue'
 import PluginOverlays from '~/components/plugins/PluginOverlays.vue'
-import ShareCardModal from '~/components/share/ShareCardModal.vue'
 import AppNav from '~/components/shell/AppNav.vue'
 import CommandPalette from '~/components/shell/CommandPalette.vue'
 import CrashBanner from '~/components/shell/CrashBanner.vue'
-import DownloadsModal from '~/components/shell/DownloadsModal.vue'
 import InspectorDrawer from '~/components/shell/InspectorDrawer.vue'
 import InspectorRail from '~/components/shell/InspectorRail.vue'
 import LockScreen from '~/components/shell/LockScreen.vue'
 import MobileNav from '~/components/shell/MobileNav.vue'
 import PanicCover from '~/components/shell/PanicCover.vue'
 import PartySplash from '~/components/shell/PartySplash.vue'
-import PlayLinkModal from '~/components/shell/PlayLinkModal.vue'
 import RecordingSheet from '~/components/shell/RecordingSheet.vue'
-import SettingsModal from '~/components/shell/SettingsModal.vue'
-import ShortcutsModal from '~/components/shell/ShortcutsModal.vue'
 import SplashScreen from '~/components/shell/SplashScreen.vue'
 import TitleBar from '~/components/shell/TitleBar.vue'
 import ToastHost from '~/components/shell/ToastHost.vue'
@@ -76,14 +69,16 @@ import { useXrHost } from '~/composables/useXrHost'
 import { desktop, openVideoFile, storage } from '~/lib/browserApi'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { isTypingTarget, pressesButton } from '~/lib/hotkeys'
+import { flushOnLeave, laterWrite } from '~/lib/laterWrite'
 import { isMediaName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { videoStripHeight } from '~/lib/phonePanel'
 import { isAndroidApp } from '~/lib/platform'
 import { setupPending } from '~/lib/setup'
 import { isSubtitleName } from '~/lib/subtitles'
-import { VIEW_COMPONENTS } from '~/lib/viewComponents'
+import { preloadLazyViews, VIEW_COMPONENTS } from '~/lib/viewComponents'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useDeviceStore } from '~/stores/deviceStore'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useHypnoStore } from '~/stores/hypnoStore'
 import { useLibraryStore } from '~/stores/libraryStore'
@@ -102,11 +97,46 @@ import { useUiStore } from '~/stores/uiStore'
 
 defineOptions({ name: 'IndexPage' })
 
+/** How long the device config rests before it is saved (as the Device panel had it). */
+const DEVICE_SAVE_MS = 250
+/** How long the player box keeps its transition after a full ↔ mini change: a little over --dur-slow. */
+const MORPH_MS = 420
+
 // The Android app's device picker and session service: its own chunk, never loaded elsewhere.
 const AndroidDevices = isAndroidApp ? defineAsyncComponent(() => import('~/components/shell/AndroidDevices.vue')) : null
 // The first-run setup: its own chunk, loaded only on a fresh install's first
 // start or when Settings runs it again.
 const SetupModal = defineAsyncComponent(() => import('~/components/setup/SetupModal.vue'))
+
+// The dialogs that open now and then: out of the main chunk, and fetched once
+// the page is up. All the dialogs are then mounted together, closed and in
+// the order of the template (which decides which lies over which), so each
+// opens with its transition and hears its own "opened".
+const DIALOGS = {
+  BulkInfoModal: () => import('~/components/library/BulkInfoModal.vue'),
+  ConvertModal: () => import('~/components/library/ConvertModal.vue'),
+  DeleteScriptsModal: () => import('~/components/library/DeleteScriptsModal.vue'),
+  ShareCardModal: () => import('~/components/share/ShareCardModal.vue'),
+  DownloadsModal: () => import('~/components/shell/DownloadsModal.vue'),
+  PlayLinkModal: () => import('~/components/shell/PlayLinkModal.vue'),
+  SettingsModal: () => import('~/components/shell/SettingsModal.vue'),
+  ShortcutsModal: () => import('~/components/shell/ShortcutsModal.vue'),
+}
+const lazyDialogs = shallowRef<Partial<Record<keyof typeof DIALOGS, Component>> | null>(null)
+onMounted(async () => {
+  const loaded = await Promise.all(Object.entries(DIALOGS).map(async ([name, load]) => {
+    // One that did not arrive (the web build, offline) is left out; the rest still mount.
+    const component = await load().then(m => m.default as Component, () => undefined)
+    return [name, component] as const
+  }))
+  lazyDialogs.value = Object.fromEntries(loaded.filter(([, c]) => c))
+})
+// The views and panels that load when first opened: fetched ahead, at a quiet
+// moment, so the first opening does not wait for them.
+onMounted(() => {
+  const idle: (fn: () => void) => void = window.requestIdleCallback ? fn => window.requestIdleCallback(fn, { timeout: 4000 }) : fn => setTimeout(fn, 2000)
+  idle(preloadLazyViews)
+})
 
 const ui = useUiStore()
 const player = usePlayerStore()
@@ -241,6 +271,11 @@ function controlLoop() {
 }
 onMounted(() => (controlRaf = requestFrame(controlLoop)))
 onBeforeUnmount(() => cancelFrame(controlRaf))
+// Hypno fades back with an edge. `holdBack` moves every frame while an edge
+// falls or rebuilds: it goes onto the layer as a CSS variable from here, so
+// the shell's template does not re-render sixty times a second for it.
+const hypnoHold = ref<HTMLElement | null>(null)
+watchEffect(() => hypnoHold.value?.style.setProperty('--ph-hold', String(sessionControl.holdBack)), { flush: 'post' })
 // Panic cancels a running edge outright: on resume things come back as they
 // were, not halfway through a hold nobody remembers calling.
 watch(() => safety.panicked, p => p && sessionControl.reset())
@@ -248,13 +283,30 @@ watch(() => safety.panicked, p => p && sessionControl.reset())
 // Device axes and motion settings have to be in place before anything moves,
 // not only once their inspector has been opened.
 const motion = useMotionStore()
-useSettings().load()
+const deviceSettings = useSettings()
+deviceSettings.load()
 {
   const saved = storage.get<unknown>(KEYS.motionConfig.key)
   if (saved)
     motion.deserialize(saved)
 }
 watch(() => motion.serialize(), v => storage.set(KEYS.motionConfig.key, v), { deep: true })
+// The device's axes, port and presets are saved from here, whatever is open:
+// an axis switched on by Motion's linked axes, a script, a rule or a plugin
+// used to be kept only while the Device panel happened to be mounted. The
+// watcher starts after the load above (which is synchronous) and never runs
+// on its own, so what it writes is always the loaded config plus a change.
+const deviceSave = laterWrite(() => deviceSettings.save(), DEVICE_SAVE_MS)
+const deviceStore = useDeviceStore()
+watch(() => deviceStore.serialize(), deviceSave.touch, { deep: true })
+// The Device panel reads the saved config when it first mounts: have it
+// current by then, so a change from the last moment is not read back as old.
+watch(() => [ui.inspector, ui.pinned], deviceSave.flush, { flush: 'sync' })
+const stopDeviceSaveOnLeave = flushOnLeave(deviceSave)
+onBeforeUnmount(() => {
+  stopDeviceSaveOnLeave()
+  deviceSave.flush()
+})
 
 onMounted(() => {
   // Bring the last folder back at startup, whichever view is open.
@@ -288,12 +340,56 @@ onMounted(() => {
 })
 onBeforeUnmount(() => stageRo?.disconnect())
 
+// The dock is taller on the player (its timeline row) than under the other
+// views, which moved the nav's lower buttons up and down on every view switch.
+// The nav keeps them where they sit over the tallest dock seen at this window
+// size, by the difference to the dock as it is now.
+const dockRef = ref<{ $el?: Element } | null>(null)
+const dockTallest = ref(0)
+const dockNow = ref(0)
+let dockRo: ResizeObserver | null = null
+onMounted(() => {
+  const el = dockRef.value?.$el
+  if (!(el instanceof HTMLElement))
+    return
+  dockRo = new ResizeObserver(() => {
+    const h = el.offsetHeight
+    // Hidden (a plugin's page without the idle dock): nothing to go by.
+    if (!h)
+      return
+    dockNow.value = h
+    dockTallest.value = Math.max(dockTallest.value, h)
+  })
+  dockRo.observe(el)
+})
+onBeforeUnmount(() => dockRo?.disconnect())
+// Another window size may wrap the dock differently: start again from what it is now.
+watch([win.width, win.height], () => (dockTallest.value = dockNow.value))
+const navLift = computed(() => Math.max(0, dockTallest.value - dockNow.value))
+
 /** Closed by hand while away from the player; comes back on the next track. */
 const miniDismissed = ref(false)
 watch(() => playback.trackSeq, () => (miniDismissed.value = false))
 watch(() => ui.onPlayer, on => on && (miniDismissed.value = false))
 
 const mini = computed(() => !ui.onPlayer && !phoneFs.value)
+/**
+ * The box glides only between the full player and the mini one. The rest of
+ * the time it has to sit exactly on the stage: a drawer opening, the window
+ * or the script editor being resized give it a new size every frame, and a
+ * transition would have the video chase each of them.
+ */
+const morphing = ref(false)
+let morphTimer: ReturnType<typeof setTimeout> | undefined
+watch(mini, () => {
+  // Nothing to glide from before the stage has been measured.
+  if (!stageSize.value.w)
+    return
+  morphing.value = true
+  clearTimeout(morphTimer)
+  morphTimer = setTimeout(() => (morphing.value = false), MORPH_MS)
+})
+onBeforeUnmount(() => clearTimeout(morphTimer))
 
 /** The script editor, docked under the video on the player view. */
 const editorShown = computed(() => scriptEdit.open && ui.onPlayer)
@@ -318,6 +414,9 @@ const showingExternalOwner = computed(() => ui.view === 'plugin' && !!playback.e
 const playerVisible = computed(() => ui.onPlayer || (!!player.videoUrl && !showingExternalOwner.value && !miniDismissed.value && !popout.active.value))
 
 const MINI_W = 352
+/** On a narrow stage the mini player is smaller, to cover less of the view under it. */
+const MINI_W_NARROW = 280
+const MINI_NARROW_BELOW = 1200
 const MINI_MARGIN = 16
 /** On a phone the mini player is smaller, and clear of the bottom bar's sheet edge. */
 const MINI_W_COMPACT = 220
@@ -331,10 +430,18 @@ const playerBox = computed(() => {
   // may not be decoded.
   if (compact.value)
     return { left: 0, top: 0, width: 1, height: 1, radius: 0, hidden: true }
-  const mw = compact.value ? Math.min(MINI_W_COMPACT, w * 0.6) : Math.min(MINI_W, Math.max(200, w * 0.4))
+  const mw = compact.value ? Math.min(MINI_W_COMPACT, w * 0.6) : Math.min(w < MINI_NARROW_BELOW ? MINI_W_NARROW : MINI_W, Math.max(200, w * 0.4))
   const mh = mw * 9 / 16
   return { left: w - mw - MINI_MARGIN, top: h - mh - MINI_MARGIN, width: mw, height: mh, radius: 14 }
 })
+
+// What other parts of the page go by, on <html>: `ph-mini` while the mini
+// player is on screen (toasts keep clear of it), `ph-playing` while something
+// plays (full-window backdrops drop their blur over a moving picture).
+const miniShown = computed(() => mini.value && playerVisible.value && !playerBox.value.hidden)
+watchEffect(() => document.documentElement.classList.toggle('ph-mini', miniShown.value))
+watchEffect(() => document.documentElement.classList.toggle('ph-playing', player.isPlaying))
+onBeforeUnmount(() => document.documentElement.classList.remove('ph-mini', 'ph-playing'))
 
 function closeMini() {
   playback.pause()
@@ -611,7 +718,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <UpdateBanner v-if="isAndroidApp && !phoneFs" />
 
     <div class="flex flex-1 min-h-0" :class="besideUpright ? 'flex-col' : ''">
-      <AppNav v-if="!compact" :style="hideIdleDock ? { marginBottom: 'var(--dock-h)' } : undefined" @open="openSingleVideo" />
+      <AppNav v-if="!compact" :lift="hideIdleDock ? 0 : navLift" :style="hideIdleDock ? { marginBottom: 'var(--dock-h)' } : undefined" @open="openSingleVideo" />
 
       <!-- Stage -->
       <main
@@ -631,7 +738,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
         <div
           v-show="playerVisible"
           class="player-box bg-black absolute z-10 overflow-hidden"
-          :class="[mini && !playerBox.hidden ? 'shadow-[var(--shadow-lg)] ring-1 ring-edge-strong' : '', playerBox.hidden ? 'opacity-0 pointer-events-none' : '']"
+          :class="[mini && !playerBox.hidden ? 'shadow-[var(--shadow-lg)] ring-1 ring-edge-strong' : '', playerBox.hidden ? 'opacity-0 pointer-events-none' : '', morphing ? 'is-morphing' : '']"
           :style="{
             left: `${playerBox.left}px`,
             top: `${playerBox.top}px`,
@@ -645,12 +752,15 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
               <!-- An audio file has no picture: the visual picked for audio instead.
                    A video can have one in place of its picture too (not on the mini
                    player: the video itself reads better that small). -->
-              <AudioStage v-if="player.audioOnly && player.videoUrl" :compact="mini && !popout.active.value" />
-              <AudioStage v-else-if="picture.covering.value && !(mini && !popout.active.value)" :visual="picture.covering.value" />
-              <!-- A video file with no picture here: which codec, and how to convert it. -->
-              <NoPictureStage v-else-if="player.noPicture && player.videoUrl" :compact="mini && !popout.active.value" />
+              <!-- One gives way to another (or to the picture) with a fade, not a cut. -->
+              <Transition name="t-fade">
+                <AudioStage v-if="player.audioOnly && player.videoUrl" key="audio" :compact="mini && !popout.active.value" />
+                <AudioStage v-else-if="picture.covering.value && !(mini && !popout.active.value)" key="cover" :visual="picture.covering.value" />
+                <!-- A video file with no picture here: which codec, and how to convert it. -->
+                <NoPictureStage v-else-if="player.noPicture && player.videoUrl" key="nopic" :compact="mini && !popout.active.value" />
+              </Transition>
               <!-- Fades back with an edge, like everything else that stimulates. -->
-              <div v-if="hypno.enabled && !mini" class="inset-0 absolute" :style="{ opacity: 1 - sessionControl.holdBack }">
+              <div v-if="hypno.enabled && !mini" ref="hypnoHold" class="hypno-hold inset-0 absolute">
                 <HypnoOverlay />
               </div>
               <!-- Plugins' layers: on the full-size player and in fullscreen,
@@ -686,25 +796,25 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <!-- The emulator docked above the player bar, upright -->
     <div v-if="emuDocked && !rail" id="ph-emu-dock-strip" class="emu-dock-strip border-t border-edge shrink-0" />
 
-    <NowPlayingBar v-if="!compact" v-show="!hideIdleDock" />
+    <NowPlayingBar v-if="!compact" v-show="!hideIdleDock" ref="dockRef" />
     <CompactDock v-else />
     <MobileNav v-if="compact && !phoneFs" :rail="rail" @open="openSingleVideo" />
 
     <ToastHost />
     <CommandPalette @open-file="openSingleVideo" />
-    <ShortcutsModal />
-    <SettingsModal />
+    <component :is="lazyDialogs.ShortcutsModal" v-if="lazyDialogs?.ShortcutsModal" />
+    <component :is="lazyDialogs.SettingsModal" v-if="lazyDialogs?.SettingsModal" />
     <SetupModal v-if="setupMounted" />
-    <PlayLinkModal />
-    <DownloadsModal />
-    <RecordingSheet />
-    <UnsavedEditsModal />
-    <ShareCardModal />
-    <ConvertModal />
-    <BulkInfoModal />
-    <DeleteScriptsModal />
+    <component :is="lazyDialogs.PlayLinkModal" v-if="lazyDialogs?.PlayLinkModal" />
+    <component :is="lazyDialogs.DownloadsModal" v-if="lazyDialogs?.DownloadsModal" />
+    <RecordingSheet v-if="lazyDialogs" />
+    <UnsavedEditsModal v-if="lazyDialogs" />
+    <component :is="lazyDialogs.ShareCardModal" v-if="lazyDialogs?.ShareCardModal" />
+    <component :is="lazyDialogs.ConvertModal" v-if="lazyDialogs?.ConvertModal" />
+    <component :is="lazyDialogs.BulkInfoModal" v-if="lazyDialogs?.BulkInfoModal" />
+    <component :is="lazyDialogs.DeleteScriptsModal" v-if="lazyDialogs?.DeleteScriptsModal" />
     <!-- After the other dialogs, so it opens over one a plugin was clicked in. -->
-    <PluginBlockPrompt />
+    <PluginBlockPrompt v-if="lazyDialogs" />
 
     <!-- Floating windows over whichever view is open -->
     <OsrEmulator v-if="ui.isFloatingOpen('emulator')" />
@@ -715,7 +825,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <Transition name="t-fade">
       <div
         v-if="ui.dragging"
-        class="p-6 bg-black/50 pointer-events-none inset-0 fixed z-[800] backdrop-blur-sm"
+        class="ui-backdrop p-6 pointer-events-none inset-0 fixed z-[800]"
       >
         <div class="border-2 border-accent/60 rounded-[var(--radius-xl)] border-dashed bg-accent-soft flex flex-col gap-3 h-full w-full animate-scale-in items-center justify-center">
           <div class="text-accent-300 rounded-[var(--radius-lg)] bg-surface-850 center h-16 w-16 shadow-[var(--shadow-lg)]">
@@ -741,7 +851,10 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 </template>
 
 <style scoped>
-.player-box {
+.hypno-hold {
+  opacity: calc(1 - var(--ph-hold, 0));
+}
+.player-box.is-morphing {
   transition:
     left var(--dur-slow) var(--ease-out),
     top var(--dur-slow) var(--ease-out),

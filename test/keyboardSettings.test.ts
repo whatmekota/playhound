@@ -161,10 +161,20 @@ describe('the list of shortcuts', () => {
     useUiStore().shortcutsOpen = true
     mounted.push(mount(ShortcutsModal, { global: { directives: { tip: {} } }, attachTo: document.body }))
     await nextTick()
-    const words = (el: Element) => [...el.childNodes].filter(n => n.nodeType !== Node.COMMENT_NODE).map(n => n.textContent!.trim()).filter(Boolean).join(' ')
+    // The keys of a row: one line per way to do it, each of keycaps and joiners.
+    const words = (el: Element): string => (el.children.length ? [...el.children].map(words).filter(Boolean).join(' ') : el.textContent!.trim())
     const rows = [...document.body.querySelectorAll('.py-1\\.5')].map(r => `${r.children[0].textContent} ${words(r.children[1])}`)
     expect(rows).toContain('Next video PgDn')
     expect(rows).toContain('I came — mark it on this video No key')
     expect(rows).toContain('Panic — stop everything and cover the screen; again to resume Esc or `')
+    // A mouse gesture is said in words, not drawn as a key; in a combo only its word is.
+    const row = (label: string) => [...document.body.querySelectorAll('.py-1\\.5')].find(r => r.children[0].textContent === label)!
+    const seek = row('Seek 10 seconds (keep clicking to skip more)')
+    expect(seek.querySelectorAll('kbd').length).toBe(0)
+    expect(seek.children[1].textContent).toContain('Double-click left / right')
+    expect([...row('Add a point to the selection, or take it out').querySelectorAll('kbd')].map(k => k.textContent!.trim())).toEqual(['Shift', 'Ctrl'])
+    // Each way to do it is its own line that does not break.
+    expect([...row('Redo').children[1].children].map(words)).toEqual(['Ctrl + Shift + Z', 'or Ctrl + Y'])
+    expect([...row('Redo').children[1].children].every(l => l.classList.contains('whitespace-nowrap'))).toBe(true)
   })
 })

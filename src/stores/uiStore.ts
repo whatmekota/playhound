@@ -10,6 +10,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { flushOnLeave, laterWrite } from '~/lib/laterWrite'
 import { findView, isFloatingId } from '~/lib/views'
 
 /** What a share card is made of: the scripts loaded now, or a library video's. */
@@ -26,12 +27,16 @@ interface Persisted {
   pinnedHeight?: number
   floating?: FloatingId[]
   navExpanded?: boolean
+  railHidden?: string[]
 }
 
 function load(): Persisted {
   try { return JSON.parse(localStorage.getItem(LS_KEY) ?? '{}') }
   catch { return {} }
 }
+
+/** How long the shell state rests before it is written. */
+export const PERSIST_MS = 200
 
 export const DRAWER_MIN = 280
 export const DRAWER_MAX = 640
@@ -63,6 +68,20 @@ export const useUiStore = defineStore('ui', () => {
   const floating = ref<FloatingId[]>(Array.isArray(saved.floating) ? [...new Set(saved.floating.filter(isFloatingId))] : [])
   /** Left nav shows labels next to icons. */
   const navExpanded = ref(saved.navExpanded ?? false)
+
+  /**
+   * Tool panels and windows left off the right rail ("Customise" at its
+   * foot). They are only out of sight: the palette and their keys still open
+   * them, and one that is open shows on the rail for as long as it is.
+   */
+  const railHidden = ref<string[]>(Array.isArray(saved.railHidden) ? [...new Set(saved.railHidden.filter((id): id is string => typeof id === 'string'))] : [])
+  function setRailHidden(id: string, hidden: boolean) {
+    const i = railHidden.value.indexOf(id)
+    if (hidden && i < 0)
+      railHidden.value.push(id)
+    else if (!hidden && i >= 0)
+      railHidden.value.splice(i, 1)
+  }
 
   // Transient UI — not persisted.
   const paletteOpen = ref(false)
@@ -177,21 +196,31 @@ export const useUiStore = defineStore('ui', () => {
       toggleFloating(id as FloatingId)
   }
 
-  watch(
-    [view, pluginView, inspector, pinned, drawerWidth, pinnedHeight, floating, navExpanded],
-    () => {
-      const p: Persisted = {
-        view: view.value,
-        pluginView: pluginView.value,
-        inspector: inspector.value,
-        pinned: pinned.value,
-        drawerWidth: drawerWidth.value,
-        pinnedHeight: pinnedHeight.value,
-        floating: floating.value,
-        navExpanded: navExpanded.value,
-      }
+  // Written once the layout has rested, not on each pointer move of the
+  // drawer's resize handle; and at once when the page goes away.
+  const persist = laterWrite(() => {
+    const p: Persisted = {
+      view: view.value,
+      pluginView: pluginView.value,
+      inspector: inspector.value,
+      pinned: pinned.value,
+      drawerWidth: drawerWidth.value,
+      pinnedHeight: pinnedHeight.value,
+      floating: floating.value,
+      navExpanded: navExpanded.value,
+      railHidden: railHidden.value,
+    }
+    try {
       localStorage.setItem(LS_KEY, JSON.stringify(p))
-    },
+    }
+    catch {
+      // Storage full or refused: the layout is simply not remembered.
+    }
+  }, PERSIST_MS)
+  flushOnLeave(persist)
+  watch(
+    [view, pluginView, inspector, pinned, drawerWidth, pinnedHeight, floating, navExpanded, railHidden],
+    persist.touch,
     { deep: true },
   )
 
@@ -206,6 +235,8 @@ export const useUiStore = defineStore('ui', () => {
     pinnedHeight,
     floating,
     navExpanded,
+    railHidden,
+    setRailHidden,
     paletteOpen,
     shortcutsOpen,
     settingsOpen,

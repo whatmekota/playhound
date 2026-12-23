@@ -2,6 +2,7 @@ import type { ComputedRef } from 'vue'
 import { useActiveElement, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { computed, effectScope, shallowRef, watch, watchEffect } from 'vue'
 import { devPhoneLayout } from '~/lib/android/detect'
+import { desktop } from '~/lib/browserApi'
 import { isAndroidApp } from '~/lib/platform'
 
 /**
@@ -26,7 +27,10 @@ import { isAndroidApp } from '~/lib/platform'
  * and the field, gone, would take the keyboard down with it. So while a text
  * field has focus, a window that only got shorter keeps the layout it had.
  *
- * Only in the Android app: a narrow browser window keeps the desktop layout.
+ * In the Android app, and in a browser whose window is under 640 px wide (a
+ * phone's browser, or a desktop one pulled very narrow): the desktop shell
+ * does not fit there at all. The desktop app keeps the desktop layout at any
+ * size, and the Android app's own rules above are untouched by this.
  * (In development, `?phone` in the address lays a desktop browser out the
  * same way, for styling and screenshots; see android/detect.ts.)
  */
@@ -38,8 +42,24 @@ interface Layout {
 let layout: Layout | null = null
 
 const phoneLayoutHere = isAndroidApp || devPhoneLayout
+/** A plain browser (not the Android app, not the desktop app) takes the phone layout below this width. */
+export const WEB_PHONE_WIDTH = 640
+const narrowWebHere = !isAndroidApp && !desktop
 /** Below this shorter side (CSS px) a screen is a phone's. */
 export const PHONE_SHORT_SIDE = 600
+
+/**
+ * Whether the phone layout is on. `app`: the Android app (or the development
+ * `?phone`), by its own rules: a phone's screen, a narrow window or a short
+ * one. `web`: a plain browser, only by a window narrower than WEB_PHONE_WIDTH.
+ * The desktop app is neither, and never gets it.
+ */
+export function wantsPhoneLayout(
+  where: { app: boolean, web: boolean },
+  s: { phoneScreen: boolean, narrow: boolean, short: boolean, narrowWeb: boolean },
+): boolean {
+  return (where.app && (s.phoneScreen || s.narrow || s.short)) || (where.web && s.narrowWeb)
+}
 
 /** Inputs that never bring up the keyboard. */
 const NOT_TYPED = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'])
@@ -74,9 +94,13 @@ function make(): Layout {
       held.value = typing ? { width: win.width.value, short: short.value, landscape: landscape.value } : null
     }, { flush: 'sync' })
     const hold = computed(() => held.value?.width === win.width.value ? held.value : null)
-    const compact = computed(() => phoneLayoutHere && (phoneScreen.value || narrow.value || (hold.value?.short ?? short.value)))
+    const narrowWeb = useMediaQuery(`(max-width: ${WEB_PHONE_WIDTH - 1}px)`)
+    const compact = computed(() => wantsPhoneLayout(
+      { app: phoneLayoutHere, web: narrowWebHere },
+      { phoneScreen: phoneScreen.value, narrow: narrow.value, short: hold.value?.short ?? short.value, narrowWeb: narrowWeb.value },
+    ))
     const rail = computed(() => compact.value && (hold.value?.landscape ?? landscape.value))
-    if (phoneLayoutHere && typeof document !== 'undefined') {
+    if ((phoneLayoutHere || narrowWebHere) && typeof document !== 'undefined') {
       watchEffect(() => {
         document.documentElement.classList.toggle('ph-compact', compact.value)
         document.documentElement.classList.toggle('ph-rail', rail.value)

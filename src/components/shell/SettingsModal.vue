@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SectionId } from './settingsSections'
 import type { LibraryPlay } from '~/components/library/useLibraryQuery'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -43,6 +44,7 @@ import EdgeSettings from './EdgeSettings.vue'
 import ForumWriteBudget from './ForumWriteBudget.vue'
 import PrivacySettings from './PrivacySettings.vue'
 import ProxySettings from './ProxySettings.vue'
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from './settingsSections'
 
 /**
  * App-wide settings. Feature settings (device, audio, hypno…) live in their
@@ -174,26 +176,8 @@ const updateLine = computed(() => {
   return ''
 })
 
-type SectionId = 'android' | 'appearance' | 'playback' | 'controls' | 'edges' | 'startup' | 'safety' | 'privacy' | 'library' | 'network' | 'keyboard' | 'discord' | 'plugins' | 'updates' | 'about'
-const ALL_SECTIONS: { id: SectionId, label: string, icon: string }[] = [
-  { id: 'android', label: 'Android app', icon: 'i-carbon-mobile' },
-  { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette' },
-  { id: 'playback', label: 'Playback', icon: 'i-carbon-play-outline' },
-  { id: 'controls', label: 'Player controls', icon: 'i-carbon-settings-adjust' },
-  { id: 'edges', label: 'Edges and finishes', icon: 'i-carbon-hourglass' },
-  { id: 'startup', label: 'Startup', icon: 'i-carbon-rocket' },
-  { id: 'safety', label: 'Safety', icon: 'i-carbon-security' },
-  { id: 'privacy', label: 'Privacy', icon: 'i-carbon-locked' },
-  { id: 'library', label: 'Library', icon: 'i-carbon-folder' },
-  { id: 'network', label: 'Network', icon: 'i-carbon-network-3' },
-  { id: 'keyboard', label: 'Keyboard', icon: 'i-carbon-keyboard' },
-  { id: 'discord', label: 'Discord', icon: 'i-carbon-logo-discord' },
-  { id: 'plugins', label: 'Plugins', icon: 'i-carbon-application' },
-  { id: 'updates', label: 'Updates', icon: 'i-carbon-renew' },
-  { id: 'about', label: 'About', icon: 'i-carbon-information' },
-]
-/** The Android app has its own section (checks, what is not there yet) and no Discord. */
-const SECTIONS = ALL_SECTIONS.filter(s => (isAndroidApp ? s.id !== 'discord' : s.id !== 'android'))
+const GROUPS = SETTINGS_GROUPS
+const SECTIONS = SETTINGS_SECTIONS
 const section = ref<SectionId>(isAndroidApp ? 'android' : 'appearance')
 /** On a phone the sections run along the top. */
 const compact = useCompactLayout()
@@ -205,6 +189,10 @@ watch([section, () => ui.settingsOpen, compact], () => {
   if (compact.value && ui.settingsOpen)
     void nextTick(() => navEl.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 })
+
+// Each section starts at its top, not where the last one was left.
+const scrollEl = ref<HTMLElement | null>(null)
+watch(section, () => scrollEl.value && (scrollEl.value.scrollTop = 0), { flush: 'post' })
 
 // ─── Safety ──────────────────────────────────────────────────────────────────
 const IDLE_OPTIONS = [
@@ -359,32 +347,38 @@ function runSetup() {
 </script>
 
 <template>
-  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="780px" flush>
-    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'h-[min(560px,70vh)]'">
+  <UiModal v-model:open="ui.settingsOpen" title="Settings" icon="i-carbon-settings" width="min(1040px, 92vw)" flush>
+    <div class="border-t border-edge flex" :class="compact ? 'flex-col h-[calc(100dvh-76px)]' : 'h-[min(758px,calc(86vh-62px))]'">
       <!-- Sections -->
       <nav
         ref="navEl"
         class="p-2 bg-surface-900/40 flex shrink-0 gap-0.5"
-        :class="compact ? 'border-b border-edge overflow-x-auto' : 'border-r border-edge flex-col w-[184px]'"
+        :class="compact ? 'border-b border-edge overflow-x-auto' : 'border-r border-edge flex-col w-[200px] scroll-y'"
         aria-label="Settings sections"
       >
-        <button
-          v-for="s in SECTIONS"
-          :key="s.id"
-          type="button"
-          class="text-[13px] px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-2.5 whitespace-nowrap transition-colors items-center"
-          :class="[compact ? 'h-10' : 'h-9', section === s.id ? 'bg-fg/8 text-fg font-medium' : 'text-fg-muted hover:text-fg hover:bg-fg/4']"
-          :aria-current="section === s.id ? 'page' : undefined"
-          @click="section = s.id"
-        >
-          <span :class="[s.icon, section === s.id ? 'text-accent-300' : '']" class="text-[16px] shrink-0" />
-          {{ s.label }}
-        </button>
+        <template v-for="(g, gi) in GROUPS" :key="g.label">
+          <!-- Headings in the column; along the top of a phone the sections just follow on. -->
+          <div v-if="g.label && !compact" class="eyebrow px-2.5 pb-1 shrink-0" :class="gi > 0 ? 'pt-3' : 'pt-1'">
+            {{ g.label }}
+          </div>
+          <button
+            v-for="s in g.items"
+            :key="s.id"
+            type="button"
+            class="text-[13px] px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-2.5 whitespace-nowrap transition-colors items-center"
+            :class="[compact ? 'h-10' : 'h-9', section === s.id ? 'bg-fg/8 text-fg font-medium' : 'text-fg-muted hover:text-fg hover:bg-fg/4']"
+            :aria-current="section === s.id ? 'page' : undefined"
+            @click="section = s.id"
+          >
+            <span :class="[s.icon, section === s.id ? 'text-accent-300' : '']" class="text-[16px] shrink-0" />
+            {{ s.label }}
+          </button>
+        </template>
       </nav>
 
       <!-- Content -->
-      <div class="scroll-y flex-1 min-h-0 min-w-0" :class="compact ? 'px-4 py-4' : 'px-6 py-5'">
-        <Transition name="t-view" mode="out-in">
+      <div ref="scrollEl" class="scroll-y flex-1 min-h-0 min-w-0" :class="compact ? 'px-4 py-4' : 'px-6 py-5'">
+        <Transition name="t-swap" mode="out-in">
           <div :key="section" class="flex flex-col gap-5">
             <h3 class="text-[15px] text-fg font-semibold m-0">
               {{ current.label }}

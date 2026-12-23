@@ -200,7 +200,7 @@ onBeforeUnmount(() => padUp())
     <header class="px-5 pb-2 pt-4 flex shrink-0 gap-3 items-center">
       <span class="text-[17px] tracking-[-0.02em] font-bold">play<span class="text-accent-300">hound</span></span>
       <span
-        class="text-[12px] font-medium ml-auto px-2.5 rounded-full flex gap-1.5 h-7 transition-colors duration-300 items-center"
+        class="text-[12px] font-medium ml-auto px-2.5 rounded-full flex gap-1.5 h-7 transition-colors items-center duration-300"
         :class="conn.tone === 'ok' ? 'bg-ok/12 text-ok' : conn.tone === 'warn' ? 'bg-warn/12 text-warn' : 'bg-danger/12 text-danger'"
       >
         <span class="rounded-full bg-current h-1.5 w-1.5" :class="conn.tone !== 'danger' ? 'animate-pulse-dot' : ''" />
@@ -379,7 +379,7 @@ onBeforeUnmount(() => padUp())
             <span class="text-[20px] tracking-[-0.02em] font-semibold num">{{ intensity }}<span class="text-[12px] text-fg-faint">%</span></span>
           </div>
           <div class="rounded-full bg-surface-700 h-2 overflow-hidden">
-            <div class="rounded-full bg-accent h-full transition-[width] duration-300 ease-[var(--ease-out)]" :style="{ width: `${intensity}%` }" />
+            <div class="rounded-full bg-accent h-full transition-[width] ease-[var(--ease-out)] duration-300" :style="{ width: `${intensity}%` }" />
           </div>
         </div>
         <button type="button" class="rc-round h-14 w-14" :disabled="!online" aria-label="More intense" @click="send('intensityUp')">

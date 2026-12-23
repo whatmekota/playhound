@@ -133,7 +133,7 @@ function onSplitDown(e: PointerEvent) {
                 <UiIconButton icon="i-carbon-close" label="Close" tip="bottom" :size="compact ? 'lg' : 'sm'" @click="ui.closeInspector(slot.id)" />
               </div>
             </header>
-            <Transition name="t-fade" mode="out-in">
+            <Transition name="t-swap" mode="out-in">
               <KeepAlive :max="4">
                 <component :is="INSPECTOR_COMPONENTS[slot.id]" :key="slot.id" class="flex-1 min-h-0" />
               </KeepAlive>

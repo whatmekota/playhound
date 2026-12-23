@@ -248,7 +248,7 @@ const WAVE_B = wavePath(14, 1.3)
           v-for="(a, i) in actions"
           :key="a.id"
           type="button"
-          class="group p-4 text-left focusable border rounded-[var(--radius-lg)] flex flex-col gap-3 min-h-[118px] transition-[transform,border-color,background-color,box-shadow] duration-200 animate-rise relative overflow-hidden"
+          class="group p-4 text-left focusable border rounded-[var(--radius-lg)] flex flex-col gap-3 min-h-[118px] transition-[transform,border-color,background-color,box-shadow] animate-rise relative overflow-hidden duration-200"
           :class="[
             a.primary
               ? 'wl-primary border-transparent text-accent-contrast'
@@ -275,7 +275,7 @@ const WAVE_B = wavePath(14, 1.3)
           </UiKbd>
           <span
             v-else-if="!a.disabled"
-            class="i-carbon-arrow-right text-[14px] opacity-0 transition-all duration-200 right-3.5 top-3.5 absolute group-hover:opacity-70 -translate-x-1 group-hover:translate-x-0"
+            class="i-carbon-arrow-right text-[14px] opacity-0 transition-all right-3.5 top-3.5 absolute duration-200 group-hover:opacity-70 -translate-x-1 group-hover:translate-x-0"
           />
         </button>
       </section>
@@ -297,19 +297,19 @@ const WAVE_B = wavePath(14, 1.3)
             class="group text-left focusable rounded-[var(--radius-md)] flex flex-col gap-1.5 min-w-0"
             @click="playback.play(it.entry)"
           >
-            <span class="rounded-[var(--radius-md)] bg-surface-800 w-full aspect-video block ring-1 ring-edge transition-shadow duration-200 relative overflow-hidden group-hover:ring-accent/50 group-hover:shadow-[var(--shadow-md)]">
+            <span class="rounded-[var(--radius-md)] bg-surface-800 w-full aspect-video block ring-1 ring-edge transition-shadow relative overflow-hidden duration-200 group-hover:ring-accent/50 group-hover:shadow-[var(--shadow-md)]">
               <img
                 v-if="it.entry.thumbnailUrl"
                 :src="it.entry.thumbnailUrl"
                 alt=""
-                class="h-full w-full transition-transform duration-500 ease-[var(--ease-out)] object-cover group-hover:scale-105"
+                class="h-full w-full transition-transform ease-[var(--ease-out)] object-cover duration-500 group-hover:scale-105"
                 loading="lazy"
               >
               <span v-else class="wl-thumb-empty text-fg-faint center inset-0 absolute">
                 <span class="i-carbon-video text-[22px]" />
               </span>
               <!-- Over a thumbnail, so white on a dark scrim is right here. -->
-              <span class="bg-black/35 opacity-0 center transition-opacity duration-200 inset-0 absolute group-hover:opacity-100">
+              <span class="bg-black/35 opacity-0 center transition-opacity inset-0 absolute duration-200 group-hover:opacity-100">
                 <span class="text-white rounded-full bg-black/45 center h-9 w-9 backdrop-blur-sm">
                   <span class="i-carbon-play-filled-alt text-[15px]" />
                 </span>

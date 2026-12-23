@@ -100,8 +100,11 @@ const shape = computed(() => edgeShape(s.value, W, H))
         <rect :x="shape.holdFrom" y="0" :width="Math.max(0, shape.holdTo - shape.holdFrom)" :height="H" class="fill-accent/10" />
         <path :d="shape.line" fill="none" class="stroke-accent" stroke-width="2" vector-effect="non-scaling-stroke" />
       </svg>
-      <span class="text-[10.5px] text-fg-faint num right-1.5 top-1 absolute">{{ secs(shape.total) }} in all</span>
     </div>
+    <!-- Under the graph, not on it: the curve ran through the words. -->
+    <p class="text-[10.5px] text-fg-faint num m-0 text-right -mt-1.5">
+      {{ secs(shape.total) }} in all
+    </p>
 
     <UiSlider
       v-model="fall"

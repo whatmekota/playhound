@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { SectionId } from './settingsSections'
+import type { MotionLevel } from '~/lib/appearance'
 import type { TagCount } from '~/lib/tags'
 import type { AnyViewId, FloatingId } from '~/lib/views'
 import type { VideoEntry } from '~/stores/libraryStore'
@@ -21,6 +23,7 @@ import { isAndroidApp } from '~/lib/platform'
 import { canPickFrame, pickThumbFromPlayer } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { ALL_VIEWS, pluginFloatingId } from '~/lib/views'
+import { useAppearanceStore } from '~/stores/appearanceStore'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useClipRunStore } from '~/stores/clipRunStore'
 import { useClipStore } from '~/stores/clipStore'
@@ -39,6 +42,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
 import { THEMES, useThemeStore } from '~/stores/themeStore'
 import { useUiStore } from '~/stores/uiStore'
+import { SETTINGS_SECTIONS } from './settingsSections'
 
 /**
  * Ctrl+K: one box that reaches everything — views and panels, commands, and
@@ -51,6 +55,7 @@ import { useUiStore } from '~/stores/uiStore'
 const emit = defineEmits<{ openFile: [] }>()
 
 const ui = useUiStore()
+const appearance = useAppearanceStore()
 const hotkeys = useHotkeyStore()
 const session = useSessionActions()
 const control = useSessionControlStore()
@@ -73,6 +78,31 @@ const mood = useSessionMood()
 
 // ─── Items ───────────────────────────────────────────────────────────────────
 type Kind = 'command' | 'view' | 'panel' | 'video'
+
+/** Words that find a Settings section besides its name. */
+const SECTION_WORDS: Partial<Record<SectionId, string>> = {
+  appearance: 'theme dark light colour color accent corners logo interface size sidebar',
+  controls: 'buttons dock bar phone quick layout',
+  playback: 'next video autoplay sound boost subtitles captions resume',
+  edges: 'edge finish came hold cooldown',
+  safety: 'panic idle speed limit stop',
+  keyboard: 'shortcuts hotkeys keys bind',
+  library: 'folder tags thumbnails previews watch',
+  network: 'proxy cookies forum eroscripts',
+  plugins: 'store extensions add-ons',
+  discord: 'rich presence status',
+  startup: 'intro splash first run setup',
+  privacy: 'lock pin hide',
+  updates: 'version new release',
+  about: 'version credits thanks links',
+  android: 'phone app permissions report',
+}
+const MOTION_LEVELS: { value: MotionLevel, label: string, hint: string }[] = [
+  { value: 'system', label: 'System', hint: 'Follow the computer\'s reduced-motion setting' },
+  { value: 'full', label: 'Full', hint: 'Every animation, whatever the system says' },
+  { value: 'subtle', label: 'Subtle', hint: 'Short fades only' },
+  { value: 'off', label: 'Off', hint: 'Nothing moves but spinners and progress' },
+]
 
 interface Item {
   /** Stable, for the recent list. */
@@ -237,7 +267,7 @@ const commands = computed<Item[]>(() => {
     },
     loaded && !!current && canPickFrame(current) && { id: 'cmd:frame-preview', kind: 'command', label: 'Use this frame as the video\'s preview', hint: 'Its picture in the library, kept', icon: 'i-carbon-image-search', keywords: 'thumbnail preview picture cover poster frame library card', run: () => void framePreview(current) },
     scripts.hasScripts && { id: 'cmd:share-card', kind: 'command', label: 'Share card…', hint: 'A heatmap picture of the script, for its post', icon: 'i-carbon-image', keywords: 'heatmap image picture png post forum eroscripts export share', run: () => { ui.shareCard = { kind: 'loaded' } } },
-    scripts.anyTweaked && { id: 'cmd:reset-tweaks', kind: 'command', label: 'Reset script tweaks', hint: 'Play the script as written', icon: 'i-carbon-reset', keywords: 'invert range speed limit smoothing offset strokes repeat humanise axis', run: () => scripts.resetTweaks() },
+    scripts.anyTweaked && { id: 'cmd:reset-tweaks', kind: 'command', label: 'Reset script tweaks', hint: 'Play the script as written', icon: 'i-carbon-reset', keywords: 'invert range speed limit smoothing offset strokes repeat humanise axis filler rebound bounce', run: () => scripts.resetTweaks() },
     control.settings.enabled && { id: 'cmd:edge', kind: 'command', label: 'Edge', hint: 'Back everything off, then build again', icon: 'i-carbon-hourglass', keywords: 'close hold stop slow cooldown', kbd: hotkeys.capsOf('edge'), run: () => session.edge('ui') },
     loaded && { id: 'cmd:next-peak', kind: 'command', label: 'Jump to the next peak', icon: 'i-carbon-skip-forward-outline', keywords: 'good part intense fast chapter', kbd: hotkeys.capsOf('next-peak'), run: () => session.nextPeak() },
     loaded && { id: 'cmd:finish', kind: 'command', label: 'Finish', hint: 'Jump to the most intense part', icon: 'i-carbon-flash', keywords: 'climax end peak best', kbd: hotkeys.capsOf('finish'), run: () => session.finish() },
@@ -293,6 +323,13 @@ const commands = computed<Item[]>(() => {
     { id: 'cmd:panic', kind: 'command', label: 'Panic', hint: 'Stop everything and cover the screen', icon: 'i-carbon-warning-hex', keywords: 'stop emergency hide boss', kbd: hotkeys.capsOf('panic'), run: panic },
     privacy.enabled && { id: 'cmd:lock', kind: 'command', label: 'Lock now', hint: 'Pauses everything; your PIN opens it again', icon: 'i-carbon-locked', keywords: 'lock pin privacy hide away', run: () => privacy.lockNow() },
     { id: 'cmd:settings', kind: 'command', label: 'Open settings', icon: 'i-carbon-settings', keywords: 'preferences options config', run: () => (ui.settingsOpen = true) },
+    // Settings, a section at a time.
+    ...SETTINGS_SECTIONS.map<Item>(sec => ({ id: `cmd:settings:${sec.id}`, kind: 'command', label: `Settings: ${sec.label}`, icon: sec.icon, keywords: `preferences options config ${SECTION_WORDS[sec.id] ?? ''}`, run: () => {
+      ui.settingsSection = sec.id
+      ui.settingsOpen = true
+    } })),
+    ...MOTION_LEVELS.map<Item>(m => ({ id: `cmd:motion:${m.value}`, kind: 'command', label: `Animation: ${m.label}`, hint: m.hint, icon: 'i-carbon-movement', keywords: 'animation motion reduce reduced transitions effects move appearance', on: appearance.state.motion === m.value, run: () => appearance.set({ motion: m.value }) })),
+    !isAndroidApp && { id: 'cmd:glass', kind: 'command', label: appearance.state.glass ? 'Turn frosted glass off' : 'Turn frosted glass on', hint: 'The blur behind dialogs and floating windows', icon: 'i-carbon-opacity', keywords: 'blur glass frosted backdrop transparency performance gpu appearance', on: appearance.state.glass, run: () => appearance.set({ glass: !appearance.state.glass }) },
     { id: 'cmd:shortcuts', kind: 'command', label: 'Keyboard shortcuts', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys help cheat sheet shortcuts', kbd: hotkeys.capsOf('help'), run: () => (ui.shortcutsOpen = true) },
     { id: 'cmd:change-keys', kind: 'command', label: 'Change keyboard shortcuts', hint: 'Settings → Keyboard', icon: 'i-carbon-keyboard', keywords: 'hotkeys keys rebind remap bindings shortcuts', run: () => {
       ui.settingsSection = 'keyboard'
@@ -768,7 +805,7 @@ function setScope(prefix: string) {
     <Transition name="palette">
       <div
         v-if="ui.paletteOpen"
-        class="palette-backdrop px-4 pt-[12vh] bg-black/45 flex items-start inset-0 justify-center fixed z-[950] backdrop-blur-[3px]"
+        class="ui-backdrop palette-backdrop px-4 pt-[12vh] flex items-start inset-0 justify-center fixed z-[950]"
         @pointerdown.self="close"
       >
         <div
@@ -816,7 +853,7 @@ function setScope(prefix: string) {
                 :data-idx="offsets[gi] + ri"
                 role="option"
                 :aria-selected="active === offsets[gi] + ri"
-                class="px-2.5 rounded-[var(--radius-md)] flex gap-3 cursor-pointer transition-colors duration-100 items-center relative"
+                class="px-2.5 rounded-[var(--radius-md)] flex gap-3 cursor-pointer transition-colors items-center relative duration-100"
                 :class="[
                   row.item.kind === 'video' ? 'h-12' : 'h-10',
                   active === offsets[gi] + ri ? 'bg-fg/7' : '',

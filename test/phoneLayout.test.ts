@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { typesText } from '~/composables/useCompactLayout'
+import { typesText, wantsPhoneLayout } from '~/composables/useCompactLayout'
 import { viewportContent } from '~/composables/useUiScale'
 import { describe as describeError, ENTRY_MAX, formatEntries, pushEntry } from '~/lib/android/crashReport'
 import { cornerPosition, fitSize, nearestCorner, PHONE_EMU_MARGIN } from '~/lib/emuPlacement'
@@ -77,5 +77,30 @@ describe('interface size in the Android app', () => {
     expect(viewportContent(1.5)).toBe('initial-scale=1.5, minimum-scale=1.5, maximum-scale=1.5, user-scalable=no')
     expect(viewportContent(1.5)).not.toContain('width')
     expect(viewportContent(1, 'width=device-width, initial-scale=1.0, viewport-fit=cover')).toBe('width=device-width, initial-scale=1.0, viewport-fit=cover')
+  })
+})
+
+describe('where the phone layout is on', () => {
+  const none = { phoneScreen: false, narrow: false, short: false, narrowWeb: false }
+  const app = { app: true, web: false }
+  const web = { app: false, web: true }
+  const desktopApp = { app: false, web: false }
+
+  it('in the Android app: a phone screen, a narrow window or a short one, as before', () => {
+    expect(wantsPhoneLayout(app, none)).toBe(false)
+    expect(wantsPhoneLayout(app, { ...none, phoneScreen: true })).toBe(true)
+    expect(wantsPhoneLayout(app, { ...none, narrow: true })).toBe(true)
+    expect(wantsPhoneLayout(app, { ...none, short: true })).toBe(true)
+    // The browser's own line plays no part there.
+    expect(wantsPhoneLayout(app, { ...none, narrowWeb: true })).toBe(false)
+  })
+
+  it('in a browser: only a window under the narrow line', () => {
+    expect(wantsPhoneLayout(web, { ...none, narrowWeb: true })).toBe(true)
+    expect(wantsPhoneLayout(web, { phoneScreen: true, narrow: true, short: true, narrowWeb: false })).toBe(false)
+  })
+
+  it('never in the desktop app', () => {
+    expect(wantsPhoneLayout(desktopApp, { phoneScreen: true, narrow: true, short: true, narrowWeb: true })).toBe(false)
   })
 })

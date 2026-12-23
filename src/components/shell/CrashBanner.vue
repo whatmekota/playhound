@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCollapse from '~/components/ui/UiCollapse.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import { toast } from '~/composables/useToast'
 import { buildCrashReport, lastRunEndedBadly, markCrashSeen } from '~/lib/android/crashReport'
@@ -41,9 +42,9 @@ function dismiss() {
 </script>
 
 <template>
-  <Transition name="t-fade">
+  <!-- Opens by height, pushing the page down, in place of popping in. -->
+  <UiCollapse :open="shown" class="shrink-0">
     <div
-      v-if="shown"
       role="alert"
       class="crash-banner text-[13px] text-fg pl-3 pr-1 border-b border-warn/30 bg-surface-850 flex gap-2 items-center"
     >
@@ -54,7 +55,7 @@ function dismiss() {
       </UiButton>
       <UiIconButton icon="i-carbon-close" label="Dismiss" size="lg" @click="dismiss" />
     </div>
-  </Transition>
+  </UiCollapse>
 </template>
 
 <style scoped>
