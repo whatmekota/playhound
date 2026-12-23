@@ -398,7 +398,7 @@ function deleteSession() {
     icon="i-carbon-calendar"
     title="No sessions yet"
     description="Each session shows up here on its day: heart rate and intensity over time, its edges and finishes, and what played."
-    class="mt-12"
+    class="mt-[18vh]"
   >
     <UiButton variant="ghost" size="sm" icon="i-carbon-add" @click="openAdd()">
       Add a finish
@@ -410,7 +410,7 @@ function deleteSession() {
       <div class="flex flex-col gap-3 w-full md:max-w-[360px]">
         <div class="flex gap-2 items-center">
           <UiIconButton icon="i-carbon-chevron-left" label="Month before" size="sm" :disabled="shownIndex <= Math.min(firstMonth, thisMonth)" @click="moveMonth(-1)" />
-          <h2 id="hist-month" class="text-[15px] text-fg font-semibold text-center flex-1 capitalize">
+          <h2 id="hist-month" class="text-[14px] text-fg font-semibold text-center flex-1 capitalize">
             {{ monthTitle }}
           </h2>
           <UiIconButton icon="i-carbon-chevron-right" label="Month after" size="sm" :disabled="shownIndex >= thisMonth" @click="moveMonth(1)" />
@@ -424,7 +424,7 @@ function deleteSession() {
                 v-else
                 v-tip="c.label"
                 type="button"
-                class="day-cell border rounded-[var(--radius-sm)] aspect-square transition-transform duration-150 relative overflow-hidden"
+                class="day-cell border rounded-[var(--radius-sm)] aspect-square transition-transform relative overflow-hidden duration-150"
                 :class="[
                   c.level ? 'border-transparent cursor-pointer hover:scale-105' : 'border-edge cursor-default',
                   c.future ? 'opacity-35' : '',
@@ -495,7 +495,7 @@ function deleteSession() {
     <section v-if="session" class="card flex flex-col gap-4" :class="compact ? 'p-3' : 'p-4'" aria-labelledby="hist-day">
       <header class="flex flex-wrap gap-x-4 gap-y-2 items-start">
         <div class="flex-1 min-w-0">
-          <h2 id="hist-day" class="text-[15px] text-fg font-semibold">
+          <h2 id="hist-day" class="text-[14px] text-fg font-semibold">
             {{ dayTitle }}
           </h2>
           <p v-if="daySum" class="hint">
