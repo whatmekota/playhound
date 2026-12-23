@@ -819,7 +819,7 @@ function onBackgroundClick(e: MouseEvent) {
                     <div v-if="entry.thumbnailUrl" class="shade inset-0 absolute" />
 
                     <!-- Hover: play -->
-                    <div class="hover-play opacity-0 center pointer-events-none transition-opacity duration-200 inset-0 absolute group-hover:opacity-100">
+                    <div class="hover-play opacity-0 center pointer-events-none transition-opacity inset-0 absolute duration-200 group-hover:opacity-100">
                       <span class="play-btn text-white rounded-full center h-11 w-11">
                         <span class="i-carbon-play-filled-alt text-[20px] ml-0.5" />
                       </span>
@@ -1198,14 +1198,14 @@ function onBackgroundClick(e: MouseEvent) {
 }
 /* No blur on what every card carries: a page of cards was a hundred blurred
    layers to composite on each scroll frame. Only the play button, on the one
-   card under the pointer, keeps it. The app has none at all (styles/android.css,
-   "No frosted glass"): nearly solid. Before the states below, which still win. */
-.ph-android .play-btn,
-.ph-android .star-btn,
-.ph-android .select-dot {
+   card under the pointer, keeps it. The app has none at all, nor has a desktop
+   with frosted glass switched off: nearly solid. Before the states below, which still win. */
+:is(.ph-android, [data-glass='off']) .play-btn,
+:is(.ph-android, [data-glass='off']) .star-btn,
+:is(.ph-android, [data-glass='off']) .select-dot {
   background: rgba(0, 0, 0, 0.8);
 }
-.ph-android .chip-over {
+:is(.ph-android, [data-glass='off']) .chip-over {
   background: rgba(0, 0, 0, 0.85);
 }
 .star-btn:hover {
