@@ -48,21 +48,34 @@ export function nextSort(cur: SortState, key: SortKey, asc?: boolean): SortState
   return { key, asc: key === 'name' || key === 'path' }
 }
 
-/** Toggle a chip, dropping whichever chips it contradicts. */
-export function toggleFilter(set: ReadonlySet<FilterKey>, f: FilterKey): Set<FilterKey> {
+/**
+ * Toggle a chip, dropping whichever chips it contradicts. `allAudio`: audio
+ * files are listed without a script too (Settings → Library), so "audio" and
+ * "no script" go together; left out, the saved setting decides.
+ */
+export function toggleFilter(set: ReadonlySet<FilterKey>, f: FilterKey, allAudio?: boolean): Set<FilterKey> {
   const next = new Set(set)
   if (next.has(f)) {
     next.delete(f)
     return next
   }
   next.add(f)
-  // Audio files are only listed with a script, so "audio" contradicts "no script" too.
-  if (f === 'scripted' || f === 'multi' || f === 'audio')
+  if (allAudio === undefined) {
+    try {
+      allAudio = localStorage.getItem('ph:library.allAudio') === 'true'
+    }
+    catch {
+      allAudio = false
+    }
+  }
+  // Unless they are all listed, audio files are only listed with a script, so "audio" contradicts "no script" too.
+  if (f === 'scripted' || f === 'multi' || (f === 'audio' && !allAudio))
     next.delete('unscripted')
   if (f === 'unscripted') {
     next.delete('scripted')
     next.delete('multi')
-    next.delete('audio')
+    if (!allAudio)
+      next.delete('audio')
   }
   return next
 }
