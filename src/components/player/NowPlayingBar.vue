@@ -3,7 +3,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
 import type { DockItem } from '~/lib/playerControls'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, defineComponent, h, nextTick, onUpdated, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -33,6 +33,7 @@ import { getStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { ensureThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { vrFormat } from '~/lib/vrFormat'
 import { useAudioStore } from '~/stores/audio'
 import { useClipRunStore } from '~/stores/clipRunStore'
@@ -49,6 +50,7 @@ import { useUiStore } from '~/stores/uiStore'
 import EdgeBadge from './EdgeBadge.vue'
 import FunscriptTimeline from './FunscriptTimeline.vue'
 import LoopControls from './LoopControls.vue'
+import PlayerClock from './PlayerClock.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
 import ScriptOffsetControl from './ScriptOffsetControl.vue'
 import ScrubPreview from './ScrubPreview.vue'
@@ -124,11 +126,6 @@ const title = computed(() => {
 const axes = computed(() => [...new Set(scriptStore.activeScripts.map(s => s.channel))])
 // A running programme always has a next clip.
 const canNext = computed(() => !!playback.takeover || queue.hasNext || director.enabled.value)
-
-// Computed strings only notify when the text changes, so the dock re-renders
-// once a second rather than on every timeupdate.
-const timeText = computed(() => formatTime(player.currentTime, '0:00'))
-const durationText = computed(() => formatTime(player.videoDuration, '0:00'))
 
 // ─── Thumbnail ───────────────────────────────────────────────────────────────
 const thumb = ref<string | null>(null)
@@ -230,19 +227,43 @@ const motionLabel = computed(() => {
    kept here because they exist only to isolate re-renders from the dock. */
 /**
  * Live stroke meter. Its own component so following the stroke position, which
- * moves every frame, re-renders these few bars rather than the whole dock.
+ * moves every frame, touches these few bars rather than the whole dock: and
+ * not through a render either. Each bar is full height and scaled, so a
+ * change is the compositor's work alone, written when the browser paints
+ * next and, with the video on its own (fullscreen, popped out), a few times a
+ * second (lib/videoSolo). Nothing runs while the position stands still.
  */
+const METER_BARS = 9
 const MotionMeter = defineComponent({
   name: 'MotionMeter',
   setup() {
     const m = useMotionStore()
-    return () => h('span', { 'class': 'flex gap-px h-3.5 w-10 items-end', 'aria-hidden': 'true' }, Array.from({ length: 9 }, (_, i) => {
-      const d = Math.abs(i / 8 - m.currentPos)
-      return h('span', {
-        class: ['rounded-[1px] flex-1 transition-[height] duration-75', m.running ? 'bg-ok' : 'bg-fg/18'],
-        style: { height: `${Math.max(0.18, 1 - d * 2.4) * 100}%` },
-      })
-    }))
+    const root = ref<HTMLElement | null>(null)
+    const shown: string[] = []
+    let frame: number | null = null
+    function paint() {
+      frame = null
+      const bars = root.value?.children
+      if (!bars)
+        return
+      for (let i = 0; i < bars.length; i++) {
+        const d = Math.abs(i / (METER_BARS - 1) - m.currentPos)
+        const scale = `scaleY(${Math.max(0.18, 1 - d * 2.4).toFixed(2)})`
+        if (shown[i] !== scale) {
+          shown[i] = scale
+          ;(bars[i] as HTMLElement).style.transform = scale
+        }
+      }
+    }
+    function paintSoon() {
+      if (frame === null)
+        frame = requestPaint(paint)
+    }
+    watch(() => m.currentPos, paintSoon, { flush: 'sync' })
+    onMounted(paint)
+    onBeforeUnmount(() => frame !== null && cancelPaint(frame))
+    return () => h('span', { 'ref': root, 'class': 'flex gap-px h-3.5 w-10 items-end', 'aria-hidden': 'true' }, Array.from({ length: METER_BARS }, () =>
+      h('span', { class: ['rounded-[1px] flex-1 h-full origin-bottom transition-transform duration-75', m.running ? 'bg-ok' : 'bg-fg/18'] })))
   },
 })
 
@@ -265,6 +286,8 @@ function toggleBinaural() {
   }
 }
 
+/** The beat, as the dock's chip says it: "6", "7.5". */
+const binauralHz = computed(() => String(Number(audio.beatDelta.value.toFixed(1))))
 const binauralLabel = computed(() => `${audio.baseFrequency.value} Hz · Δ${audio.beatDelta.value.toFixed(1)}`)
 
 // ─── Slim progress (off the player view) ────────────────────────────────────
@@ -274,11 +297,22 @@ const scrubX = ref(0)
 const scrubbing = ref(false)
 const scrubW = useElementSize(scrubEl).width
 
+/** The second the slim bar last said to a screen reader: written when it changes, not through a render. */
+let scrubSaid = ''
 const { redraw: redrawScrub } = useSmoothPlayhead((t) => {
-  if (scrubbing.value)
+  const el = scrubEl.value
+  if (!el)
     return
   const d = player.videoDuration
-  scrubEl.value?.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
+  const said = `${Math.floor(t)}/${Math.round(d)}`
+  if (said !== scrubSaid || !el.hasAttribute('aria-valuetext')) {
+    scrubSaid = said
+    el.setAttribute('aria-valuenow', String(Math.floor(t)))
+    el.setAttribute('aria-valuetext', `${formatTime(t, '0:00')} of ${formatTime(d, '0:00')}`)
+  }
+  if (scrubbing.value)
+    return
+  el.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
 })
 watch(scrubEl, el => el && redrawScrub())
 
@@ -376,11 +410,56 @@ function overflows(el: HTMLElement) {
 }
 function checkFit() {
   const el = rightEl.value
-  if (el && level.value < 3 && overflows(el))
+  if (el && level.value < 3 && overflows(el)) {
     squeeze.value++
+    return true
+  }
+  return false
 }
-onUpdated(checkFit)
 watch(level, () => nextTick(checkFit))
+/**
+ * And whenever what is on the right changes: a control coming or going, or
+ * one of them growing (a recording's chip, an edge's countdown). Looked at
+ * once, at the next frame, where the layout is worked out anyway; measuring
+ * after every render of the dock made the browser lay it out twice each time.
+ */
+let fitFrame = 0
+function fitSoon() {
+  if (fitFrame)
+    return
+  fitFrame = requestAnimationFrame(async () => {
+    // Each fold changes the row, so look again before the frame is painted.
+    for (let i = 0; i < 3 && checkFit(); i++)
+      await nextTick()
+    fitFrame = 0
+  })
+}
+let fitSizes: ResizeObserver | null = null
+let fitKids: MutationObserver | null = null
+function watchKids(el: HTMLElement) {
+  fitSizes?.disconnect()
+  for (const kid of el.children)
+    fitSizes?.observe(kid)
+}
+watch(rightEl, (el) => {
+  fitSizes?.disconnect()
+  fitKids?.disconnect()
+  fitSizes = fitKids = null
+  if (!el || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined')
+    return
+  fitSizes = new ResizeObserver(fitSoon)
+  fitKids = new MutationObserver(() => {
+    watchKids(el)
+    fitSoon()
+  })
+  fitKids.observe(el, { childList: true })
+  watchKids(el)
+}, { immediate: true, flush: 'post' })
+onBeforeUnmount(() => {
+  fitSizes?.disconnect()
+  fitKids?.disconnect()
+  cancelAnimationFrame(fitFrame)
+})
 const showTools = computed(() => level.value === 0)
 const showStatus = computed(() => level.value <= 1)
 const showVolumeSlider = computed(() => level.value <= 2)
@@ -433,7 +512,6 @@ function onDockMenu(e: MouseEvent) {
       aria-label="Seek"
       :aria-valuemin="0"
       :aria-valuemax="Math.round(player.videoDuration)"
-      :aria-valuetext="`${timeText} of ${durationText}`"
       @pointerdown="onScrubDown"
       @pointermove="onScrubMove"
       @pointerup="onScrubUp"
@@ -441,7 +519,7 @@ function onDockMenu(e: MouseEvent) {
       @pointerenter="scrubHover = true"
       @pointerleave="scrubHover = false"
     >
-      <div class="bg-fg/10 h-[2px] transition-[height] duration-150 inset-x-0 top-1/2 absolute group-hover/scrub:h-1.5 -translate-y-1/2">
+      <div class="bg-fg/10 h-[2px] transition-[height] inset-x-0 top-1/2 absolute duration-150 group-hover/scrub:h-1.5 -translate-y-1/2">
         <div v-if="scrubHover" class="bg-fg/12 inset-y-0 left-0 absolute" :style="{ width: `${scrubX}px` }" />
         <div class="np-fill bg-accent h-full w-full origin-left inset-y-0 left-0 absolute" />
       </div>
@@ -484,6 +562,7 @@ function onDockMenu(e: MouseEvent) {
                       class="text-[11.5px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-6 max-w-36 pressable items-center"
                       :class="open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
                       :aria-label="`Chapters: ${currentChapter?.name ?? 'none'}`"
+                      :aria-expanded="open"
                       @click="toggle"
                     >
                       <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="currentChapter ? KIND_DOT[currentChapter.kind] : 'bg-fg-faint'" />
@@ -656,6 +735,19 @@ function onDockMenu(e: MouseEvent) {
           />
         </template>
 
+        <!-- A first video on its way (a stream waiting on its address): not "Nothing playing" -->
+        <div v-else-if="playback.loading" class="flex gap-3 min-w-0 items-center" role="status">
+          <div class="text-fg-muted rounded-[var(--radius-sm)] bg-surface-800 center shrink-0 h-[46px] w-[82px] ring-1 ring-edge">
+            <UiSpinner :size="16" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-[13px] text-fg-muted font-medium">
+              Opening…
+            </p>
+            <span class="skeleton mt-1.5 rounded-[var(--radius-xs)] h-4 w-16 block" />
+          </div>
+        </div>
+
         <div v-else class="flex gap-3 min-w-0 items-center">
           <div class="text-fg-faint border border-edge-strong rounded-[var(--radius-sm)] border-dashed center shrink-0 h-[46px] w-[82px]">
             <span class="i-carbon-music text-[18px]" />
@@ -681,7 +773,7 @@ function onDockMenu(e: MouseEvent) {
 
       <!-- ═══ Transport ═══ -->
       <div class="flex gap-1 items-center">
-        <span class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'">{{ timeText }}</span>
+        <PlayerClock part="elapsed" class="text-[11.5px] text-fg-muted num text-right w-12" :class="hasTrack ? '' : 'opacity-0'" />
         <UiIconButton
           v-if="!stage && showModes && show('shuffle')"
           icon="i-carbon-shuffle"
@@ -711,7 +803,7 @@ function onDockMenu(e: MouseEvent) {
           :active="queue.repeatMode !== 'off'"
           @click="playback.cycleRepeat()"
         />
-        <span class="text-[11.5px] text-fg-faint num w-12" :class="hasTrack ? '' : 'opacity-0'">{{ durationText }}</span>
+        <PlayerClock part="end" class="text-[11.5px] text-fg-faint num text-left w-12 hover:text-fg-muted" :class="hasTrack ? '' : 'opacity-0 pointer-events-none'" />
       </div>
 
       <!-- ═══ Tools and status ═══ -->
@@ -799,13 +891,13 @@ function onDockMenu(e: MouseEvent) {
               <span :class="audio.isPlaying.value ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'" />
             </button>
             <button
-              v-tip="'Binaural settings'"
+              v-tip="`Binaural tone: ${binauralLabel} · open its settings`"
               type="button"
               class="np-chip num"
               :class="[ui.inspector === 'binaural' ? 'bg-fg/8 text-fg' : '', audio.isPlaying.value ? '!text-info' : '']"
               @click="ui.toggleInspector('binaural')"
             >
-              Δ{{ audio.beatDelta.value.toFixed(1) }}
+              <span class="font-sans">Binaural</span> {{ binauralHz }} Hz
               <span v-if="audio.phase.value !== 'idle'" class="font-sans capitalize">· {{ audio.phase.value }}</span>
             </button>
           </div>
@@ -836,6 +928,7 @@ function onDockMenu(e: MouseEvent) {
                 class="text-[11.5px] font-semibold num px-2 focusable rounded-[var(--radius-sm)] h-7 pressable"
                 :class="player.sbs180 ? 'text-accent-300 bg-accent-soft' : open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
                 :aria-pressed="player.sbs180"
+                :aria-expanded="open"
                 @click="toggle"
               >
                 {{ vrFormat(player.vrFormat).short }}
@@ -880,6 +973,8 @@ function onDockMenu(e: MouseEvent) {
           />
         </div>
 
+        <!-- Sound | the queue and the window -->
+        <div class="mx-1.5 divider-x" />
         <UiIconButton
           v-if="show('queue')"
           icon="i-carbon-list-boxes"
@@ -898,7 +993,7 @@ function onDockMenu(e: MouseEvent) {
         <!-- Overflow: whatever the width could not fit -->
         <UiPopover v-if="needsOverflow" placement="top" align="end" width="296px">
           <template #trigger="{ toggle, open }">
-            <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="sm" :active="open" @click="toggle" />
+            <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="sm" :active="open" :aria-expanded="open" @click="toggle" />
           </template>
           <div class="np-more p-1 flex flex-col gap-3 max-h-[70vh] overflow-y-auto">
             <section v-if="more.modes" class="flex flex-col gap-1.5">

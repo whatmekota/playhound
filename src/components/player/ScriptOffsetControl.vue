@@ -58,6 +58,7 @@ const summary = computed(() => {
         :class="[open && !anyOffset ? '!bg-fg/8 !text-fg' : '', summary ? '' : '!px-0 w-7']"
         :active="anyOffset"
         aria-label="Script offset"
+        :aria-expanded="open"
         @click="toggle"
       >
         <span v-if="summary">{{ summary }}</span>

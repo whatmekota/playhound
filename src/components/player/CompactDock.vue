@@ -13,7 +13,6 @@ import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { KEYS } from '~/lib/persist'
 import { ensureThumb } from '~/lib/thumbs'
-import { formatTime } from '~/lib/time'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
@@ -60,9 +59,6 @@ const title = computed(() => {
   return name.replace(/\.[^.]+$/, '')
 })
 
-const elapsed = computed(() => formatTime(player.currentTime, '0:00'))
-const remaining = computed(() => `-${formatTime(Math.max(0, player.videoDuration - player.currentTime), '0:00')}`)
-
 /**
  * Sideways on the player, the bar lies over the video and fades with its
  * controls; not while a panel is beside the video, where it would run under
@@ -91,21 +87,35 @@ let liveAt = -1
 let liveDrawn = 0
 const LIVE_EVERY_MS = 80
 
+/**
+ * While it plays, every frame is looked at. Paused, the loop rests once the
+ * frame the video stands on is drawn, and starts again when it plays or is
+ * moved: it used to run sixty times a second over a still picture.
+ */
 function drawLive(now: number) {
-  liveFrame = requestAnimationFrame(drawLive)
+  liveFrame = null
+  if (!paintLive(now) || player.isPlaying)
+    liveFrame = requestAnimationFrame(drawLive)
+}
+
+/** Whether the canvas now shows the frame the video is on. */
+function paintLive(now: number): boolean {
   const c = liveEl.value
   const v = document.querySelector<HTMLVideoElement>('video[data-ph-main]')
   if (!c || !v || v.readyState < 2 || !v.videoWidth)
-    return
-  if (v.currentTime === liveAt || now - liveDrawn < LIVE_EVERY_MS)
-    return
-  liveAt = v.currentTime
+    return false
+  if (v.currentTime === liveAt)
+    return true
+  if (now - liveDrawn < LIVE_EVERY_MS)
+    return false
+  // Mid-seek the frame is not there yet: draw again once it is.
+  liveAt = v.seeking ? -1 : v.currentTime
   liveDrawn = now
   const dpr = window.devicePixelRatio || 1
   const w = Math.round(c.clientWidth * dpr)
   const h = Math.round(c.clientHeight * dpr)
   if (!w || !h)
-    return
+    return false
   if (c.width !== w || c.height !== h) {
     c.width = w
     c.height = h
@@ -129,6 +139,7 @@ function drawLive(now: number) {
     c.getContext('2d')?.drawImage(v, sx, sy, sw, sh, 0, 0, w, h)
   }
   catch {}
+  return !v.seeking
 }
 
 watch([live, liveEl], ([on, el]) => {
@@ -139,6 +150,11 @@ watch([live, liveEl], ([on, el]) => {
   if (on && el)
     liveFrame = requestAnimationFrame(drawLive)
 }, { immediate: true })
+// Rested (paused): playing again, or a seek, starts it.
+watch(() => [player.isPlaying, player.currentTime], () => {
+  if (liveFrame === null && live.value && liveEl.value)
+    liveFrame = requestAnimationFrame(drawLive)
+})
 onBeforeUnmount(() => liveFrame !== null && cancelAnimationFrame(liveFrame))
 
 // ─── Slim progress (over other views) ────────────────────────────────────────
@@ -206,7 +222,7 @@ function toggleControls() {
           </span>
           <span class="min-w-0">
             <span class="text-[13px] text-fg leading-tight font-medium block truncate">{{ title }}</span>
-            <span class="text-[11.5px] text-fg-faint num mt-0.5 block">{{ elapsed }} / {{ formatTime(player.videoDuration, '0:00') }}</span>
+            <span class="text-[11.5px] text-fg-faint num mt-0.5 block"><PlayerClock part="elapsed" /> / <PlayerClock part="duration" /></span>
           </span>
         </button>
         <button type="button" class="cd-btn cd-play" :aria-label="player.isPlaying ? 'Pause' : 'Play'" @click="playback.togglePlay()">
@@ -224,9 +240,9 @@ function toggleControls() {
       <div v-if="!rail" class="px-3 pt-2.5">
         <FunscriptTimeline class="h-10" :heatmap="heatmap" />
         <div class="text-[12px] mt-1 flex gap-2 items-center justify-between">
-          <span class="text-fg num shrink-0">{{ elapsed }}</span>
+          <PlayerClock part="elapsed" class="text-fg num shrink-0" />
           <span v-if="currentChapter" class="text-[11.5px] text-fg-muted text-center min-w-0 truncate">{{ currentChapter.name }}</span>
-          <span class="text-fg-muted num shrink-0">{{ remaining }}</span>
+          <PlayerClock part="remaining" class="text-fg-muted num shrink-0" />
         </div>
       </div>
 
@@ -250,9 +266,9 @@ function toggleControls() {
 
         <!-- Sideways: the timeline between the transport and the rest -->
         <div v-if="rail" class="flex flex-1 gap-2 min-w-0 items-center">
-          <span class="text-[12px] text-fg num shrink-0">{{ elapsed }}</span>
+          <PlayerClock part="elapsed" class="text-[12px] text-fg num shrink-0" />
           <FunscriptTimeline class="flex-1 h-9 min-w-0" :heatmap="heatmap" />
-          <span class="text-[12px] text-fg-muted num shrink-0">{{ remaining }}</span>
+          <PlayerClock part="remaining" class="text-[12px] text-fg-muted num shrink-0" />
         </div>
 
         <div class="cd-side justify-end">
@@ -291,7 +307,7 @@ function toggleControls() {
   backdrop-filter: blur(14px);
 }
 /* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
-.ph-android .cd-dock.is-overlay {
+:is(.ph-android, [data-glass='off']) .cd-dock.is-overlay {
   background: color-mix(in srgb, var(--bg-900) 95%, transparent);
 }
 .cd-dock.is-faded {

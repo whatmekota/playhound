@@ -11,10 +11,12 @@ import type { DockItem, PhoneItem, StripSide } from '~/lib/playerControls'
 import { computed, ref } from 'vue'
 import UiField from '~/components/ui/UiField.vue'
 import UiSegmented from '~/components/ui/UiSegmented.vue'
+import UiSettingsCard from '~/components/ui/UiSettingsCard.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { usePlayerControls } from '~/composables/usePlayerControls'
 import { isAndroidApp } from '~/lib/platform'
+import { DOUBLE_TAP_OPTIONS, HIDE_AFTER_OPTIONS, playerBehaviour, SEEK_STEP_FAR_OPTIONS, SEEK_STEP_OPTIONS, setBehaviour } from '~/lib/playerBehaviour'
 import { BAR_SLOTS, DOCK_GROUPS, DOCK_PRESETS, PHONE_ITEMS, PHONE_PRESETS, pluginKey } from '~/lib/playerControls'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 
@@ -60,6 +62,19 @@ const SIDES = [
 ]
 // ─── Plugins' commands ───────────────────────────────────────────────────────
 /** The dock's picks on the desktop page, the strip's on the phone's. */
+// ─── Behaviour ───────────────────────────────────────────────────────────────
+const seconds = (list: readonly number[]) => list.map(value => ({ value, label: `${value} s` }))
+const HIDE_AFTER = HIDE_AFTER_OPTIONS.map(o => ({ value: o.value, label: o.label }))
+const SEEK_STEPS = seconds(SEEK_STEP_OPTIONS)
+const SEEK_STEPS_FAR = seconds(SEEK_STEP_FAR_OPTIONS)
+const DOUBLE_TAPS = seconds(DOUBLE_TAP_OPTIONS)
+const CLOCKS = [{ value: 'duration' as const, label: 'Length' }, { value: 'remaining' as const, label: 'Time left' }]
+const hideAfter = computed({ get: () => playerBehaviour.value.hideAfterMs, set: (v: number) => setBehaviour({ hideAfterMs: v }) })
+const seekStep = computed({ get: () => playerBehaviour.value.seekStep, set: (v: number) => setBehaviour({ seekStep: v }) })
+const seekStepFar = computed({ get: () => playerBehaviour.value.seekStepFar, set: (v: number) => setBehaviour({ seekStepFar: v }) })
+const doubleTap = computed({ get: () => playerBehaviour.value.doubleTap, set: (v: number) => setBehaviour({ doubleTap: v }) })
+const clock = computed({ get: () => playerBehaviour.value.clock, set: (v: 'duration' | 'remaining') => setBehaviour({ clock: v }) })
+
 const pluginWhere = computed(() => (surface.value === 'dock' ? 'dock' : 'strip') as 'dock' | 'strip')
 const pluginOn = (pluginId: string, commandId: string) => controls.prefs.value.plugins[pluginWhere.value].includes(pluginKey(pluginId, commandId))
 
@@ -230,6 +245,27 @@ const always = computed({
         </div>
       </template>
     </div>
+
+    <!-- ═══ Behaviour ═══ -->
+    <UiSettingsCard title="Behaviour" hint="How the player answers, whichever buttons it shows">
+      <UiField label="Controls over the video hide" hint="After the pointer or your finger rests. Paused, they stay.">
+        <UiSegmented v-model="hideAfter" :options="HIDE_AFTER" size="xs" />
+      </UiField>
+      <UiField :label="isAndroidApp ? 'Double tap seeks' : 'Double-click seeks'" hint="On the left or right third of the video">
+        <UiSegmented v-model="doubleTap" :options="DOUBLE_TAPS" size="xs" />
+      </UiField>
+      <template v-if="!isAndroidApp">
+        <UiField label="Arrow keys seek">
+          <UiSegmented v-model="seekStep" :options="SEEK_STEPS" size="xs" />
+        </UiField>
+        <UiField label="Shift + arrow keys seek">
+          <UiSegmented v-model="seekStepFar" :options="SEEK_STEPS_FAR" size="xs" />
+        </UiField>
+        <UiField label="The clock shows" hint="Beside the time played. Clicking it on the bar switches it too.">
+          <UiSegmented v-model="clock" :options="CLOCKS" size="xs" />
+        </UiField>
+      </template>
+    </UiSettingsCard>
   </div>
 </template>
 

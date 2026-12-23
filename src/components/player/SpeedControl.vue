@@ -41,6 +41,7 @@ const speed = computed({
         :class="open && speed === 1 ? '!bg-fg/8 !text-fg' : ''"
         :active="speed !== 1"
         aria-label="Playback speed"
+        :aria-expanded="open"
         @click="toggle"
       >
         {{ fmt(speed) }}

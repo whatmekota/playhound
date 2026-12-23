@@ -108,91 +108,96 @@ function showCover() {
 
 <template>
   <div ref="root" class="audio-stage bg-black inset-0 absolute overflow-hidden">
-    <!-- Slideshow -->
-    <template v-if="shown === 'slideshow'">
-      <div v-if="slideshow.items.length" class="inset-0 absolute" :style="[fade, below]">
-        <AudioSlideshow v-if="!slideshowElsewhere" />
-        <div v-else class="inset-0 absolute isolate">
-          <SlideshowStage :item="passiveSlide" transition="fade" :overlays="slideshow.overlays.filter(o => o.enabled)" />
-        </div>
-      </div>
-      <div v-else class="p-6 center inset-0 absolute">
-        <div class="rounded-[var(--radius-xl)] bg-surface-900 ring-1 ring-edge shadow-[var(--shadow-lg)] empty-card">
-          <UiEmpty
-            icon="i-carbon-image"
-            title="The slideshow is empty"
-            :description="`Add pictures or clips to the slideshow and they play here while the ${props.visual ? 'video' : 'track'} does. Slides from your library and YouTube are kept; ones from your disk stay until playhound closes.`"
-          >
-            <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('slideshow')">
-              Set up the slideshow
-            </UiButton>
-            <UiButton variant="ghost" icon="i-carbon-music" @click="showCover">
-              Show the cover
-            </UiButton>
-          </UiEmpty>
-          <SetupQuickList kind="slideshow" class="px-4 pb-5 -mt-1" />
-        </div>
-      </div>
-    </template>
+    <!-- One picture gives way to the next with a fade, not a cut. -->
+    <Transition name="t-fade" mode="out-in">
+      <div :key="shown" class="inset-0 absolute">
+        <!-- Slideshow -->
+        <template v-if="shown === 'slideshow'">
+          <div v-if="slideshow.items.length" class="inset-0 absolute" :style="[fade, below]">
+            <AudioSlideshow v-if="!slideshowElsewhere" />
+            <div v-else class="inset-0 absolute isolate">
+              <SlideshowStage :item="passiveSlide" transition="fade" :overlays="slideshow.overlays.filter(o => o.enabled)" />
+            </div>
+          </div>
+          <div v-else class="p-6 center inset-0 absolute">
+            <div class="rounded-[var(--radius-xl)] bg-surface-900 ring-1 ring-edge shadow-[var(--shadow-lg)] empty-card">
+              <UiEmpty
+                icon="i-carbon-image"
+                title="The slideshow is empty"
+                :description="`Add pictures or clips to the slideshow and they play here while the ${props.visual ? 'video' : 'track'} does. Slides from your library and YouTube are kept; ones from your disk stay until playhound closes.`"
+              >
+                <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('slideshow')">
+                  Set up the slideshow
+                </UiButton>
+                <UiButton variant="ghost" icon="i-carbon-music" @click="showCover">
+                  Show the cover
+                </UiButton>
+              </UiEmpty>
+              <SetupQuickList kind="slideshow" class="px-4 pb-5 -mt-1" />
+            </div>
+          </div>
+        </template>
 
-    <!-- Media wall -->
-    <template v-else-if="shown === 'wall'">
-      <div v-if="wall.items.value.length" class="inset-0 absolute" :style="[fade, below]">
-        <WallStage :items="wall.items.value" />
-      </div>
-      <div v-else class="p-6 center inset-0 absolute">
-        <div class="rounded-[var(--radius-xl)] bg-surface-900 ring-1 ring-edge shadow-[var(--shadow-lg)] empty-card">
-          <UiEmpty
-            icon="i-carbon-image-copy"
-            title="The media wall is empty"
-            :description="`Put pictures, clips or YouTube videos on the wall and they show here, muted, while the ${props.visual ? 'video' : 'track'} plays.`"
-          >
-            <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('wall')">
-              Set up the wall
-            </UiButton>
-            <UiButton variant="ghost" icon="i-carbon-music" @click="showCover">
-              Show the cover
-            </UiButton>
-          </UiEmpty>
-          <SetupQuickList kind="wall" class="px-4 pb-5 -mt-1" />
-        </div>
-      </div>
-    </template>
+        <!-- Media wall -->
+        <template v-else-if="shown === 'wall'">
+          <div v-if="wall.items.value.length" class="inset-0 absolute" :style="[fade, below]">
+            <WallStage :items="wall.items.value" />
+          </div>
+          <div v-else class="p-6 center inset-0 absolute">
+            <div class="rounded-[var(--radius-xl)] bg-surface-900 ring-1 ring-edge shadow-[var(--shadow-lg)] empty-card">
+              <UiEmpty
+                icon="i-carbon-image-copy"
+                title="The media wall is empty"
+                :description="`Put pictures, clips or YouTube videos on the wall and they show here, muted, while the ${props.visual ? 'video' : 'track'} plays.`"
+              >
+                <UiButton variant="primary" icon="i-carbon-add" @click="ui.openView('wall')">
+                  Set up the wall
+                </UiButton>
+                <UiButton variant="ghost" icon="i-carbon-music" @click="showCover">
+                  Show the cover
+                </UiButton>
+              </UiEmpty>
+              <SetupQuickList kind="wall" class="px-4 pb-5 -mt-1" />
+            </div>
+          </div>
+        </template>
 
-    <!-- Hypno: the shell already draws it when it is switched on. -->
-    <div v-else-if="shown === 'hypno'" class="inset-0 absolute" :style="fade">
-      <HypnoOverlay v-if="!hypno.enabled" />
-    </div>
+        <!-- Hypno: the shell already draws it when it is switched on. -->
+        <div v-else-if="shown === 'hypno'" class="inset-0 absolute" :style="fade">
+          <HypnoOverlay v-if="!hypno.enabled" />
+        </div>
 
-    <!-- Cover -->
-    <template v-else>
-      <img v-if="art || cover" :src="art || cover!" alt="" class="backdrop h-full w-full inset-0 absolute object-cover" draggable="false">
-      <div v-if="compact" class="center inset-0 absolute">
-        <img v-if="cover" :src="cover" alt="" class="h-full w-full object-contain" draggable="false">
-        <span v-else class="i-carbon-music text-[28px] text-white/40" />
+        <!-- Cover -->
+        <template v-else>
+          <img v-if="art || cover" :key="art || cover!" :src="art || cover!" alt="" class="backdrop h-full w-full animate-fade-in inset-0 absolute object-cover" draggable="false">
+          <div v-if="compact" class="center inset-0 absolute">
+            <img v-if="cover" :key="cover" :src="cover" alt="" class="h-full w-full animate-fade-in object-contain" draggable="false">
+            <span v-else class="i-carbon-music text-[28px] text-white/40" />
+          </div>
+          <div v-else class="px-8 flex flex-col gap-5 items-center inset-0 justify-center absolute">
+            <img
+              v-if="art"
+              :src="art"
+              alt=""
+              class="art rounded-[var(--radius-lg)] ring-1 ring-white/10 shadow-[var(--shadow-lg)] animate-fade-in object-contain"
+              draggable="false"
+            >
+            <div v-else class="cover-box rounded-[var(--radius-lg)] bg-white/6 center ring-1 ring-white/10 shadow-[var(--shadow-lg)] overflow-hidden">
+              <img v-if="cover" :key="cover" :src="cover" alt="" class="h-full w-full animate-fade-in object-contain" draggable="false">
+              <span v-else class="i-carbon-music text-[48px] text-white/35" />
+            </div>
+            <div class="text-center max-w-[min(640px,90%)]">
+              <p class="text-[20px] text-white tracking-[-0.01em] font-semibold truncate drop-shadow">
+                {{ title }}
+              </p>
+              <p v-if="creator" class="text-[13px] text-white/60 mt-1 truncate">
+                {{ creator }}
+              </p>
+            </div>
+          </div>
+        </template>
       </div>
-      <div v-else class="px-8 flex flex-col gap-5 items-center inset-0 justify-center absolute">
-        <img
-          v-if="art"
-          :src="art"
-          alt=""
-          class="art rounded-[var(--radius-lg)] ring-1 ring-white/10 shadow-[var(--shadow-lg)] object-contain"
-          draggable="false"
-        >
-        <div v-else class="cover-box rounded-[var(--radius-lg)] bg-white/6 center ring-1 ring-white/10 shadow-[var(--shadow-lg)] overflow-hidden">
-          <img v-if="cover" :src="cover" alt="" class="h-full w-full object-contain" draggable="false">
-          <span v-else class="i-carbon-music text-[48px] text-white/35" />
-        </div>
-        <div class="text-center max-w-[min(640px,90%)]">
-          <p class="text-[20px] text-white tracking-[-0.01em] font-semibold truncate drop-shadow">
-            {{ title }}
-          </p>
-          <p v-if="creator" class="text-[13px] text-white/60 mt-1 truncate">
-            {{ creator }}
-          </p>
-        </div>
-      </div>
-    </template>
+    </Transition>
   </div>
 </template>
 

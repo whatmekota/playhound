@@ -76,6 +76,7 @@ watchEffect(() => {
         tip="bottom"
         class="pointer-events-auto"
         :active="open"
+        :aria-expanded="open"
         @click="toggle"
       />
     </template>
@@ -95,6 +96,7 @@ watchEffect(() => {
         tip="bottom"
         class="pointer-events-auto"
         :active="open"
+        :aria-expanded="open"
         @click="toggle"
       />
     </template>

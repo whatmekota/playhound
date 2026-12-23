@@ -64,6 +64,7 @@ function watchFrames(v: HTMLVideoElement | null) {
 
 function onVideoFrame() {
   frameSeenAt = performance.now()
+  wake()
   frameCb = frameCbVideo?.requestVideoFrameCallback(onVideoFrame) ?? 0
 }
 
@@ -105,6 +106,7 @@ function onPointerDown(e: PointerEvent) {
   if (e.button !== 0)
     return
   dragging.value = true
+  wake()
   didDrag = false
   lastX = downX = e.clientX
   lastY = downY = e.clientY
@@ -125,6 +127,7 @@ function onPointerMove(e: PointerEvent) {
   pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch))
   lastX = e.clientX
   lastY = e.clientY
+  wake()
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -143,6 +146,7 @@ function onWheel(e: WheelEvent) {
   if (camera)
     camera.fov = fov
   camera?.updateProjectionMatrix()
+  wake()
 }
 
 // ─── Three.js setup ───────────────────────────────────────────────────────────
@@ -180,6 +184,7 @@ function onContextRestored() {
   tooBigFor = ''
   buildSphere()
   drawn = ''
+  wake()
 }
 
 /** A picture over the card's largest texture can't be drawn here: say so (checked once per size). */
@@ -208,6 +213,7 @@ function buildSphere() {
   // No colour space: the samples go straight through (see the note above).
   texture = new THREE.VideoTexture(props.videoEl)
   watchFrames(props.videoEl)
+  listenTo(props.videoEl)
   texture.minFilter = THREE.LinearFilter
   texture.magFilter = THREE.LinearFilter
   texture.generateMipmaps = false
@@ -241,13 +247,44 @@ function applyFormat() {
   const rect = mat.uniforms.eyeRect.value as THREE.Vector4
   rect.set(...eyeRect(props.layout ?? 'sbs', props.eye ?? 'left'))
   drawn = ''
+  wake()
+}
+
+/**
+ * The loop rests once the video is paused and the view has stood still for
+ * a moment, and `wake` starts it again: the video playing or seeking, a new
+ * frame, the pointer, the wheel, a resize, another format. It used to run
+ * every frame of a paused video, comparing a view that could not have changed.
+ */
+const REST_AFTER_FRAMES = 30
+let quiet = 0
+
+function wake() {
+  quiet = 0
+  // Not once it is gone: the canvas goes with the component.
+  if (rafId === null && renderer && canvasRef.value)
+    startLoop()
+}
+
+const WAKE_ON = ['play', 'playing', 'seeking', 'seeked', 'timeupdate', 'loadedmetadata', 'loadeddata', 'canplay'] as const
+let wakeVideo: HTMLVideoElement | null = null
+function listenTo(v: HTMLVideoElement | null) {
+  for (const type of WAKE_ON)
+    wakeVideo?.removeEventListener(type, wake)
+  wakeVideo = v
+  for (const type of WAKE_ON)
+    v?.addEventListener(type, wake)
 }
 
 function startLoop() {
   function loop() {
-    rafId = requestFrame(loop)
+    rafId = null
     if (!renderer || !scene || !camera)
       return
+    const video = props.videoEl
+    // Playing, being dragged, or only just still: another frame.
+    if ((video && !video.paused) || dragging.value || ++quiet < REST_AFTER_FRAMES)
+      rafId = requestFrame(loop)
 
     // The texture uploads each new video frame by itself (it listens for
     // them). Forcing it every screen frame too re-sent an 8K frame two or
@@ -280,6 +317,10 @@ function startLoop() {
     if (state === drawn)
       return
     drawn = state
+    // Something changed: stay up for what follows it.
+    quiet = 0
+    if (rafId === null)
+      rafId = requestFrame(loop)
     renderer.render(scene, camera)
   }
   loop()
@@ -297,6 +338,7 @@ function onResize() {
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   drawn = ''
+  wake()
 }
 
 // ─── Lifecycle ────────────────────────────────────────────────────────────────
@@ -314,6 +356,7 @@ onUnmounted(() => {
   if (rafId !== null)
     cancelFrame(rafId)
   watchFrames(null)
+  listenTo(null)
   ro?.disconnect()
   canvasRef.value?.removeEventListener('webglcontextlost', onContextLost)
   canvasRef.value?.removeEventListener('webglcontextrestored', onContextRestored)

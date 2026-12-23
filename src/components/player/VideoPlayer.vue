@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { EffectScope } from 'vue'
 import type { DesktopDisplay } from '~/lib/browserApi'
 import type { PlayerAction } from '~/lib/hotkeys'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, effectScope, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import ThanksAfterVideo from '~/components/thanks/ThanksAfterVideo.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -31,6 +32,7 @@ import { boostLabel } from '~/lib/loudness'
 import { isAudioName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { containRect } from '~/lib/pictureRect'
+import { playerBehaviour, seekLabel } from '~/lib/playerBehaviour'
 import { requestStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { cueHtml, isSubtitleName } from '~/lib/subtitles'
@@ -55,9 +57,13 @@ import FunscriptTimeline from './FunscriptTimeline.vue'
 import NowPlayingActions from './NowPlayingActions.vue'
 import PhoneStrip from './PhoneStrip.vue'
 import PictureSwitcher from './PictureSwitcher.vue'
+import PlayerClock from './PlayerClock.vue'
 import PlayPauseIcon from './PlayPauseIcon.vue'
-import SbsViewer from './SbsViewer.vue'
 import SubtitleText from './SubtitleText.vue'
+
+const props = defineProps<{ mini?: boolean }>()
+
+const emit = defineEmits<{ 'expand': [], 'close-mini': [] }>()
 
 /**
  * The video, and everything drawn over it.
@@ -71,8 +77,8 @@ import SubtitleText from './SubtitleText.vue'
  * Popped out, the whole element moves into the pop-out window (a Teleport
  * into that window's document) and draws a compact bar of its own there.
  */
-const props = defineProps<{ mini?: boolean }>()
-const emit = defineEmits<{ 'expand': [], 'close-mini': [] }>()
+// The VR view brings three.js with it: loaded when a VR video first shows, not with the app.
+const SbsViewer = defineAsyncComponent(() => import('./SbsViewer.vue'))
 
 const player = usePlayerStore()
 const playback = usePlaybackStore()
@@ -221,7 +227,7 @@ function togglePopout() {
 }
 const heatmap = useLocalStorage(KEYS.timelineHeatmap.key, true)
 /** The end-of-video card, while it counts down. */
-const upNext = ref<{ entry: VideoEntry, directed: boolean, key: number } | null>(null)
+const upNext = ref<{ entry: VideoEntry, directed: boolean, key: number, seconds: number } | null>(null)
 /** In-player menu open in fullscreen or the pop-out (popovers cannot show there). */
 const fsMenu = ref<'speed' | 'subs' | 'screens' | null>(null)
 /** The screens the pop-out can fill, while its "Full screen on …" menu is open. */
@@ -266,13 +272,59 @@ const showSpinner = ref(false)
 const ended = ref(false)
 let spinnerTimer: ReturnType<typeof setTimeout> | undefined
 
+/** The wait has gone on long enough to say so under the spinner. */
+const slowLoad = ref(false)
+const SLOW_LOAD_MS = 8000
+let slowTimer: ReturnType<typeof setTimeout> | undefined
+
 watch(() => stalled.value || playback.loading, (on) => {
   clearTimeout(spinnerTimer)
-  if (on)
+  clearTimeout(slowTimer)
+  slowLoad.value = false
+  if (on) {
     spinnerTimer = setTimeout(() => (showSpinner.value = true), 250)
-  else
+    slowTimer = setTimeout(() => (slowLoad.value = true), SLOW_LOAD_MS)
+  }
+  else {
     showSpinner.value = false
+  }
 })
+
+/**
+ * The video stopped arriving: a stream that dropped, or one the network gave
+ * up on. Said where the spinner would be, with a way to try again; it used
+ * to just stop. Only the element's own network error or a fatal one from
+ * hls.js sets it: a seek, a pause and the end of the file never do.
+ */
+const streamError = ref(false)
+function clearStreamError() {
+  streamError.value = false
+}
+watch(() => [player.videoUrl, playback.trackSeq], clearStreamError)
+
+/** What "Try again" does for an HLS stream, while one is attached. */
+let hlsRetry: (() => void) | null = null
+
+async function retryStream() {
+  const v = videoEl.value
+  if (!v || carrying)
+    return
+  streamError.value = false
+  if (hlsRetry) {
+    stalled.value = true
+    hlsRetry()
+    play()
+    return
+  }
+  // Through an ordinary pause, so the device stops and starts as it does for any other.
+  const at = v.currentTime || player.currentTime
+  v.pause()
+  v.load()
+  if (!(await once(v, 'loadedmetadata', 15000)) || videoEl.value !== v || carrying)
+    return
+  seek(at)
+  play()
+}
 
 function onLoadedMetadata() {
   // With preload="metadata" a paused video may never reach canplay, so this
@@ -307,7 +359,12 @@ function onMediaError() {
   const el = videoEl.value
   const code = el?.error?.code
   // Not one left over from the video before, nor a load that was stopped.
-  if (!el || !player.videoUrl || el.getAttribute('src') !== player.videoUrl || (code !== 3 && code !== 4))
+  if (!el || !player.videoUrl || el.getAttribute('src') !== player.videoUrl)
+    return
+  // The data stopped coming (MEDIA_ERR_NETWORK): not while the video is between windows, which reloads it.
+  if (code === 2 && !carrying)
+    streamError.value = true
+  if (code !== 3 && code !== 4)
     return
   void explainLoadedNoPicture(true)
 }
@@ -394,6 +451,7 @@ let hls: { destroy: () => void } | null = null
 function dropHls() {
   hls?.destroy()
   hls = null
+  hlsRetry = null
 }
 watch([videoEl, () => player.videoUrl, () => player.videoKind], async ([el, url, kind]) => {
   dropHls()
@@ -407,9 +465,31 @@ watch([videoEl, () => player.videoUrl, () => player.videoKind], async ([el, url,
     return
   }
   const h = new Hls({ enableWorker: true })
+  // hls.js retries by itself and reports what it could not get past as fatal.
+  // A decoding one it can usually recover from, once; the rest is said, with Try again.
+  let recovered = false
+  let lastFatal = ''
+  h.on(Hls.Events.ERROR, (_event, data) => {
+    if (!data.fatal || hls !== h)
+      return
+    lastFatal = data.type
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+      recovered = true
+      h.recoverMediaError()
+      return
+    }
+    stalled.value = false
+    streamError.value = true
+  })
   h.loadSource(url)
   h.attachMedia(el)
   hls = h
+  hlsRetry = () => {
+    if (lastFatal === Hls.ErrorTypes.MEDIA_ERROR)
+      h.recoverMediaError()
+    else
+      h.startLoad()
+  }
 })
 onBeforeUnmount(dropHls)
 
@@ -622,7 +702,6 @@ watch([popped, popout.fullScreen], ([on, fs]) => {
 })
 
 // ─── Chrome visibility ───────────────────────────────────────────────────────
-const IDLE_MS = 2600
 /**
  * The pointer resting on the controls keeps them up a while longer, not for
  * good: a mouse left at the bottom of the screen used to hold the fullscreen
@@ -643,8 +722,12 @@ function poke() {
   lingering.value = true
   clearTimeout(idleTimer)
   clearTimeout(lingerTimer)
-  idleTimer = setTimeout(() => (awake.value = false), IDLE_MS)
-  lingerTimer = setTimeout(() => (lingering.value = false), OVER_IDLE_MS)
+  // How long they stay is the viewer's (Player controls → Behaviour); 0 keeps them up.
+  const hideAfter = playerBehaviour.value.hideAfterMs
+  if (hideAfter > 0) {
+    idleTimer = setTimeout(() => (awake.value = false), hideAfter)
+    lingerTimer = setTimeout(() => (lingering.value = false), Math.max(OVER_IDLE_MS, hideAfter))
+  }
 }
 
 function onPointerLeave(e: PointerEvent) {
@@ -711,16 +794,16 @@ function togglePlayWithFlash() {
   flashTimer = setTimeout(() => (flash.value = null), 650)
 }
 
-const SKIP = 10
 const ripple = ref<{ side: 'left' | 'right', amount: number, key: number } | null>(null)
 let rippleTimer: ReturnType<typeof setTimeout> | undefined
 let rippleSeq = 0
 let lastSkip = { side: '' as '' | 'left' | 'right', at: 0 }
 
 function skip(side: 'left' | 'right') {
-  seekRelative(side === 'left' ? -SKIP : SKIP)
+  const by = playerBehaviour.value.doubleTap
+  seekRelative(side === 'left' ? -by : by)
   const prev = ripple.value
-  ripple.value = { side, amount: prev?.side === side ? prev.amount + SKIP : SKIP, key: ++rippleSeq }
+  ripple.value = { side, amount: prev?.side === side ? prev.amount + by : by, key: ++rippleSeq }
   clearTimeout(rippleTimer)
   rippleTimer = setTimeout(() => (ripple.value = null), 800)
   lastSkip = { side, at: performance.now() }
@@ -767,11 +850,17 @@ watch(() => [sound.boost.value, player.videoPath] as const, ([b, path], [, befor
 })
 watch(() => player.playbackSpeed, s => showOsd('i-carbon-meter', `${Number(s.toFixed(2))}×`, { sub: 'Speed', kind: 'speed' }))
 
+/** The icons that carry their number; other amounts get a plain one beside the text. */
+const SEEK_ICON: Record<number, [string, string]> = {
+  5: ['i-carbon-rewind-5', 'i-carbon-forward-5'],
+  10: ['i-carbon-rewind-10', 'i-carbon-forward-10'],
+  30: ['i-carbon-rewind-30', 'i-carbon-forward-30'],
+}
 function seekWithOsd(delta: number) {
   seekRelative(delta)
   showOsd(
-    delta < 0 ? 'i-carbon-rewind-5' : 'i-carbon-forward-5',
-    `${delta < 0 ? '−' : '+'}${Math.abs(delta)}s`,
+    SEEK_ICON[Math.abs(delta)]?.[delta < 0 ? 0 : 1] ?? (delta < 0 ? 'i-carbon-skip-back' : 'i-carbon-skip-forward'),
+    seekLabel(delta),
     { sub: formatTime(videoEl.value?.currentTime ?? player.currentTime, '0:00'), kind: 'seek' },
   )
 }
@@ -897,7 +986,10 @@ function skipChapter(dir: -1 | 1) {
   const ms = (videoEl.value?.currentTime ?? player.currentTime) * 1000
   const c = dir > 0 ? nextChapter(chapters.value, ms) : prevChapter(chapters.value, ms)
   if (!c) {
-    showOsd('i-carbon-skip-forward-outline', 'Last chapter')
+    if (dir > 0)
+      showOsd('i-carbon-skip-forward-outline', 'Last chapter')
+    else
+      showOsd('i-carbon-skip-back-outline', 'First chapter')
     return
   }
   seek(c.start / 1000)
@@ -962,6 +1054,19 @@ const subLift = computed(() => {
  * itself with the --ph-picture-* ones. See docs/plugins.md.
  */
 const { width: areaW, height: areaH } = useElementSize(rootEl)
+/**
+ * How far the subtitles move up for the bar: only what it takes to clear it.
+ * They already sit 5% of the picture and the viewer's own raise above the
+ * bottom, which on a big screen is most of the bar's height, so there they
+ * hardly move; they used to jump the bar's whole height on every move of the mouse.
+ */
+const subtitleLift = computed(() => {
+  const bar = subLift.value
+  if (!bar)
+    return 0
+  const already = areaH.value * (0.05 + subs.prefs.raise / 100)
+  return Math.max(0, Math.round(bar - already))
+})
 /**
  * Where the picture sits in the player (object-contain), for plugins: a
  * portrait video is pillarboxed, so an overlay that belongs over the picture
@@ -1065,7 +1170,11 @@ watch(() => playback.currentEntry, (entry) => {
  * user set (hotkeyStore). The shell has the rest; the script editor, while it
  * is open, takes its own keys before either sees them.
  */
-const SEEK_STEP: Partial<Record<PlayerAction, number>> = { 'seek-back': -5, 'seek-forward': 5, 'seek-back-far': -30, 'seek-forward-far': 30 }
+function seekStepOf(action: PlayerAction): number | undefined {
+  const { seekStep, seekStepFar } = playerBehaviour.value
+  const steps: Partial<Record<PlayerAction, number>> = { 'seek-back': -seekStep, 'seek-forward': seekStep, 'seek-back-far': -seekStepFar, 'seek-forward-far': seekStepFar }
+  return steps[action]
+}
 function onKeyDown(e: KeyboardEvent) {
   if (isTypingTarget(e.target))
     return
@@ -1079,7 +1188,7 @@ function onKeyDown(e: KeyboardEvent) {
   // after a mouse click should not swallow play/pause.
   if (!action || pressesButton(e))
     return
-  const step = SEEK_STEP[action]
+  const step = seekStepOf(action)
   if (isExternal.value) {
     // Playing elsewhere: play, pause and seek go to the other app.
     if (action === 'play-pause') {
@@ -1217,7 +1326,8 @@ function handleEnded() {
       void playback.next()
     return
   }
-  upNext.value = { ...choice, key: ++upNextSeq }
+  // The ring runs for the wait this countdown started with, whatever the setting becomes meanwhile.
+  upNext.value = { ...choice, key: ++upNextSeq, seconds: delayMs / 1000 }
   upNextThumb.value = choice.entry.thumbnailUrl
   void loadThumb(choice.entry).then((url) => {
     if (upNext.value?.entry === choice.entry)
@@ -1288,16 +1398,26 @@ const volumeModel = computed({
   set: (v: number) => setVolume(v),
 })
 
-const timeText = computed(() => formatTime(player.currentTime, '0:00'))
-const durationText = computed(() => formatTime(player.videoDuration, '0:00'))
-
 // ─── Mini progress line ──────────────────────────────────────────────────────
+// Followed only while the mini player is there to show it: on the player
+// view, in fullscreen and popped out there is no line, and nothing runs for it.
 const miniBar = ref<HTMLElement | null>(null)
-const { redraw: redrawMiniBar } = useSmoothPlayhead((t) => {
-  const d = player.videoDuration
-  miniBar.value?.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
-}, true)
-watch(miniBar, el => el && redrawMiniBar())
+let miniBarScope: EffectScope | null = null
+watch(miniBar, (el) => {
+  miniBarScope?.stop()
+  miniBarScope = null
+  if (!el)
+    return
+  miniBarScope = effectScope(true)
+  miniBarScope.run(() => {
+    const { redraw } = useSmoothPlayhead((t) => {
+      const d = player.videoDuration
+      el.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
+    }, true)
+    redraw()
+  })
+})
+onBeforeUnmount(() => miniBarScope?.stop())
 
 function closeMini() {
   // The shell's contract predates the camelCase rule.
@@ -1386,7 +1506,7 @@ onBeforeUnmount(() => {
   playback.bindPlayer(null)
   window.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
-  for (const t of [idleTimer, lingerTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, pendingToggle ?? undefined])
+  for (const t of [idleTimer, lingerTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, slowTimer, pendingToggle ?? undefined])
     clearTimeout(t)
   clearUpNextTimers()
   clearTimeout(stripTimer)
@@ -1436,7 +1556,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           @seeked="onVideoSeeked"
           @waiting="stalled = true"
           @canplay="stalled = false"
-          @playing="stalled = false"
+          @playing="stalled = false; clearStreamError()"
           @error="onMediaError"
         >
           <track
@@ -1464,17 +1584,17 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
       <ExternalPlaybackCard v-if="isExternal" :mini="isMini" />
 
       <!-- 180° viewer over the (hidden but live) video -->
-      <SbsViewer
-        v-if="vrView && hasMedia"
-        v-picture-fx
-        :video-el="videoEl"
-        :format="vrFormat(player.vrFormat)"
-        :eye="player.vrEye"
-        :layout="player.vrLayout"
-        class="inset-0 absolute z-[1]"
-        @click="onSbsClick"
-        @dblclick="onSbsDblClick"
-      />
+      <div v-if="vrView && hasMedia" v-picture-fx class="inset-0 absolute z-[1]">
+        <SbsViewer
+          :video-el="videoEl"
+          :format="vrFormat(player.vrFormat)"
+          :eye="player.vrEye"
+          :layout="player.vrLayout"
+          class="h-full w-full relative"
+          @click="onSbsClick"
+          @dblclick="onSbsDblClick"
+        />
+      </div>
 
       <!-- Gesture surface: click, double-click edges and centre -->
       <div
@@ -1491,14 +1611,41 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
       </div>
 
       <!-- Subtitles: over the picture and the hypno layer, under the controls. -->
-      <SubtitleText v-if="hasVideo && subHtml" :html="subHtml" :prefs="subs.prefs" :lift="subLift" class="z-[3]" />
+      <SubtitleText v-if="hasVideo && subHtml" :html="subHtml" :prefs="subs.prefs" :lift="subtitleLift" class="z-[3]" />
 
       <!-- Buffering -->
       <Transition name="t-fade">
-        <div v-if="showSpinner && hasVideo" class="text-white/85 center pointer-events-none inset-0 absolute z-[5]">
+        <!-- Also while a video is being opened with none loaded yet (a stream waiting on its address). -->
+        <div v-if="showSpinner && !streamError && (hasVideo || playback.loading)" class="text-white/85 flex flex-col gap-3 pointer-events-none items-center inset-0 justify-center absolute z-[5]">
           <!-- No backdrop blur: over a stalled video on some GPUs it kept the video from recovering. -->
           <div class="rounded-full bg-black/60 center" :class="isMini ? 'h-10 w-10' : 'h-16 w-16'">
             <UiSpinner :size="isMini ? 18 : 28" />
+          </div>
+          <p v-if="slowLoad && !isMini" class="text-[12.5px] text-white/85 px-3 py-1 rounded-full bg-black/60" role="status">
+            Still loading…
+          </p>
+        </div>
+      </Transition>
+
+      <!-- The stream stopped: say so, and offer another go -->
+      <Transition name="t-fade">
+        <div v-if="streamError && hasVideo" class="center pointer-events-none inset-0 absolute z-[25]" role="alert">
+          <UiIconButton
+            v-if="isMini"
+            icon="i-carbon-restart" label="The video stopped loading — try again" variant="glass" size="md"
+            class="pointer-events-auto !bg-black/60" @click.stop="retryStream"
+          />
+          <div v-else class="text-white px-5 py-4 text-center rounded-[var(--radius-lg)] bg-black/75 flex flex-col gap-2.5 max-w-[320px] pointer-events-auto ring-1 ring-white/12 items-center">
+            <span class="i-carbon-cloud-offline text-[24px] text-white/70" />
+            <p class="text-[14px] font-semibold">
+              The video stopped loading
+            </p>
+            <p class="text-[12px] text-white/65 leading-snug">
+              The connection dropped. Try again to carry on from here.
+            </p>
+            <UiButton variant="primary" size="sm" icon="i-carbon-restart" @click="retryStream">
+              Try again
+            </UiButton>
           </div>
         </div>
       </Transition>
@@ -1508,11 +1655,11 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <div class="pointer-events-none inset-0 absolute z-20">
           <!-- Behind the title only: the picture itself stays as it is. -->
           <div
-            class="h-14 transition-opacity duration-200 inset-x-0 top-0 absolute from-black/55 to-transparent bg-gradient-to-b group-hover/vp:opacity-100"
+            class="vp-scrim-top h-16 transition-opacity inset-x-0 top-0 absolute duration-200 group-hover/vp:opacity-100"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
           />
           <div
-            class="px-2 pt-2 flex gap-1 transition-opacity duration-200 items-start inset-x-0 top-0 absolute group-hover/vp:opacity-100"
+            class="px-2 pt-2 flex gap-1 transition-opacity items-start inset-x-0 top-0 absolute duration-200 group-hover/vp:opacity-100"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
           >
             <p class="text-[12px] text-white font-medium pl-1 pt-1 flex-1 min-w-0 truncate drop-shadow">
@@ -1533,14 +1680,14 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           </div>
           <button
             type="button"
-            class="text-[18px] text-white rounded-full bg-black/45 center h-11 w-11 pointer-events-auto pressable transition-opacity duration-200 left-1/2 top-1/2 absolute backdrop-blur-md hover:bg-black/60 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
+            class="text-[18px] text-white rounded-full bg-black/60 center h-11 w-11 pointer-events-auto pressable transition-opacity left-1/2 top-1/2 absolute duration-200 hover:bg-black/75 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
             :aria-label="player.isPlaying ? 'Pause' : 'Play'"
             @click.stop="togglePlay()"
           >
             <PlayPauseIcon :playing="player.isPlaying" />
           </button>
-          <div class="bg-white/20 h-[3px] transition-[height] duration-150 inset-x-0 bottom-0 absolute group-hover/vp:h-1">
+          <div class="bg-white/20 h-[3px] transition-[height] inset-x-0 bottom-0 absolute duration-150 group-hover/vp:h-1">
             <div ref="miniBar" class="mini-fill bg-accent h-full origin-left" />
           </div>
         </div>
@@ -1552,7 +1699,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <Transition name="t-fade">
           <div
             v-if="chromeVisible && !popped"
-            class="vp-shadow pb-6 pointer-events-none inset-x-0 top-0 absolute z-20 from-black/50 to-transparent bg-gradient-to-b"
+            class="vp-shadow vp-scrim-top pb-8 pointer-events-none inset-x-0 top-0 absolute z-20"
           >
             <div ref="headerRow" class="px-5 pt-4 flex gap-3 items-start">
               <Transition name="vp-title" mode="out-in">
@@ -1570,7 +1717,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       {{ noPictureChip }}
                     </span>
                     <span v-if="playback.loading" class="vp-chip text-white/60">
-                      <span class="i-carbon-renew text-[11px] animate-spin" />
+                      <span class="keep-motion i-carbon-renew text-[11px] animate-spin" />
                       Reading script…
                     </span>
                     <template v-else-if="axes.length">
@@ -1630,9 +1777,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           </div>
         </Transition>
 
-        <!-- Play / pause flash -->
+        <!-- Play / pause flash. It and the notice below come and go over the playing
+             picture, so no frosted glass: a blur there is worked out again on every video frame. -->
         <div v-if="flash" :key="flash.key" class="center pointer-events-none inset-0 absolute z-10">
-          <div class="vp-flash text-[30px] text-white rounded-full bg-black/45 center h-[72px] w-[72px] backdrop-blur-md">
+          <div class="vp-flash text-[30px] text-white rounded-full bg-black/60 center h-[72px] w-[72px]">
             <span :class="flash.playing ? 'i-carbon-play-filled-alt' : 'i-carbon-pause-filled'" />
           </div>
         </div>
@@ -1654,7 +1802,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <!-- OSD: volume, speed, seek -->
         <Transition name="t-fade">
           <div v-if="osd" class="flex pointer-events-none inset-x-0 top-[16%] justify-center absolute z-30">
-            <div :key="osd.key" class="vp-osd text-white px-4 rounded-full bg-black/60 flex gap-2.5 h-11 shadow-[var(--shadow-lg)] items-center backdrop-blur-xl">
+            <div :key="osd.key" class="vp-osd text-white px-4 rounded-full bg-black/70 flex gap-2.5 h-11 shadow-[var(--shadow-lg)] items-center">
               <span :class="osd.icon" class="text-[18px]" />
               <span class="text-[15px] font-semibold num">{{ osd.text }}</span>
               <span v-if="osd.sub" class="text-[12px] text-white/60 num">{{ osd.sub }}</span>
@@ -1681,7 +1829,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           <button
             v-if="ended && !upNext && !showSpinner"
             type="button"
-            class="text-[26px] text-white rounded-full bg-black/50 center h-16 w-16 pressable left-1/2 top-1/2 absolute z-20 backdrop-blur-md hover:bg-black/65 -translate-x-1/2 -translate-y-1/2"
+            class="text-[26px] text-white rounded-full bg-black/60 center h-16 w-16 pressable left-1/2 top-1/2 absolute z-20 hover:bg-black/75 -translate-x-1/2 -translate-y-1/2"
             aria-label="Replay"
             @click="replay"
           >
@@ -1697,7 +1845,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <Transition name="vp-bar">
           <div
             v-if="player.isFullscreen && chromeVisible && !compact"
-            class="px-5 pb-4 pt-16 pointer-events-none inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
+            class="vp-fsbar px-5 pb-4 pt-16 pointer-events-none inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
             @pointerenter="overChrome = true"
             @pointerleave="overChrome = false"
           >
@@ -1717,7 +1865,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
               <div class="ml-2 flex gap-1.5 items-center">
                 <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" variant="glass" size="md" @click="toggleMute()" />
-                <UiSlider v-model="volumeModel" class="w-24" hide-value />
+                <UiSlider v-model="volumeModel" variant="glass" class="vp-fold-4 w-24" hide-value />
                 <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               </div>
 
@@ -1734,17 +1882,17 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   @click="sessionActions.edge('ui')"
                 />
                 <span class="i-carbon-meter-alt text-[15px] text-white/70" aria-hidden="true" />
-                <UiSlider v-model="knobModel" class="w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
+                <UiSlider v-model="knobModel" variant="glass" class="vp-fold-2 w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
                 <span class="text-[12px] text-white/75 num w-9">{{ Math.round(control.intensityScale * 100) }}%</span>
               </div>
 
               <span class="text-[12.5px] text-white/85 num ml-2">
-                {{ timeText }} <span class="text-white/45">/ {{ durationText }}</span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="end" class="hover:text-white/80" /></span>
               </span>
 
-              <div v-if="chapters.length > 1" class="ml-3 flex gap-0.5 min-w-0 items-center">
+              <div v-if="chapters.length > 1" class="vp-fold-5 ml-3 flex gap-0.5 min-w-0 items-center">
                 <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" :kbd="hotkeys.tip('chapter-prev')" variant="glass" size="sm" @click="skipChapter(-1)" />
-                <span class="text-[12px] text-white/75 px-1 max-w-40 truncate">{{ currentChapter?.name }}</span>
+                <span class="vp-fold-1 text-[12px] text-white/75 px-1 max-w-40 truncate">{{ currentChapter?.name }}</span>
                 <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" :kbd="hotkeys.tip('chapter-next')" variant="glass" size="sm" @click="skipChapter(1)" />
                 <UiIconButton icon="i-carbon-fire" label="Next peak" :kbd="hotkeys.tip('next-peak')" variant="glass" size="sm" @click="sessionActions.nextPeak()" />
                 <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" :kbd="hotkeys.tip('finish')" variant="glass" size="sm" @click="sessionActions.finish()" />
@@ -1752,13 +1900,13 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
               <div class="flex-1" />
 
-              <UiIconButton icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" :kbd="hotkeys.tip('shuffle')" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
+              <UiIconButton class="vp-fold-3" icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" :kbd="hotkeys.tip('shuffle')" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
               <UiIconButton
                 :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
                 :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
-                :kbd="hotkeys.tip('repeat')" variant="glass" size="md" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
+                :kbd="hotkeys.tip('repeat')" variant="glass" size="md" class="vp-fold-3" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
               />
-              <UiIconButton icon="i-carbon-chart-histogram" label="Speed heatmap on the timeline" variant="glass" size="md" :active="heatmap" @click="heatmap = !heatmap" />
+              <UiIconButton class="vp-fold-3" icon="i-carbon-chart-histogram" label="Speed heatmap on the timeline" variant="glass" size="md" :active="heatmap" @click="heatmap = !heatmap" />
 
               <!-- Subtitles, with the same in-player menu as speed below. -->
               <div v-if="subs.tracks.length" class="relative">
@@ -1781,7 +1929,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       :key="t.id ?? 'off'"
                       type="button"
                       class="text-[12.5px] px-3 text-left rounded-[var(--radius-sm)] flex gap-3 h-7 items-center justify-between"
-                      :class="subs.activeId === t.id ? 'text-accent-300 bg-white/8' : 'text-white/85 hover:bg-white/12'"
+                      :class="subs.activeId === t.id ? 'text-onvideo-accent bg-white/8' : 'text-white/85 hover:bg-white/12'"
                       @click="subs.select(t.id); fsMenu = null"
                     >
                       <span class="max-w-56 truncate">{{ t.label }}</span>
@@ -1797,7 +1945,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <button
                   type="button"
                   class="text-[12.5px] font-medium num px-2.5 rounded-[var(--radius-md)] h-8 pressable"
-                  :class="fsMenu === 'speed' || player.playbackSpeed !== 1 ? 'text-accent-300 bg-accent-soft' : 'text-white/85 hover:text-white hover:bg-white/14'"
+                  :class="fsMenu === 'speed' || player.playbackSpeed !== 1 ? 'text-onvideo bg-white/22' : 'text-white/85 hover:text-white hover:bg-white/14'"
                   aria-label="Playback speed"
                   @click="fsMenu = fsMenu === 'speed' ? null : 'speed'"
                 >
@@ -1813,7 +1961,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       :key="s"
                       type="button"
                       class="text-[12.5px] num px-3 text-left rounded-[var(--radius-sm)] flex h-7 items-center justify-between"
-                      :class="player.playbackSpeed === s ? 'text-accent-300 bg-white/8' : 'text-white/85 hover:bg-white/12'"
+                      :class="player.playbackSpeed === s ? 'text-onvideo-accent bg-white/8' : 'text-white/85 hover:bg-white/12'"
                       @click="setSpeed(s); fsMenu = null"
                     >
                       {{ s }}×
@@ -1884,7 +2032,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   </p>
                   <p class="text-[10.5px] text-white/45 mt-0.5 flex gap-1.5 items-center">
                     <span class="num">{{ i + 1 }}</span>
-                    <span v-if="q.entry.hasScript" class="text-accent-300">{{ q.entry.scriptCount > 1 ? `${q.entry.scriptCount} axes` : 'script' }}</span>
+                    <span v-if="q.entry.hasScript" class="text-onvideo-accent">{{ q.entry.scriptCount > 1 ? `${q.entry.scriptCount} axes` : 'script' }}</span>
                     <span v-if="q.manual">queued</span>
                   </p>
                 </div>
@@ -1923,7 +2071,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               @pointerleave="overChrome = false"
             >
               <span class="i-carbon-opacity text-[13px] text-white/75" aria-hidden="true" />
-              <UiSlider v-model="popOpacity" class="w-16" :min="MIN_OPACITY" :max="1" :step="0.05" :reset="1" hide-value />
+              <UiSlider v-model="popOpacity" variant="glass" class="w-16" :min="MIN_OPACITY" :max="1" :step="0.05" :reset="1" hide-value />
             </div>
             <UiIconButton
               v-if="popout.kind === 'desktop'"
@@ -1965,7 +2113,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <PlayPauseIcon :playing="player.isPlaying" />
               </button>
               <span class="text-[11.5px] text-white/85 num ml-1.5 min-w-0 truncate">
-                {{ timeText }} <span class="text-white/45">/ {{ durationText }}</span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="end" class="hover:text-white/80" /></span>
               </span>
               <div class="flex-1" />
               <UiIconButton
@@ -2039,12 +2187,12 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           <button type="button" class="center h-12 w-12 pressable relative" aria-label="Play now" @click="commitUpNext">
             <svg viewBox="0 0 48 48" class="h-full w-full inset-0 absolute -rotate-90">
               <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="3" />
-              <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING }" />
+              <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING, 'animationDuration': `${upNext.seconds}s` }" />
             </svg>
             <span class="i-carbon-play-filled-alt text-[18px]" />
           </button>
           <p class="text-[10.5px] text-white/55 tracking-[0.08em] font-semibold mt-1 uppercase">
-            Up next
+            Up next <span class="tracking-normal num normal-case">in {{ upNextLeft }}s</span>
           </p>
           <p class="text-[12px] font-medium max-w-full truncate">
             {{ upNext.entry.basename }}
@@ -2076,7 +2224,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   <span class="center h-12 w-12 relative">
                     <svg viewBox="0 0 48 48" class="h-full w-full inset-0 absolute -rotate-90">
                       <circle cx="24" cy="24" r="21" fill="none" stroke="white" stroke-opacity="0.3" stroke-width="3" />
-                      <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING }" />
+                      <circle :key="upNext.key" class="vp-ring" cx="24" cy="24" r="21" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" :stroke-dasharray="RING" :style="{ '--ring': RING, 'animationDuration': `${upNext.seconds}s` }" />
                     </svg>
                     <span class="i-carbon-play-filled-alt text-[18px] transition-transform group-hover:scale-110" />
                   </span>
@@ -2131,6 +2279,12 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
     0 1px 2px rgba(0, 0, 0, 0.7),
     0 0 8px rgba(0, 0, 0, 0.35);
 }
+/* One scrim behind the whole top row, title and buttons alike: dark where
+   they sit, gone by its lower edge. On a bright picture the buttons that
+   stood straight on it were hard to see. */
+.vp-scrim-top {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.5) 50%, rgb(0 0 0 / 0.18) 80%, transparent);
+}
 
 /* The frameless desktop pop-out is moved by its top strip, like a title bar. */
 .pop-drag {
@@ -2151,20 +2305,20 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   border-radius: var(--radius-xs);
   font-size: 10.5px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.14);
+  /* A tint over a dark fill, not over the picture: a white tint alone got
+     lighter on a bright frame, and a blur per chip is a lot to redo each video frame. */
+  background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.55));
   color: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
 }
 .vp-chip-accent {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.55));
   color: white;
 }
-/* The app has no blur (styles/android.css, "No frosted glass"): the same
-   tint over a dark fill, nearly solid. */
-.ph-android .vp-chip {
+/* The app: the same, nearly solid. */
+:is(.ph-android, [data-glass='off']) .vp-chip {
   background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.8));
 }
-.ph-android .vp-chip-accent {
+:is(.ph-android, [data-glass='off']) .vp-chip-accent {
   background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.8));
 }
 
@@ -2200,6 +2354,41 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 .vp-title-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+/* The fullscreen bar gives way by its own width (a narrow or scaled-up
+   screen), least needed first: the chapter's name, the intensity slider (its
+   number stays, and the keys), shuffle, repeat and the heatmap switch (their
+   keys still work), the volume slider, then the chapter buttons. Play, the
+   time, speed, up next and Exit fullscreen never go: the row used to run off
+   the right edge and take Exit with it. */
+.vp-fsbar {
+  container-type: inline-size;
+}
+@container (max-width: 1200px) {
+  .vp-fold-1 {
+    display: none !important;
+  }
+}
+@container (max-width: 1060px) {
+  .vp-fold-2 {
+    display: none !important;
+  }
+}
+@container (max-width: 940px) {
+  .vp-fold-3 {
+    display: none !important;
+  }
+}
+@container (max-width: 800px) {
+  .vp-fold-4 {
+    display: none !important;
+  }
+}
+@container (max-width: 680px) {
+  .vp-fold-5 {
+    display: none !important;
+  }
 }
 
 /* Fullscreen bar slides up out of the bottom edge. */

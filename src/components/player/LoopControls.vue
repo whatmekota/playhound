@@ -99,6 +99,7 @@ function loopChapter() {
         :class="open && !player.loopActive ? '!bg-fg/8 !text-fg' : ''"
         :active="player.loopActive"
         aria-label="A–B loop"
+        :aria-expanded="open"
         @click="toggle"
       >
         A–B

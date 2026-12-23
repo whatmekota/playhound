@@ -57,7 +57,6 @@ const title = computed(() => {
   const name = player.videoPath?.split(/[\\/]/).pop() ?? ''
   return name.replace(/\.[^.]+$/, '')
 })
-const elapsed = computed(() => formatTime(player.currentTime, '0:00'))
 const channels = computed(() => [...new Set(scripts.activeScripts.map(s => s.channel))].join(' · '))
 const starred = computed(() => playback.starred)
 const holding = computed(() => control.phase === 'falling' || control.phase === 'holding')
@@ -126,7 +125,7 @@ function customize() {
           {{ title }}
         </p>
         <p class="text-[12px] text-fg-faint num truncate">
-          {{ elapsed }} / {{ formatTime(player.videoDuration, '0:00') }}
+          <PlayerClock part="elapsed" /> / <PlayerClock part="duration" />
           <template v-if="channels">
             · {{ channels }}
           </template>

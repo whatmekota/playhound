@@ -47,9 +47,11 @@ withDefaults(defineProps<{
   position: absolute;
   left: 6%;
   right: 6%;
-  bottom: calc(5% + var(--sub-raise) + var(--sub-lift));
+  bottom: calc(5% + var(--sub-raise));
   text-align: center;
-  transition: bottom var(--dur-slow) var(--ease-out);
+  /* Moved, not laid out again, when a control bar comes and goes under it. */
+  transform: translateY(calc(-1 * var(--sub-lift)));
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 .sub-text {
   /* Each line gets its own box, not one rectangle around the block. */
