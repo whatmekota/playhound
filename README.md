@@ -121,8 +121,12 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   still apply.
 - **Edit scripts in the app.** Per-video tweaks that never touch the file:
   range, invert, a speed limit, smoothing (or only above a speed), the offset,
-  double or half the strokes, humanise for a less mechanical feel, and repeat
-  a stretch for a script that stops early. A point editor under
+  double or half the strokes, humanise for a less mechanical feel, repeat
+  a stretch for a script that stops early, **Filler** (gentle strokes where
+  the script stands still or moves slower than a speed you set) and
+  **Rebound** (a short bounce at the bottom of long downstrokes). Both are off
+  until you switch them on and never add anything faster than your speed
+  ceiling. A point editor under
   the video: click, box-select, drag a whole selection, nudge with the arrows,
   undo, and save back next to the video (the original is kept as a `.bak`).
   **Shift+I** fills between two points with strokes (the generator's own
@@ -153,7 +157,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 - **Scripted audio.** ASMR, JOI audio or music with a funscript: `Track.mp3`
   pairs with `Track.funscript` (and `.roll`, `.srt`, …) just like a video, in
   mp3, m4a, aac, ogg, opus, flac or wav. Audio files without a script stay out
-  of the library. While a track plays, the stage shows your slideshow (it can
+  of the library unless you switch on **Settings → Library → List audio files
+  without a script**. While a track plays, the stage shows your slideshow (it can
   turn on the track's own beat), your media wall (muted), the hypno overlay, or
   the track's cover, and its subtitles show as captions.
 - **Sound past 100%, and even loudness.** The **Sound** button beside the
@@ -217,7 +222,10 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   clips are rated from the script over just their stretch, play as you saved
   them, and win a close call against a chapter; a clip whose video isn't in
   the library or has no script is left out, and a reel of only your clips
-  needs three of them.
+  needs three of them. A clip or a video that is never worth it can be left
+  out for good: while a programme plays, **X** never uses the current clip
+  again and **Shift+X** the whole video, with Undo; the Programme panel lists
+  them under **Never used**.
 - **Session engine.** It can also run without a video: a binaural tone
   generator with noise, a breathing hypno overlay (with words or your own
   pictures flashed on the stroke), a free-form media wall
@@ -265,7 +273,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   gamepad, or an [ESP32 "Cheap Yellow Display"](firmware/cyd-face) face that
   watches the session and reacts. The face also comes as Kerfus, the cat robot,
   and can fill a second monitor, or float in a corner of the app like a
-  streamer's camera, instead of a board.
+  streamer's camera, instead of a board. Choose which expressions he shows,
+  how lively he is, his colour and eyes, and how see-through his window is.
 - **Plugins.** Extra features from the plugin store (**Settings → Plugins →
   Discover**; GitHub repositories you follow) or a zip. Each says what it needs before you install it, and can add
   a panel, a full page, a floating window, commands and shortcuts. The official ones:
@@ -423,15 +432,15 @@ private networks, or the phone remote can't connect.
 
 Open the **Device** panel (**D**):
 
-| Output                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                             |
-| **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy; on Script position, Generated motion or an axis, **Strongest at the bottom** turns it over. A video's own vibe script plays over the stroke script: `.vib`, or `.vibe1` and `.vibe2` for a toy with two motors (the Lovense Edge 2, say), and then each motor plays its own.                                                                   |
-| **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections. |
-| **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                              |
-| **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                        |
-| **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.          |
-| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Output                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                                                                         |
+| **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy; on Script position, Generated motion or an axis, **Strongest at the bottom** turns it over. A video's own vibe script plays over the stroke script: `.vib`, or `.vibe1` and `.vibe2` for a toy with two motors (the Lovense Edge 2, say), and then each motor plays its own. With no vibe script, **Harmony** under a toy's later vibrator runs it 10, 20 or 30% above or below the first. |
+| **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections.                                             |
+| **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                          |
+| **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                                    |
+| **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.                                                      |
+| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **Connecting the Handy** (firmware 4) in the Device panel's **Handy** tab:
 
@@ -521,6 +530,7 @@ Any of them can be changed (below). The ones you'll use most, as they come:
 | **-** · **=**    | intensity down / up                                 |
 | **G** · Shift+G  | next peak · jump to the finish                      |
 | **C**            | I came: marks it on the video and in Stats          |
+| **X** · Shift+X  | in a programme: never use this clip · this video    |
 | Shift+C          | record what the device does · stop and save         |
 | **T** · Shift+T  | tap tempo for the Music source · forget it          |
 | **V** · Shift+V  | subtitles on/off · next subtitle track              |
@@ -551,7 +561,10 @@ keys and the mouse gestures stay as they are.
 The **EroScripts** view browses the forum's Free Scripts from inside the app, and
 turns a post into something you can play: its video, its scripts, together.
 
-**Browsing.** Recent, Top and Hot, or **All topics**: every post the app has
+**Browsing.** Topics whose video is already in your library are marked **In
+library** (downloaded here, matched by the Threads plugin, linked by hand, or
+played once with a script that names its thread), with a filter to show or
+hide them, and the view keeps its place while you look elsewhere. Recent, Top and Hot, or **All topics**: every post the app has
 seen, searched and filtered without asking the forum again (**Load older
 topics** reads further back). Filter by tag, author, axes, format, length,
 category, free or paid, and posts with a video playhound can stream; or
@@ -696,7 +709,8 @@ is wide enough for it.
   EroScripts, Organizer, Stats, and a button for each plugin that has a page.
 - **Right rail:** Queue, Scripts, Bookmarks, Device, Motion, Programme, Rules,
   Remote, Face, Binaural, Hypno, Director, Backup, and a button for each plugin
-  that has a panel. Middle-click a panel icon to pin it.
+  that has a panel. Middle-click a panel icon to pin it; **Customise** at the
+  foot of the rail hides the ones you don't use (they stay in the palette).
 - **Floating windows:** the Emulator, Kerfus, and a plugin's own window (listed
   after Kerfus under the plugin's name) float over every view, and several can
   be open at once. Drag one by its title bar, resize it from its corner
@@ -769,6 +783,9 @@ is wide enough for it.
   thanks** card points at a script that clearly worked for you and offers its
   thread ([Thanking a creator](#the-eroscripts-browser)); × puts it away.
 - **Themes:** dark, light, Catppuccin and Dracula, plus a choice of logos.
+  **Settings → Appearance** also has an accent colour of your own, sharp,
+  default or round corners, an animation level (System, Full, Subtle, Off)
+  and a switch for frosted glass.
   In the desktop app, **Interface size** makes everything up to twice as big,
   for a screen across the room.
 
