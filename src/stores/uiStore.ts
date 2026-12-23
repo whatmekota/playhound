@@ -10,6 +10,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { flushOnLeave, laterWrite } from '~/lib/laterWrite'
 import { findView, isFloatingId } from '~/lib/views'
 
 /** What a share card is made of: the scripts loaded now, or a library video's. */
@@ -32,6 +33,9 @@ function load(): Persisted {
   try { return JSON.parse(localStorage.getItem(LS_KEY) ?? '{}') }
   catch { return {} }
 }
+
+/** How long the shell state rests before it is written. */
+export const PERSIST_MS = 200
 
 export const DRAWER_MIN = 280
 export const DRAWER_MAX = 640
@@ -177,21 +181,30 @@ export const useUiStore = defineStore('ui', () => {
       toggleFloating(id as FloatingId)
   }
 
+  // Written once the layout has rested, not on each pointer move of the
+  // drawer's resize handle; and at once when the page goes away.
+  const persist = laterWrite(() => {
+    const p: Persisted = {
+      view: view.value,
+      pluginView: pluginView.value,
+      inspector: inspector.value,
+      pinned: pinned.value,
+      drawerWidth: drawerWidth.value,
+      pinnedHeight: pinnedHeight.value,
+      floating: floating.value,
+      navExpanded: navExpanded.value,
+    }
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(p))
+    }
+    catch {
+      // Storage full or refused: the layout is simply not remembered.
+    }
+  }, PERSIST_MS)
+  flushOnLeave(persist)
   watch(
     [view, pluginView, inspector, pinned, drawerWidth, pinnedHeight, floating, navExpanded],
-    () => {
-      const p: Persisted = {
-        view: view.value,
-        pluginView: pluginView.value,
-        inspector: inspector.value,
-        pinned: pinned.value,
-        drawerWidth: drawerWidth.value,
-        pinnedHeight: pinnedHeight.value,
-        floating: floating.value,
-        navExpanded: navExpanded.value,
-      }
-      localStorage.setItem(LS_KEY, JSON.stringify(p))
-    },
+    persist.touch,
     { deep: true },
   )
 
