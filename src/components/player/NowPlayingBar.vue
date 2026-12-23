@@ -732,6 +732,19 @@ function onDockMenu(e: MouseEvent) {
           />
         </template>
 
+        <!-- A first video on its way (a stream waiting on its address): not "Nothing playing" -->
+        <div v-else-if="playback.loading" class="flex gap-3 min-w-0 items-center" role="status">
+          <div class="text-fg-muted rounded-[var(--radius-sm)] bg-surface-800 center shrink-0 h-[46px] w-[82px] ring-1 ring-edge">
+            <UiSpinner :size="16" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-[13px] text-fg-muted font-medium">
+              Opening…
+            </p>
+            <span class="skeleton mt-1.5 rounded-[var(--radius-xs)] h-4 w-16 block" />
+          </div>
+        </div>
+
         <div v-else class="flex gap-3 min-w-0 items-center">
           <div class="text-fg-faint border border-edge-strong rounded-[var(--radius-sm)] border-dashed center shrink-0 h-[46px] w-[82px]">
             <span class="i-carbon-music text-[18px]" />

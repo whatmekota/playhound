@@ -271,13 +271,59 @@ const showSpinner = ref(false)
 const ended = ref(false)
 let spinnerTimer: ReturnType<typeof setTimeout> | undefined
 
+/** The wait has gone on long enough to say so under the spinner. */
+const slowLoad = ref(false)
+const SLOW_LOAD_MS = 8000
+let slowTimer: ReturnType<typeof setTimeout> | undefined
+
 watch(() => stalled.value || playback.loading, (on) => {
   clearTimeout(spinnerTimer)
-  if (on)
+  clearTimeout(slowTimer)
+  slowLoad.value = false
+  if (on) {
     spinnerTimer = setTimeout(() => (showSpinner.value = true), 250)
-  else
+    slowTimer = setTimeout(() => (slowLoad.value = true), SLOW_LOAD_MS)
+  }
+  else {
     showSpinner.value = false
+  }
 })
+
+/**
+ * The video stopped arriving: a stream that dropped, or one the network gave
+ * up on. Said where the spinner would be, with a way to try again; it used
+ * to just stop. Only the element's own network error or a fatal one from
+ * hls.js sets it: a seek, a pause and the end of the file never do.
+ */
+const streamError = ref(false)
+function clearStreamError() {
+  streamError.value = false
+}
+watch(() => [player.videoUrl, playback.trackSeq], clearStreamError)
+
+/** What "Try again" does for an HLS stream, while one is attached. */
+let hlsRetry: (() => void) | null = null
+
+async function retryStream() {
+  const v = videoEl.value
+  if (!v || carrying)
+    return
+  streamError.value = false
+  if (hlsRetry) {
+    stalled.value = true
+    hlsRetry()
+    play()
+    return
+  }
+  // Through an ordinary pause, so the device stops and starts as it does for any other.
+  const at = v.currentTime || player.currentTime
+  v.pause()
+  v.load()
+  if (!(await once(v, 'loadedmetadata', 15000)) || videoEl.value !== v || carrying)
+    return
+  seek(at)
+  play()
+}
 
 function onLoadedMetadata() {
   // With preload="metadata" a paused video may never reach canplay, so this
@@ -312,7 +358,12 @@ function onMediaError() {
   const el = videoEl.value
   const code = el?.error?.code
   // Not one left over from the video before, nor a load that was stopped.
-  if (!el || !player.videoUrl || el.getAttribute('src') !== player.videoUrl || (code !== 3 && code !== 4))
+  if (!el || !player.videoUrl || el.getAttribute('src') !== player.videoUrl)
+    return
+  // The data stopped coming (MEDIA_ERR_NETWORK): not while the video is between windows, which reloads it.
+  if (code === 2 && !carrying)
+    streamError.value = true
+  if (code !== 3 && code !== 4)
     return
   void explainLoadedNoPicture(true)
 }
@@ -399,6 +450,7 @@ let hls: { destroy: () => void } | null = null
 function dropHls() {
   hls?.destroy()
   hls = null
+  hlsRetry = null
 }
 watch([videoEl, () => player.videoUrl, () => player.videoKind], async ([el, url, kind]) => {
   dropHls()
@@ -412,9 +464,31 @@ watch([videoEl, () => player.videoUrl, () => player.videoKind], async ([el, url,
     return
   }
   const h = new Hls({ enableWorker: true })
+  // hls.js retries by itself and reports what it could not get past as fatal.
+  // A decoding one it can usually recover from, once; the rest is said, with Try again.
+  let recovered = false
+  let lastFatal = ''
+  h.on(Hls.Events.ERROR, (_event, data) => {
+    if (!data.fatal || hls !== h)
+      return
+    lastFatal = data.type
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+      recovered = true
+      h.recoverMediaError()
+      return
+    }
+    stalled.value = false
+    streamError.value = true
+  })
   h.loadSource(url)
   h.attachMedia(el)
   hls = h
+  hlsRetry = () => {
+    if (lastFatal === Hls.ErrorTypes.MEDIA_ERROR)
+      h.recoverMediaError()
+    else
+      h.startLoad()
+  }
 })
 onBeforeUnmount(dropHls)
 
@@ -1402,7 +1476,7 @@ onBeforeUnmount(() => {
   playback.bindPlayer(null)
   window.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
-  for (const t of [idleTimer, lingerTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, pendingToggle ?? undefined])
+  for (const t of [idleTimer, lingerTimer, flashTimer, rippleTimer, osdTimer, spinnerTimer, slowTimer, pendingToggle ?? undefined])
     clearTimeout(t)
   clearUpNextTimers()
   clearTimeout(stripTimer)
@@ -1452,7 +1526,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           @seeked="onVideoSeeked"
           @waiting="stalled = true"
           @canplay="stalled = false"
-          @playing="stalled = false"
+          @playing="stalled = false; clearStreamError()"
           @error="onMediaError"
         >
           <track
@@ -1511,10 +1585,37 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
       <!-- Buffering -->
       <Transition name="t-fade">
-        <div v-if="showSpinner && hasVideo" class="text-white/85 center pointer-events-none inset-0 absolute z-[5]">
+        <!-- Also while a video is being opened with none loaded yet (a stream waiting on its address). -->
+        <div v-if="showSpinner && !streamError && (hasVideo || playback.loading)" class="text-white/85 flex flex-col gap-3 pointer-events-none items-center inset-0 justify-center absolute z-[5]">
           <!-- No backdrop blur: over a stalled video on some GPUs it kept the video from recovering. -->
           <div class="rounded-full bg-black/60 center" :class="isMini ? 'h-10 w-10' : 'h-16 w-16'">
             <UiSpinner :size="isMini ? 18 : 28" />
+          </div>
+          <p v-if="slowLoad && !isMini" class="text-[12.5px] text-white/85 px-3 py-1 rounded-full bg-black/60" role="status">
+            Still loading…
+          </p>
+        </div>
+      </Transition>
+
+      <!-- The stream stopped: say so, and offer another go -->
+      <Transition name="t-fade">
+        <div v-if="streamError && hasVideo" class="center pointer-events-none inset-0 absolute z-[25]" role="alert">
+          <UiIconButton
+            v-if="isMini"
+            icon="i-carbon-restart" label="The video stopped loading — try again" variant="glass" size="md"
+            class="pointer-events-auto !bg-black/60" @click.stop="retryStream"
+          />
+          <div v-else class="text-white px-5 py-4 text-center rounded-[var(--radius-lg)] bg-black/75 flex flex-col gap-2.5 max-w-[320px] pointer-events-auto ring-1 ring-white/12 items-center">
+            <span class="i-carbon-cloud-offline text-[24px] text-white/70" />
+            <p class="text-[14px] font-semibold">
+              The video stopped loading
+            </p>
+            <p class="text-[12px] text-white/65 leading-snug">
+              The connection dropped. Try again to carry on from here.
+            </p>
+            <UiButton variant="primary" size="sm" icon="i-carbon-restart" @click="retryStream">
+              Try again
+            </UiButton>
           </div>
         </div>
       </Transition>
