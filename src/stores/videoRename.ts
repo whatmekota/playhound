@@ -2,8 +2,8 @@
  * A video renamed on disk (the Organizer): everything playhound keeps by its
  * file name goes with it. That is its saved info (tags, the link it came
  * from, script tweaks), its star, stats and session history, playlists,
- * bookmarks, clips, the VR view and volume boost set for it, its thumbnail
- * and its script's summary.
+ * bookmarks, clips, its place on the programmes' never-use list, the VR view
+ * and volume boost set for it, its thumbnail and its script's summary.
  * Without this a rename quietly drops all of them, since the library only
  * knows a video by its name.
  */
@@ -14,6 +14,7 @@ import { useClipStore } from './clipStore'
 import { useLibraryStore } from './libraryStore'
 import { usePlayerStore } from './playerStore'
 import { usePlaylistStore } from './playlistStore'
+import { useProgrammeBanStore } from './programmeBanStore'
 import { useStatsStore } from './statsStore'
 
 /** Copy a cache entry to the new name when the new name has none. */
@@ -67,6 +68,7 @@ export async function carryVideoData(oldName: string, newName: string): Promise<
       b.videoName = newName
   }
   useClipStore().renameVideo(oldName, newName)
+  useProgrammeBanStore().renameVideo(oldName, newName)
   usePlayerStore().renameVrChoice(oldName, newName)
   renameBoost(oldName, newName)
 

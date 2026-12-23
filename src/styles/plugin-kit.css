@@ -1,0 +1,487 @@
+/*
+ * playhound plugin kit 1: classes a plugin can put on its own elements to look
+ * like the app (docs/plugins.md, "Looking like playhound").
+ *
+ * - Append-only: a class here never changes its meaning within kit 1.
+ * - Every token has a fallback, because a plugin carries a copy of this text
+ *   for hosts older than the kit (plugin API below 18), where some tokens do
+ *   not exist. Keep it plain CSS: no nesting, no backslash, no backtick.
+ * - Everything is prefixed ph-. Not to be reused for anything else, they are
+ *   the app's own: ph-compact, ph-android, ph-video-solo, ph-solo-keep,
+ *   ph-head-row, ph-playing, ph-mini.
+ *
+ * The :root line below tells a plugin the host has the kit; a plugin's own
+ * copy leaves that one line out.
+ */
+/* prettier-ignore */
+:root { --ph-kit: 1 }
+
+/* ── Buttons ───────────────────────────────────────────────────────────────
+   .ph-btn, with .is-primary / .is-ghost / .is-danger, .is-sm, .is-icon
+   (square, for one icon), and aria-pressed="true" for a toggle that is on. */
+.ph-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-800, #1a1a21);
+  color: var(--text, #f3f3f6);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    filter var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    transform var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+.ph-btn:hover {
+  background: var(--bg-700, #24242d);
+}
+.ph-btn:active {
+  transform: scale(0.97);
+}
+.ph-btn:focus-visible {
+  outline: 2px solid var(--accent, #d946ef);
+  outline-offset: 1px;
+}
+.ph-btn:disabled,
+.ph-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+.ph-btn.is-primary {
+  border-color: transparent;
+  background: var(--accent-fill, var(--accent, #d946ef));
+  color: var(--accent-contrast, #fff);
+}
+.ph-btn.is-primary:hover {
+  background: var(--accent-fill, var(--accent, #d946ef));
+  filter: brightness(1.1);
+}
+.ph-btn.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted, rgba(243, 243, 246, 0.62));
+}
+.ph-btn.is-ghost:hover {
+  background: color-mix(in srgb, var(--text, #f3f3f6) 7%, transparent);
+  color: var(--text, #f3f3f6);
+}
+.ph-btn.is-danger {
+  border-color: color-mix(in srgb, var(--danger, #f43f5e) 25%, transparent);
+  background: color-mix(in srgb, var(--danger, #f43f5e) 14%, transparent);
+  color: var(--danger, #f43f5e);
+}
+.ph-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--danger, #f43f5e) 22%, transparent);
+}
+.ph-btn[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent-soft, rgba(217, 70, 239, 0.16));
+  color: var(--accent-light, #f0abfc);
+}
+.ph-btn.is-sm {
+  height: 24px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.ph-btn.is-icon {
+  width: 28px;
+  padding: 0;
+}
+.ph-btn.is-icon.is-sm {
+  width: 24px;
+}
+
+/* ── Fields ──────────────────────────────────────────────────────────────── */
+.ph-input,
+.ph-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-strong, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-800, #1a1a21);
+  color: var(--text, #f3f3f6);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition:
+    border-color var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+.ph-input {
+  height: 28px;
+  padding: 0 8px;
+}
+.ph-textarea {
+  min-height: 64px;
+  padding: 6px 8px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.ph-input::placeholder,
+.ph-textarea::placeholder {
+  color: var(--text-faint, rgba(243, 243, 246, 0.48));
+}
+.ph-input:focus,
+.ph-textarea:focus {
+  border-color: var(--accent, #d946ef);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(217, 70, 239, 0.16));
+}
+.ph-input:disabled,
+.ph-textarea:disabled {
+  opacity: 0.45;
+}
+
+/* A switch: <button class="ph-switch" role="switch" aria-checked="true">.
+   Also a checkbox: <input type="checkbox" class="ph-switch">. */
+.ph-switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--bg-600, #30303b);
+  box-shadow: inset 0 0 0 1px var(--border-strong, rgba(128, 128, 128, 0.3));
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background-color var(--dur, 200ms) var(--ease-out, ease-out);
+}
+.ph-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--surface-50, #f8f8fa);
+  transition: transform var(--dur, 200ms) var(--ease-out, ease-out);
+}
+.ph-switch[aria-checked='true'],
+.ph-switch:checked {
+  background: var(--accent-fill, var(--accent, #d946ef));
+  box-shadow: none;
+}
+.ph-switch[aria-checked='true']::before,
+.ph-switch:checked::before {
+  background: var(--accent-contrast, #fff);
+  transform: translateX(14px);
+}
+.ph-switch:focus-visible {
+  outline: 2px solid var(--accent, #d946ef);
+  outline-offset: 1px;
+}
+.ph-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A segmented control: <div class="ph-seg"> of buttons, the chosen one with
+   aria-pressed="true" (or aria-checked="true", or .is-on). */
+.ph-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-800, #1a1a21);
+  box-shadow: inset 0 0 0 1px var(--border, rgba(128, 128, 128, 0.16));
+}
+.ph-seg > button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius-sm, 6px) - 2px);
+  background: transparent;
+  color: var(--text-muted, rgba(243, 243, 246, 0.62));
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+.ph-seg > button:hover {
+  color: var(--text, #f3f3f6);
+}
+.ph-seg > button[aria-pressed='true'],
+.ph-seg > button[aria-checked='true'],
+.ph-seg > button.is-on {
+  background: var(--bg-600, #30303b);
+  color: var(--text, #f3f3f6);
+}
+.ph-seg > button:focus-visible {
+  outline: 2px solid var(--accent, #d946ef);
+  outline-offset: 1px;
+}
+
+/* ── Surfaces ────────────────────────────────────────────────────────────── */
+.ph-card {
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  border-radius: var(--radius-lg, 14px);
+  background: var(--bg-850, #131318);
+}
+.ph-well {
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--bg-800, #1a1a21) 70%, transparent);
+}
+
+/* ── Status: data-tone = ok | warn | danger | info | accent | busy ───────── */
+.ph-pill,
+.ph-dot,
+.ph-note {
+  --ph-tone: var(--text-muted, rgba(243, 243, 246, 0.62));
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='ok'] {
+  --ph-tone: var(--ok, #34d399);
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='warn'] {
+  --ph-tone: var(--warn, #fbbf24);
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='danger'] {
+  --ph-tone: var(--danger, #f43f5e);
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='info'] {
+  --ph-tone: var(--info, #2dd4bf);
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='accent'] {
+  --ph-tone: var(--accent-light, #f0abfc);
+}
+:is(.ph-pill, .ph-dot, .ph-note)[data-tone='busy'] {
+  --ph-tone: var(--warn, #fbbf24);
+}
+.ph-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ph-tone) 14%, transparent);
+  color: var(--ph-tone);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ph-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--ph-tone);
+  color: var(--ph-tone);
+}
+.ph-dot[data-tone='busy'] {
+  animation: ph-kit-pulse 1.8s ease-out infinite;
+}
+.ph-note {
+  padding: 8px 10px;
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--ph-tone) 10%, transparent);
+  box-shadow: inset 2px 0 0 var(--ph-tone);
+  color: var(--text, #f3f3f6);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ── Text ────────────────────────────────────────────────────────────────── */
+.ph-hint {
+  color: var(--text-faint, rgba(243, 243, 246, 0.48));
+  font-size: 11.5px;
+  line-height: 1.375;
+}
+.ph-label {
+  color: var(--text-muted, rgba(243, 243, 246, 0.62));
+  font-size: 12px;
+  font-weight: 500;
+}
+.ph-eyebrow {
+  color: var(--text-faint, rgba(243, 243, 246, 0.48));
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.ph-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong, rgba(128, 128, 128, 0.3));
+  border-bottom-width: 2px;
+  border-radius: var(--radius-xs, 4px);
+  background: var(--bg-800, #1a1a21);
+  color: var(--text-muted, rgba(243, 243, 246, 0.62));
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ph-link {
+  color: var(--accent-light, #f0abfc);
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 2px;
+  outline: none;
+}
+.ph-link:hover {
+  text-decoration: underline;
+}
+.ph-link:focus-visible {
+  outline: 2px solid var(--accent, #d946ef);
+  outline-offset: 1px;
+}
+
+/* ── States ──────────────────────────────────────────────────────────────── */
+/* Nothing here yet: an icon or picture, a line, a hint, a button, centred. */
+.ph-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 16px;
+  color: var(--text-muted, rgba(243, 243, 246, 0.62));
+  font-size: 12.5px;
+  text-align: center;
+}
+/* A bar: <div class="ph-progress"><i style="width: 40%"></i></div>; with
+   .is-busy and no width, it runs on its own until there is a number. */
+.ph-progress {
+  position: relative;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--bg-700, #24242d);
+  overflow: hidden;
+}
+.ph-progress > * {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #d946ef);
+  transition: width var(--dur, 200ms) var(--ease-out, ease-out);
+}
+.ph-progress.is-busy > * {
+  width: 40%;
+  transition: none;
+  animation: ph-kit-slide 1.2s ease-in-out infinite;
+}
+.ph-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 9999px;
+  animation: ph-kit-spin 0.7s linear infinite;
+}
+
+/* ── A plugin's page (a view of its own) and panel (in the inspector) ────── */
+.ph-page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  color: var(--text, #f3f3f6);
+}
+.ph-page-head {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 16px 24px 12px;
+}
+.ph-compact .ph-page-head {
+  padding: 12px 16px 10px;
+}
+.ph-page-title {
+  margin: 0;
+  color: var(--text, #f3f3f6);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ph-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text, #f3f3f6);
+  font-size: 12.5px;
+}
+
+/* ── Entrances ───────────────────────────────────────────────────────────── */
+.ph-pop-in {
+  animation: ph-kit-pop var(--dur, 200ms) var(--ease-out, ease-out) both;
+}
+.ph-fade-in {
+  animation: ph-kit-fade var(--dur, 200ms) var(--ease-out, ease-out) both;
+}
+@keyframes ph-kit-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(calc(4px * var(--shift, 1)));
+  }
+}
+@keyframes ph-kit-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ph-kit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ph-kit-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes ph-kit-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}

@@ -34,6 +34,8 @@ const triggerEl = ref<HTMLElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
 const pos = ref({ x: 0, y: 0 })
 const origin = ref('center bottom')
+// Where it comes in from: always the trigger's side (t-pop reads --pop-dx/--pop-dy).
+const shift = ref({ dx: '0px', dy: '4px' })
 
 function toggle() {
   open.value = !open.value
@@ -86,6 +88,25 @@ function place() {
   y = Math.max(m, Math.min(vh - ph - m, y))
   pos.value = { x, y }
   origin.value = placement === 'top' ? 'center bottom' : placement === 'bottom' ? 'center top' : placement === 'left' ? 'right center' : 'left center'
+  shift.value = placement === 'top'
+    ? { dx: '0px', dy: '4px' }
+    : placement === 'bottom'
+      ? { dx: '0px', dy: '-4px' }
+      : placement === 'left' ? { dx: '4px', dy: '0px' } : { dx: '-4px', dy: '0px' }
+}
+
+/**
+ * The trigger says it has something open, so its tooltip keeps away
+ * (directives/tip.ts) and a screen reader hears the state.
+ */
+function markTrigger(v: boolean) {
+  const t = triggerEl.value?.firstElementChild
+  if (!t)
+    return
+  if (v)
+    t.setAttribute('aria-expanded', 'true')
+  else
+    t.removeAttribute('aria-expanded')
 }
 
 function onDocDown(e: PointerEvent) {
@@ -105,6 +126,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 watch(open, async (v) => {
+  markTrigger(v)
   if (v) {
     await nextTick()
     place()
@@ -120,6 +142,7 @@ watch(open, async (v) => {
 })
 
 onBeforeUnmount(() => {
+  markTrigger(false)
   document.removeEventListener('pointerdown', onDocDown, true)
   document.removeEventListener('keydown', onKey, true)
   window.removeEventListener('resize', place)
@@ -145,7 +168,7 @@ defineExpose({ close, place })
         data-ui-popover
         class="pop fixed z-[1000]"
         :class="flush ? '' : 'p-2'"
-        :style="{ left: `${pos.x}px`, top: `${pos.y}px`, width, transformOrigin: origin }"
+        :style="{ 'left': `${pos.x}px`, 'top': `${pos.y}px`, 'width': width, 'transformOrigin': origin, '--pop-dx': shift.dx, '--pop-dy': shift.dy }"
       >
         <slot :close="close" />
       </div>

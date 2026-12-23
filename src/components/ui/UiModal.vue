@@ -59,7 +59,7 @@ useAndroidBack(() => open.value, close)
     <Transition name="t-modal">
       <div
         v-if="open"
-        class="p-4 bg-black/55 flex items-center inset-0 justify-center fixed z-[900] backdrop-blur-sm"
+        class="ui-backdrop ui-modal-backdrop p-4 flex items-center inset-0 justify-center fixed z-[900] backdrop-blur-sm"
         @pointerdown.self="close"
       >
         <div
@@ -103,3 +103,10 @@ useAndroidBack(() => open.value, close)
     </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+/* One tint for every backdrop, from the theme. */
+.ui-modal-backdrop {
+  background: var(--scrim, rgba(0, 0, 0, 0.55));
+}
+</style>

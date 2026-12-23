@@ -26,7 +26,7 @@ export type DockItem
 
 export type PhoneItem
   = | 'edge' | 'came' | 'mood' | 'peak' | 'finish' | 'chapters' | 'seek'
-    | 'intensity' | 'intensitySlider' | 'speed' | 'tempo' | 'loop' | 'reel' | 'mute' | 'star'
+    | 'intensity' | 'intensitySlider' | 'speed' | 'tempo' | 'loop' | 'reel' | 'reelBan' | 'mute' | 'star'
 
 export type StripSide = 'left' | 'right'
 
@@ -112,6 +112,7 @@ export const PHONE_ITEMS: PhoneControlInfo[] = [
   { id: 'tempo', label: 'Double / half strokes', icon: TEMPO_ICON, hint: 'Each tap: as written, double, half; the video plays on as it is', slots: 1, height: 44 },
   { id: 'loop', label: 'A–B loop', icon: 'i-carbon-repeat', hint: 'Tap for A, again for B, again to clear', slots: 1, height: 44 },
   { id: 'reel', label: 'Keep longer and Next clip', icon: 'i-carbon-skip-forward', hint: 'While a highlight reel plays', slots: 2, height: 94 },
+  { id: 'reelBan', label: 'Never use this clip', icon: 'i-carbon-view-off', hint: 'While a programme plays; the whole video when it plays whole videos', slots: 1, height: 44 },
   { id: 'mute', label: 'Mute', icon: 'i-carbon-volume-mute', slots: 1, height: 44 },
   { id: 'star', label: 'Star', icon: 'i-carbon-star', slots: 1, height: 44 },
 ]
@@ -177,14 +178,14 @@ export const PHONE_PRESETS: Preset<PhoneSet>[] = [
   {
     id: 'reel',
     label: 'Highlight reel',
-    hint: 'Keep longer, Next clip, double / half strokes, and intensity',
-    value: { bar: ['edge'], strip: ['reel', 'tempo', 'intensity'] },
+    hint: 'Keep longer, Next clip, Never use this clip, double / half strokes, and intensity',
+    value: { bar: ['edge'], strip: ['reel', 'reelBan', 'tempo', 'intensity'] },
   },
   {
     id: 'everything',
     label: 'Everything',
     hint: 'Every button there is room for',
-    value: { bar: ['edge', 'came'], strip: ['intensitySlider', 'peak', 'finish', 'chapters', 'seek', 'speed', 'tempo', 'loop', 'reel'] },
+    value: { bar: ['edge', 'came'], strip: ['intensitySlider', 'peak', 'finish', 'chapters', 'seek', 'speed', 'tempo', 'loop', 'reel', 'reelBan'] },
   },
 ]
 

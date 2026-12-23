@@ -62,6 +62,12 @@ export interface ReelSource extends Pick<ChapterIndexRecord, 'durationMs' | 'cut
   video: string
   chapters: ReelChapter[]
   creator: string | null
+  /**
+   * Stretches of it never to play (lib/programmeBans), ms, sorted and not
+   * overlapping. Its chapters are cut clear of them already; this keeps a
+   * window from growing back into one.
+   */
+  banned?: [number, number][]
 }
 
 export interface ReelClip {
@@ -241,6 +247,17 @@ export function windowIntensity(src: Pick<ReelSource, 'curve'>, startMs: number,
   return endMs > startMs && src.curve.length ? meanSpeedToIntensity(windowSpeed(src, startMs, endMs)) : 0
 }
 
+/** A window may overlap a banned stretch by this much, ms: a cut snapped a little past its edge. */
+export const BAN_SLACK_MS = 500
+
+/** How much of [a, b] (ms) lies in a source's banned stretches. */
+export function bannedIn(a: number, b: number, banned: readonly (readonly [number, number])[] | undefined): number {
+  let n = 0
+  for (const [x, y] of banned ?? [])
+    n += Math.max(0, Math.min(b, y) - Math.max(a, x))
+  return n
+}
+
 /** Mean of `f` over [a, b], by a few samples; plenty for a smooth arc. */
 function meanOver(f: (t: number) => number, a: number, b: number, n = 6): number {
   if (b <= a)
@@ -312,12 +329,26 @@ export function chooseWindow(
   // keeps close to where they put A and B; a short video played whole loses
   // no more than a sliver of either end.
   const reach = whole ? Math.min(OWN_SNAP, (b - a) * 0.15) : OWN_SNAP
-  const sa = own || whole ? snapCut(src.cuts, a, reach, reach) : a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
+  let sa = own || whole ? snapCut(src.cuts, a, reach, reach) : a === ch.start ? snapCut(src.cuts, a, 1500, SNAP_FORWARD * 1000) : snapCut(src.cuts, a)
   let sb = own || whole ? snapCut(src.cuts, b, reach, reach) : snapCut(src.cuts, b)
   if (sb > limit)
     sb = snapCut(src.cuts, limit, whole ? reach : SNAP_BACK * 1000 * 2, 0)
   if (sb > limit)
     sb = limit
+  // A stretch never to play: an end that snapped or stretched into one comes
+  // back out of it, and a window that still holds one is no window. One of
+  // the user's own clips plays as saved (lib/programmeBans leaves it out
+  // when much of it is banned).
+  if (!own && src.banned?.length) {
+    for (const [x, y] of src.banned) {
+      if (sa >= x && sa < y)
+        sa = Math.max(y, snapCut(src.cuts, y, 0, SNAP_FORWARD * 1000))
+      if (sb > x && sb <= y)
+        sb = Math.min(x, snapCut(src.cuts, x, SNAP_BACK * 1000, 0))
+    }
+    if (bannedIn(sa, sb, src.banned) > BAN_SLACK_MS)
+      return null
+  }
   if (sb - sa < Math.min(minMs, ch.end - ch.start) * 0.75)
     return null
   return { startMs: sa, endMs: sb, intensity: windowIntensity(src, sa, sb) }
@@ -736,11 +767,18 @@ export function retime(clips: ReelClip[], from: number, at: number): ReelClip[] 
 
 /**
  * Stretch a clip by `seconds`, snapped to a clean cut and kept inside the
- * video. Returns the clip unchanged if there is no room.
+ * video, and short of the next stretch never to play (`banned`). Returns
+ * the clip unchanged if there is no room.
  */
-export function lengthen(clip: ReelClip, src: Pick<ReelSource, 'cuts' | 'durationMs' | 'curve'>, seconds: number): ReelClip {
-  const limit = Math.max(0, src.durationMs - endGuardMs(src.durationMs))
-  let end = snapCut(src.cuts, Math.min(limit, (clip.end + seconds) * 1000))
+export function lengthen(clip: ReelClip, src: Pick<ReelSource, 'cuts' | 'durationMs' | 'curve' | 'banned'>, seconds: number): ReelClip {
+  let limit = Math.max(0, src.durationMs - endGuardMs(src.durationMs))
+  // The first banned stretch that starts at or after where the clip ends now.
+  const wall = src.banned?.find(([x]) => x >= clip.end * 1000 - BAN_SLACK_MS)
+  let end = snapCut(src.cuts, Math.min(limit, wall ? wall[0] : limit, (clip.end + seconds) * 1000))
+  if (wall && end > wall[0]) {
+    limit = Math.min(limit, wall[0])
+    end = snapCut(src.cuts, limit, SNAP_BACK * 1000, 0)
+  }
   if (end > limit)
     end = limit
   if (end <= clip.end * 1000 + 500)
