@@ -729,10 +729,13 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
               <!-- An audio file has no picture: the visual picked for audio instead.
                    A video can have one in place of its picture too (not on the mini
                    player: the video itself reads better that small). -->
-              <AudioStage v-if="player.audioOnly && player.videoUrl" :compact="mini && !popout.active.value" />
-              <AudioStage v-else-if="picture.covering.value && !(mini && !popout.active.value)" :visual="picture.covering.value" />
-              <!-- A video file with no picture here: which codec, and how to convert it. -->
-              <NoPictureStage v-else-if="player.noPicture && player.videoUrl" :compact="mini && !popout.active.value" />
+              <!-- One gives way to another (or to the picture) with a fade, not a cut. -->
+              <Transition name="t-fade">
+                <AudioStage v-if="player.audioOnly && player.videoUrl" key="audio" :compact="mini && !popout.active.value" />
+                <AudioStage v-else-if="picture.covering.value && !(mini && !popout.active.value)" key="cover" :visual="picture.covering.value" />
+                <!-- A video file with no picture here: which codec, and how to convert it. -->
+                <NoPictureStage v-else-if="player.noPicture && player.videoUrl" key="nopic" :compact="mini && !popout.active.value" />
+              </Transition>
               <!-- Fades back with an edge, like everything else that stimulates. -->
               <div v-if="hypno.enabled && !mini" ref="hypnoHold" class="hypno-hold inset-0 absolute">
                 <HypnoOverlay />
