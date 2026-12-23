@@ -75,6 +75,8 @@ declare module 'vue' {
     InstalledPlugin: typeof import('./src/components/plugins/InstalledPlugin.vue')['default']
     IntensityMeter: typeof import('./src/components/library/IntensityMeter.vue')['default']
     KerfusFace: typeof import('./src/components/face/KerfusFace.vue')['default']
+    KerfusLookControls: typeof import('./src/components/face/KerfusLookControls.vue')['default']
+    KerfusMoodControls: typeof import('./src/components/face/KerfusMoodControls.vue')['default']
     KerfusWindow: typeof import('./src/components/face/KerfusWindow.vue')['default']
     KeyboardSettings: typeof import('./src/components/shell/KeyboardSettings.vue')['default']
     LatencyCalibrateModal: typeof import('./src/components/device/LatencyCalibrateModal.vue')['default']

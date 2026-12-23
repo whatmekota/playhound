@@ -40,6 +40,14 @@ describe('the list of shortcuts', () => {
     }
   })
 
+  it('has X and Shift X for "never use" in programmes, on nothing else', () => {
+    const index = bindingIndex(effectiveBindings(emptyPrefs()))
+    expect(index.get(chordId(k('KeyX')))).toBe('ban-clip')
+    expect(index.get(chordId(k('Shift+KeyX')))).toBe('ban-video')
+    expect(HOTKEY_ACTIONS.filter(a => a.keys.some(key => key.endsWith('KeyX'))).map(a => a.id)).toEqual(['ban-clip', 'ban-video'])
+    expect(HOTKEY_ACTIONS.find(a => a.id === 'ban-clip')!.owner).toBe('shell')
+  })
+
   it('keeps Esc on panic, Ctrl K on the palette and ? on the list, as fixed keys', () => {
     const byId = new Map(HOTKEY_ACTIONS.map(a => [a.id, a]))
     expect(byId.get('panic')!.fixed).toEqual(['Esc'])

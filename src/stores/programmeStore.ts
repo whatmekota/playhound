@@ -1,4 +1,5 @@
 import type { VideoEntry } from './libraryStore'
+import type { BanUndo } from './programmeBanStore'
 import type { LiveEdges, Location, PhaseBounds, Programme, ProgrammePhase, ResolvedPools, RunShape } from '~/lib/programme'
 import type { ReelClip, ReelSource } from '~/lib/reel'
 import { useLocalStorage } from '@vueuse/core'
@@ -32,8 +33,10 @@ import {
   switchPoint,
   TEMPLATES,
 } from '~/lib/programme'
+import { applyBans, clipBanned } from '~/lib/programmeBans'
 import { candidates, clipSeconds, cutSoon, guessCreator, lengthen, planReel, poolSize, retime, withOwnClips } from '~/lib/reel'
 import { manualTags } from '~/lib/tags'
+import { formatTime } from '~/lib/time'
 import { useAudioStore } from './audio'
 import { useClipStore } from './clipStore'
 import { useLibraryStore } from './libraryStore'
@@ -41,6 +44,7 @@ import { useMotionStore } from './motionStore'
 import { usePlaybackStore } from './playbackStore'
 import { usePlayerStore } from './playerStore'
 import { evaluateSmartPlaylist, usePlaylistStore } from './playlistStore'
+import { useProgrammeBanStore } from './programmeBanStore'
 import { useSafetyStore } from './safetyStore'
 import { useScriptStore } from './scriptStore'
 import { useSessionControlStore } from './sessionControlStore'
@@ -96,6 +100,14 @@ const DRIFT_REPLAN_SEC = 20
 const TARGET_REPLAN = 0.12
 /** A load that has not reached its clip after this long is given up on. */
 const SWITCH_TIMEOUT_MS = 10_000
+/** How long "Never again" offers its Undo. */
+const BAN_UNDO_MS = 7000
+/**
+ * "Never use" asked again this soon after the last time is not a second
+ * ban: a double press, or the key held down, would otherwise take the next
+ * clip too, before anyone has seen it.
+ */
+const BAN_AGAIN_MS = 1500
 
 interface Saved {
   version: 1
@@ -147,6 +159,7 @@ export const useProgrammeStore = defineStore('programme', () => {
   const control = useSessionControlStore()
   const clipStore = useClipStore()
   const lists = usePlaylistStore()
+  const banStore = useProgrammeBanStore()
   const director = useAutoDirector()
   const session = useSessionEngine()
   const binaural = useBinauralBeats()
@@ -342,6 +355,12 @@ export const useProgrammeStore = defineStore('programme', () => {
 
   /** Scripted library videos, by name: what whole videos can be. */
   const scriptedNames = computed(() => new Set(library.videos.filter(v => v.hasScript).map(v => v.name)))
+  /** Every scripted video is on the never-use list. The list is then not followed for whole videos, and the run says so. */
+  const allBanned = computed(() => scriptedNames.value.size > 0 && banStore.count.videos > 0 && [...scriptedNames.value].every(n => banStore.isBanned(n)))
+  /** What whole videos can be once the never-use list is taken out. */
+  const allowedNames = computed(() => !banStore.count.videos || allBanned.value
+    ? scriptedNames.value
+    : new Set([...scriptedNames.value].filter(n => !banStore.isBanned(n))))
 
   /** How many scripted library videos these playlists hold between them, and how many of the ids aren't here. */
   function scriptedIn(ids: readonly string[]): { videos: number, missing: number } {
@@ -386,16 +405,23 @@ export const useProgrammeStore = defineStore('programme', () => {
    * `lacking`: some phase's playlists have scripted videos but nothing the
    * reel can play of them yet (not indexed, none of the user's clips). That
    * programme plays those videos whole rather than a reel from elsewhere.
+   *
+   * The never-use list is taken out of all of it (lib/programmeBans
+   * `applyBans`): its videos, and the stretches of the rest. `bans` false:
+   * as it would be with nothing on the list, to tell when the list is what
+   * leaves too little.
    */
-  function reelSetup(p: Programme) {
+  function reelSetup(p: Programme, bans = true) {
     const from = withOwnClips(chapterPool.value, clipStore.clips, p.clips, p.clipSec[0])
-    const playable = new Set(candidates(from.pool, p.clipSec[0]).map(c => c.src.video))
+    const open = bans ? applyBans(from.pool, banStore.bans, p.clipSec[0]) : from.pool
+    const names = bans ? allowedNames.value : scriptedNames.value
+    const playable = new Set(candidates(open, p.clipSec[0]).map(c => c.src.video))
     const pools = resolvePools(p, playlistVideos, n => playable.has(n))
-    const whole = resolvePools(p, playlistVideos, n => scriptedNames.value.has(n))
+    const whole = resolvePools(p, playlistVideos, n => names.has(n))
     const lacking = pools.phases.some((r, i) => r.from !== whole.phases[i]?.from)
     const union = poolUnion(pools.phases)
-    const info = poolSize(union ? from.pool.filter(s => union.has(s.video)) : from.pool, p.clipSec[0])
-    return { pool: from.pool, own: from.own, pools, info, lacking }
+    const info = poolSize(union ? open.filter(s => union.has(s.video)) : open, p.clipSec[0])
+    return { pool: open, own: from.own, pools, info, lacking }
   }
 
   const reelFrom = computed(() => reelSetup(reelProgramme.value))
@@ -414,16 +440,22 @@ export const useProgrammeStore = defineStore('programme', () => {
   const reelLacking = computed(() => reelFrom.value.lacking)
   const poolReady = computed(() => !reelLacking.value && enough(reelProgramme.value.clips, poolInfo.value))
   /** Whether a programme about to start can play as a reel: its own clip source, bounds and playlists, not the selection's. */
-  function reelReadyFor(p: Programme): boolean {
-    const s = reelSetup(p)
+  function reelReadyFor(p: Programme, bans = true): boolean {
+    const s = reelSetup(p, bans)
     return s.pool.length > 0 && !s.lacking && enough(p.clips, s.info)
   }
+  /** The never-use list is what keeps this programme from playing as a reel: it would without it. */
+  function bansStopReel(p: Programme): boolean {
+    return p.reel && !banStore.empty && !reelReadyFor(p) && reelReadyFor(p, false)
+  }
+  /** …for the programme on show, so the panel can say why whole videos play. */
+  const reelStoppedByBans = computed(() => !poolReady.value && bansStopReel(reelProgramme.value))
 
   /** The selected programme will play as a reel (or would, if started now). */
   const canReel = computed(() => selected.value.reel && poolReady.value)
 
   /** Which videos each phase picks from when it plays whole videos: any scripted one in its playlists. */
-  const videoPools = computed(() => resolvePools(reelProgramme.value, playlistVideos, n => scriptedNames.value.has(n)))
+  const videoPools = computed(() => resolvePools(reelProgramme.value, playlistVideos, n => allowedNames.value.has(n)))
   /**
    * Where each phase of the running programme (or the selection, as it
    * would start) takes its videos from, for how it plays: a reel's pools
@@ -460,6 +492,8 @@ export const useProgrammeStore = defineStore('programme', () => {
   let lastT = 0
   /** Pool fallbacks told about this run, so each is said once. */
   let toldPools = new Set<string>()
+  /** When "Never use" was last asked for (performance.now()), whether or not it banned anything. */
+  let lastBanAsk = Number.NEGATIVE_INFINITY
 
   function writeIntensity(v: number) {
     output.value = v
@@ -539,7 +573,8 @@ export const useProgrammeStore = defineStore('programme', () => {
     if (!sh)
       return
     const keep = reel.value.slice(0, k)
-    const fixed = reel.value.slice(k).filter(c => c.locked)
+    // A lock does not hold a clip the never-use list now hits.
+    const fixed = reel.value.slice(k).filter(c => c.locked && !clipBanned(banStore.bans, c))
     const res = planFrom(sh, at, { history: keep, fixed, salt: k })
     reel.value = [...keep, ...res.clips]
     shortfall.value = res.shortfall
@@ -559,7 +594,7 @@ export const useProgrammeStore = defineStore('programme', () => {
       return
     }
     // Locks survive a reshuffle of the same programme, not a change of programme.
-    const fixed = reelFor.value === p.id ? reel.value.filter(c => c.locked) : []
+    const fixed = reelFor.value === p.id ? reel.value.filter(c => c.locked && !clipBanned(banStore.bans, c)) : []
     if (reelFor.value !== p.id)
       skipped = new Set()
     const res = planFrom(previewShape.value, 0, { fixed })
@@ -663,8 +698,8 @@ export const useProgrammeStore = defineStore('programme', () => {
       clip = reel.value[k]
     }
     const entry = entryFor(clip)
-    if (!entry) {
-      // Gone from the library since it was planned.
+    if (!entry || banStore.isBanned(clip.video)) {
+      // Gone from the library since it was planned, or put on the never-use list.
       skipped.add(clip.key)
       reel.value = reel.value.filter((_, i) => i !== k)
       return playClip(k, attempts + 1)
@@ -903,7 +938,10 @@ export const useProgrammeStore = defineStore('programme', () => {
    * play (its playlists, or the programme's); from anything otherwise.
    */
   function applyVideoPool() {
-    director.only.value = active.value && mode.value === 'videos' ? phaseVideos(Math.max(0, phaseIndex.value)) : null
+    const on = active.value && mode.value === 'videos'
+    director.only.value = on ? phaseVideos(Math.max(0, phaseIndex.value)) : null
+    // The never-use list: also where a phase takes the whole library.
+    director.avoid.value = on && banStore.count.videos && !allBanned.value ? banStore.videoNames : null
   }
 
   /** What is loaded is not one of the videos phase `i` takes, so it should change. */
@@ -938,6 +976,271 @@ export const useProgrammeStore = defineStore('programme', () => {
     if (player.currentTime >= switchAtVideoTime || since >= every + CHAPTER_WAIT)
       switchVideo()
   }
+
+  // ─── Never use ──────────────────────────────────────────────────────────────
+
+  /** What "Never use" can take right now: the clip playing (a reel on its clip), the video (any run). */
+  const canBan = computed(() => {
+    const clip = mode.value === 'reel' && status.value === 'running' && !!currentClip.value && !offReel.value
+    return { clip, video: active.value && (clip || !!playback.currentEntry) }
+  })
+
+  const titleOf = (name: string) => library.videos.find(v => v.name === name)?.basename ?? name.replace(/\.[^.]+$/, '')
+
+  function saidBan(what: 'clip' | 'video', detail: string, undo: () => void) {
+    toast(what === 'clip' ? 'Never again: this clip' : 'Never again: this video', {
+      detail,
+      icon: what === 'clip' ? 'i-carbon-view-off' : 'i-carbon-misuse',
+      key: 'programme-ban',
+      duration: BAN_UNDO_MS,
+      action: { label: 'Undo', run: undo },
+    })
+  }
+
+  /**
+   * Plan again what has not played, as the never-use list stands now. What
+   * is playing is left alone: nothing here moves playback.
+   */
+  function replanRest() {
+    if (!active.value) {
+      planPreview()
+      return
+    }
+    if (mode.value !== 'reel') {
+      applyVideoPool()
+      return
+    }
+    const cur = currentClip.value
+    replanFrom(clipIndex.value + 1, cur ? cur.at + clipSeconds(cur) : elapsed.value)
+  }
+
+  /** Undo: the ban is lifted and what has not played is planned again. It does not jump back. */
+  function undoBan(u: BanUndo, video: string, key?: string) {
+    banStore.undo(u)
+    if (key)
+      skipped.delete(key)
+    replanRest()
+    toast('Back in the pool', { detail: titleOf(video), icon: 'i-carbon-view', key: 'programme-ban' })
+  }
+
+  /**
+   * The never-use list has left the running reel nothing at all: whole
+   * videos from here, said, rather than a reel that just stops. `now`: move
+   * on from what plays (it was just banned).
+   */
+  function reelRanDry(now: boolean) {
+    clearCutTimer()
+    mode.value = 'videos'
+    offReel.value = false
+    if (playback.takeover?.label === 'Programme')
+      playback.setTakeover(null)
+    director.steer.value = shuffled() ? null : target.value
+    applyVideoPool()
+    lastSwitchAt = elapsed.value
+    switchAtVideoTime = null
+    toast.warn('Nothing left for the reel', {
+      detail: 'Everything it could play is on the never-use list, so whole videos play from here.',
+      icon: 'i-carbon-view-off',
+      key: 'programme-bans',
+      duration: 8000,
+      wrap: true,
+    })
+    if (now)
+      switchVideo()
+  }
+
+  /** The running reel's pool holds nothing playable any more. */
+  const reelDry = () => active.value && mode.value === 'reel' && !!plan.value && poolSize(pool.value, plan.value.clipSec[0]).chapters === 0
+
+  /**
+   * After a ban in a running reel: purge it from what is planned and, with
+   * `go`, cut to the next clip now. Without (a switch is already under way,
+   * or the run is paused) the plan changes and playback is left be.
+   */
+  function reelAfterBan(go: boolean) {
+    if (reelDry()) {
+      reelRanDry(go)
+      return
+    }
+    if (!go) {
+      replanRest()
+      return
+    }
+    replanFrom(clipIndex.value + 1, elapsed.value)
+    void advance().then((ok) => {
+      if (ok === false && status.value === 'running')
+        offReel.value = true
+    })
+  }
+
+  /** Say, once a run, when the never-use list changes how the programme plays rather than only what. */
+  function tellBans() {
+    const p = plan.value
+    if (!p || !active.value || banStore.empty || mode.value !== 'videos')
+      return
+    if (allBanned.value) {
+      if (toldPools.has('bans:all'))
+        return
+      toldPools.add('bans:all')
+      toast.warn('Every video is on the never-use list', {
+        detail: 'So the list is not followed. Take some off it in the Programme panel, under Never used.',
+        icon: 'i-carbon-view-off',
+        key: 'programme-bans',
+        duration: 8000,
+        wrap: true,
+      })
+      return
+    }
+    if (!toldPools.has('bans:reel') && bansStopReel(p)) {
+      toldPools.add('bans:reel')
+      toast.warn('Too little left for a highlight reel', {
+        detail: 'The never-use list leaves too few clips to choose from, so whole videos play.',
+        icon: 'i-carbon-view-off',
+        key: 'programme-bans',
+        duration: 8000,
+        wrap: true,
+      })
+    }
+  }
+
+  function banInReel(what: 'clip' | 'video'): boolean {
+    const k = clipIndex.value
+    const cur = reel.value[k] ?? null
+    // While a switch is under way the clip that was on screen is the one
+    // before: that is the one meant, and nothing moves on a second time.
+    const switching = advancing || switchingSince !== 0
+    const seen = switching ? reel.value[k - 1] ?? null : cur
+    const running = status.value === 'running'
+    if (what === 'clip') {
+      if (!running || !seen || (offReel.value && !switching)) {
+        if (!switching)
+          toast('No clip is playing', { detail: 'Back to the reel first, or leave out the whole video.', icon: 'i-carbon-view-off', key: 'programme-ban' })
+        return false
+      }
+      // A short video played whole: the clip is the video.
+      if (!seen.key.endsWith('#whole')) {
+        const u = banStore.banRange(seen.video, seen.start, seen.end, seen.name)
+        if (!u)
+          return false
+        skipped.add(seen.key)
+        reelAfterBan(!switching)
+        saidBan('clip', `${titleOf(seen.video)} · ${formatTime(seen.start)}–${formatTime(seen.end)}`, () => undoBan(u, seen.video, seen.key))
+        return true
+      }
+    }
+    const wandered = offReel.value && !switching
+    const name = (wandered ? playback.currentEntry?.name : seen?.video) ?? playback.currentEntry?.name
+    if (!name)
+      return false
+    const u = banStore.banVideo(name)
+    if (!u)
+      return false
+    // Move on when what plays is what was banned; off the reel, that is back onto it.
+    reelAfterBan(running && !switching && (wandered || cur?.video === name))
+    saidBan('video', titleOf(name), () => undoBan(u, name))
+    return true
+  }
+
+  /**
+   * "Never use this clip" / "this video", for what is playing in the run:
+   * onto the list, out of what is planned, and on to something else, with
+   * an Undo. Does nothing when no programme runs (a key must not ban by
+   * accident), and nothing a second time when asked again at once.
+   */
+  function banCurrent(what: 'clip' | 'video'): boolean {
+    if (!active.value)
+      return false
+    const now = performance.now()
+    const again = now - lastBanAsk < BAN_AGAIN_MS
+    lastBanAsk = now
+    if (again)
+      return false
+    if (mode.value === 'reel')
+      return banInReel(what)
+    if (what === 'clip') {
+      toast('Whole videos are playing', { detail: 'There is no clip to leave out, only the whole video.', icon: 'i-carbon-view-off', key: 'programme-ban' })
+      return false
+    }
+    const name = playback.currentEntry?.name
+    if (!name)
+      return false
+    const u = banStore.banVideo(name)
+    if (!u) {
+      toast('Already on the never-use list', { detail: titleOf(name), icon: 'i-carbon-misuse', key: 'programme-ban' })
+      return false
+    }
+    applyVideoPool()
+    if (status.value === 'running')
+      switchVideo()
+    saidBan('video', titleOf(name), () => undoBan(u, name))
+    tellBans()
+    return true
+  }
+
+  /**
+   * "Never use this clip" on a planned clip's row, in a run or in the
+   * preview: its stretch goes on the list and the slot gets another. The
+   * one playing goes as `banCurrent` does.
+   */
+  function banClip(id: string) {
+    const k = reel.value.findIndex(c => c.id === id)
+    if (k < 0)
+      return
+    const inRun = active.value && mode.value === 'reel'
+    if (inRun && k === clipIndex.value) {
+      banCurrent('clip')
+      return
+    }
+    if (inRun && k < clipIndex.value)
+      return
+    const clip = reel.value[k]
+    const whole = clip.key.endsWith('#whole')
+    const u = whole ? banStore.banVideo(clip.video) : banStore.banRange(clip.video, clip.start, clip.end, clip.name)
+    if (!u)
+      return
+    if (inRun && reelDry()) {
+      reelRanDry(false)
+    }
+    else {
+      skipClip(id)
+      // Anything else still planned that the ban hits (the video's other clips, a repeat).
+      if (reel.value.some((c, i) => i > clipIndex.value && clipBanned(banStore.bans, c)))
+        replanRest()
+    }
+    saidBan(
+      whole ? 'video' : 'clip',
+      whole ? titleOf(clip.video) : `${titleOf(clip.video)} · ${formatTime(clip.start)}–${formatTime(clip.end)}`,
+      () => undoBan(u, clip.video, clip.key),
+    )
+  }
+
+  /**
+   * Never use a video, from anywhere (the palette): the one playing in a
+   * run goes as `banCurrent` does; any other just goes on the list and out
+   * of what is planned.
+   */
+  function banVideo(name: string): boolean {
+    if (active.value && (mode.value === 'reel' && !offReel.value ? currentClip.value?.video : playback.currentEntry?.name) === name)
+      return banCurrent('video')
+    const u = banStore.banVideo(name)
+    if (!u) {
+      toast('Already on the never-use list', { detail: titleOf(name), icon: 'i-carbon-misuse', key: 'programme-ban' })
+      return false
+    }
+    if (reelDry())
+      reelRanDry(false)
+    else
+      replanRest()
+    saidBan('video', titleOf(name), () => undoBan(u, name))
+    tellBans()
+    return true
+  }
+
+  // The list changed from elsewhere (the panel's list, an undo) while whole videos play.
+  watch(() => banStore.videoNames, () => {
+    if (active.value && mode.value === 'videos')
+      applyVideoPool()
+  })
 
   // ─── Clock ──────────────────────────────────────────────────────────────────
 
@@ -1120,6 +1423,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     })
     toldPools = new Set()
     tellPoolFallbacks()
+    tellBans()
   }
 
   /**
@@ -1221,6 +1525,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     status.value = 'stopping'
     director.steer.value = null
     director.only.value = null
+    director.avoid.value = null
     target.value = 0
     clearCutTimer()
     // Nothing of ours to ease while the script holds intensity.
@@ -1247,6 +1552,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     status.value = 'idle'
     director.steer.value = null
     director.only.value = null
+    director.avoid.value = null
     if (playback.takeover?.label === 'Programme')
       playback.setTakeover(null)
     restoreCeiling()
@@ -1351,6 +1657,7 @@ export const useProgrammeStore = defineStore('programme', () => {
     poolInfo,
     poolReady,
     reelLacking,
+    reelStoppedByBans,
     ownClips,
     scriptedCount,
     // where the videos come from
@@ -1406,5 +1713,10 @@ export const useProgrammeStore = defineStore('programme', () => {
     nextClip,
     keepLonger,
     planPreview,
+    // never use
+    canBan,
+    banCurrent,
+    banClip,
+    banVideo,
   }
 })

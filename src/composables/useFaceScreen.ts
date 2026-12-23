@@ -1,7 +1,8 @@
 import type { FaceMessage } from '~/lib/faceState'
-import type { KerfusColor } from '~/lib/kerfus'
+import type { FaceScreenSettings } from '~/lib/kerfusLook'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
+import { defaultFaceScreen, normaliseFaceScreen } from '~/lib/kerfusLook'
 import { KEYS } from '~/lib/persist'
 
 /**
@@ -31,21 +32,25 @@ export type FaceScreenMsg
    */
   = | { type: 'hello' | 'ping' | 'bye', inline?: boolean }
     | { type: 'close' }
-    | { type: 'frame', msg: FaceMessage, edging: boolean }
+    /** `celebrate`: a finish just happened, hearts for as long as it is set. */
+    | { type: 'frame', msg: FaceMessage, edging: boolean, celebrate?: boolean }
     /** A line to show under the face for a few seconds (rules). */
     | { type: 'say', text: string }
 
-export interface FaceScreenSettings {
-  color: KerfusColor
-  /** Draw it as a dot-matrix screen. */
-  led: boolean
-}
+export type { FaceScreenSettings }
 
 let settings: ReturnType<typeof useLocalStorage<FaceScreenSettings>> | null = null
 
-/** Shared with the face window through localStorage, so a change shows there at once. */
+/**
+ * Kerfus's look and mood (lib/kerfusLook.ts). Shared with the face window
+ * through localStorage, so a change shows there at once. Whatever was stored
+ * is normalised on the way in: an older version's `{ color, led }` keeps
+ * those two and gets the rest at their defaults.
+ */
 export function faceScreenSettings() {
-  settings ??= useLocalStorage<FaceScreenSettings>(KEYS.faceScreen.key, { color: 'blue', led: true }, { mergeDefaults: true })
+  settings ??= useLocalStorage<FaceScreenSettings>(KEYS.faceScreen.key, defaultFaceScreen(), {
+    mergeDefaults: stored => normaliseFaceScreen(stored),
+  })
   return settings
 }
 
@@ -90,8 +95,8 @@ export function faceWindowOpen(now: number) {
   return alive(screenSeenAt.value, now)
 }
 
-export function publishFaceFrame(msg: FaceMessage, edging: boolean) {
-  channel?.postMessage({ type: 'frame', msg, edging } satisfies FaceScreenMsg)
+export function publishFaceFrame(msg: FaceMessage, edging: boolean, celebrate = false) {
+  channel?.postMessage({ type: 'frame', msg, edging, ...(celebrate ? { celebrate } : {}) } satisfies FaceScreenMsg)
 }
 
 /**
@@ -142,6 +147,8 @@ export const FACE_LINE_MS = 6000
 export function useFaceFeed(opts: { inline?: boolean, onClose?: () => void } = {}) {
   const msg = shallowRef<FaceMessage | null>(null)
   const edging = ref(false)
+  /** A finish just happened: hearts. */
+  const celebrate = ref(false)
   const lastFrameAt = ref(0)
   const now = ref(performance.now())
   /** A line sent by a rule, shown under the face for a few seconds. */
@@ -179,6 +186,7 @@ export function useFaceFeed(opts: { inline?: boolean, onClose?: () => void } = {
       else if (d?.type === 'frame') {
         msg.value = d.msg
         edging.value = d.edging
+        celebrate.value = !!d.celebrate
         lastFrameAt.value = performance.now()
       }
     }
@@ -203,5 +211,5 @@ export function useFaceFeed(opts: { inline?: boolean, onClose?: () => void } = {
   if (getCurrentScope())
     onScopeDispose(stop)
 
-  return { msg, edging, connected, line, bye, stop }
+  return { msg, edging, celebrate, connected, line, bye, stop }
 }
