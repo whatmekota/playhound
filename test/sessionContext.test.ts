@@ -59,6 +59,14 @@ describe('what was going on, in words', () => {
   })
 })
 
+describe('motor harmony', () => {
+  it('is named with the vibration, only when a toy has it on', () => {
+    expect(describeContext(snap({ vibe: { sources: ['Generated motion'], edge: null, harmony: true } })).vmode).toEqual(['Generated motion', 'Motor harmony'])
+    expect(describeContext(snap({ vibe: { sources: ['Generated motion'], edge: 'keep', harmony: false } })).vmode).toEqual(['Generated motion', 'Keeps going on an edge'])
+    expect(describeContext(snap({ vibe: { sources: ['Generated motion'], edge: null } })).vmode).toEqual(['Generated motion'])
+  })
+})
+
 describe('what the achievements count time for', () => {
   const kerfus = { floating: true, window: false, cyd: false }
 

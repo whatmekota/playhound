@@ -32,8 +32,8 @@ export interface ContextSnapshot {
   /** Plugins reshaping the stroke (a motion filter), by name. */
   filters: string[]
   heart: { connected: boolean, steer: 'off' | 'calm' | 'push', guard: boolean }
-  /** Vibrators connected: what each follows (labels), and what an edge does to them; null with none. */
-  vibe: { sources: string[], edge: 'follow' | 'keep' | 'rise' | null } | null
+  /** Vibrators connected: what each follows (labels), whether a toy has motor harmony on, and what an edge does to them; null with none. */
+  vibe: { sources: string[], edge: 'follow' | 'keep' | 'rise' | null, harmony?: boolean } | null
 }
 
 const MOTION_LABEL: Record<string, string> = {
@@ -113,6 +113,8 @@ export function describeContext(x: ContextSnapshot): TraceContext {
   const vmode: string[] = []
   if (x.vibe) {
     vmode.push(...new Set(x.vibe.sources.filter(Boolean)))
+    if (x.vibe.harmony)
+      vmode.push('Motor harmony')
     if (x.vibe.edge)
       vmode.push(EDGE_VIBE_LABEL[x.vibe.edge])
   }

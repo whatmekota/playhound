@@ -3,7 +3,7 @@ import { LINKABLE_AXES } from '~/lib/axisLink'
 import { describeTweaks } from '~/lib/scriptTweaks'
 import { contextMoments, describeContext } from '~/lib/sessionContext'
 import { TRACE_STEP_MS } from '~/lib/sessionTrace'
-import { VIBE_SOURCES } from '~/lib/vibeMap'
+import { planMotors, VIBE_SOURCES } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
 import { useClipRunStore } from '~/stores/clipRunStore'
@@ -109,6 +109,8 @@ export function startSessionContext() {
       vibe: toys.length
         ? {
             sources: toys.map(d => bp.vibeFor(d).source).filter(s => s !== 'off').map(sourceLabel),
+            // A later vibrator of a toy set a little above or below the first.
+            harmony: toys.some(d => planMotors(bp.motorsOf(d), bp.vibeFor(d), false).some(p => p.harmony !== 0)),
             edge: control.settings.enabled ? (control.settings.vibe ?? 'follow') : null,
           }
         : null,
