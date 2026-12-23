@@ -3,7 +3,7 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
 import type { DockItem } from '~/lib/playerControls'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, defineComponent, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -33,6 +33,7 @@ import { getStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { ensureThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
+import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 import { vrFormat } from '~/lib/vrFormat'
 import { useAudioStore } from '~/stores/audio'
 import { useClipRunStore } from '~/stores/clipRunStore'
@@ -226,19 +227,43 @@ const motionLabel = computed(() => {
    kept here because they exist only to isolate re-renders from the dock. */
 /**
  * Live stroke meter. Its own component so following the stroke position, which
- * moves every frame, re-renders these few bars rather than the whole dock.
+ * moves every frame, touches these few bars rather than the whole dock: and
+ * not through a render either. Each bar is full height and scaled, so a
+ * change is the compositor's work alone, written when the browser paints
+ * next and, with the video on its own (fullscreen, popped out), a few times a
+ * second (lib/videoSolo). Nothing runs while the position stands still.
  */
+const METER_BARS = 9
 const MotionMeter = defineComponent({
   name: 'MotionMeter',
   setup() {
     const m = useMotionStore()
-    return () => h('span', { 'class': 'flex gap-px h-3.5 w-10 items-end', 'aria-hidden': 'true' }, Array.from({ length: 9 }, (_, i) => {
-      const d = Math.abs(i / 8 - m.currentPos)
-      return h('span', {
-        class: ['rounded-[1px] flex-1 transition-[height] duration-75', m.running ? 'bg-ok' : 'bg-fg/18'],
-        style: { height: `${Math.max(0.18, 1 - d * 2.4) * 100}%` },
-      })
-    }))
+    const root = ref<HTMLElement | null>(null)
+    const shown: string[] = []
+    let frame: number | null = null
+    function paint() {
+      frame = null
+      const bars = root.value?.children
+      if (!bars)
+        return
+      for (let i = 0; i < bars.length; i++) {
+        const d = Math.abs(i / (METER_BARS - 1) - m.currentPos)
+        const scale = `scaleY(${Math.max(0.18, 1 - d * 2.4).toFixed(2)})`
+        if (shown[i] !== scale) {
+          shown[i] = scale
+          ;(bars[i] as HTMLElement).style.transform = scale
+        }
+      }
+    }
+    function paintSoon() {
+      if (frame === null)
+        frame = requestPaint(paint)
+    }
+    watch(() => m.currentPos, paintSoon, { flush: 'sync' })
+    onMounted(paint)
+    onBeforeUnmount(() => frame !== null && cancelPaint(frame))
+    return () => h('span', { 'ref': root, 'class': 'flex gap-px h-3.5 w-10 items-end', 'aria-hidden': 'true' }, Array.from({ length: METER_BARS }, () =>
+      h('span', { class: ['rounded-[1px] flex-1 h-full origin-bottom transition-transform duration-75', m.running ? 'bg-ok' : 'bg-fg/18'] })))
   },
 })
 
