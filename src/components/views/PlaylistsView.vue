@@ -511,283 +511,286 @@ function smartIcon(pl: SmartPlaylist) {
     </aside>
 
     <!-- ══ Detail ═════════════════════════════════════════════════════════════ -->
-    <section
-      v-if="!compact || detailOpen"
-      class="flex flex-1 flex-col min-w-0"
-      :class="compact ? 'bg-surface-950 inset-0 absolute z-30' : ''"
-    >
-      <div v-if="compact" class="pl-1 pr-2 border-b border-edge flex shrink-0 gap-2 h-11 items-center">
-        <UiButton size="sm" variant="ghost" icon="i-carbon-arrow-left" @click="detailOpen = false">
-          Back
-        </UiButton>
-      </div>
-      <!-- Keyed, so switching playlists fades the new one in. -->
-      <div :key="`${sel.kind}:${sel.id}`" class="flex flex-1 flex-col min-h-0 animate-fade-in">
-        <!-- Header -->
-        <header class="flex shrink-0" :class="compact ? 'px-4 pb-3 pt-4 gap-4 items-center' : 'px-6 pb-4 pt-6 gap-5 items-end'">
-          <div class="cover rounded-[var(--radius-lg)] shrink-0 shadow-[var(--shadow-lg)] relative overflow-hidden" :class="compact ? 'h-[88px] w-[88px]' : 'h-[132px] w-[132px]'">
-            <div v-if="cover.length >= 4" class="grid grid-cols-2 grid-rows-2 h-full w-full">
-              <img v-for="(src, i) in cover" :key="i" :src="src" alt="" class="h-full w-full animate-fade-in object-cover">
+    <!-- On a phone it is a page of its own: it slides in over the list, as the EroScripts and Organizer sheets do. -->
+    <Transition name="t-slide-right">
+      <section
+        v-if="!compact || detailOpen"
+        class="flex flex-1 flex-col min-w-0"
+        :class="compact ? 'bg-surface-950 inset-0 absolute z-30' : ''"
+      >
+        <div v-if="compact" class="pl-1 pr-2 border-b border-edge flex shrink-0 gap-2 h-11 items-center">
+          <UiButton size="sm" variant="ghost" icon="i-carbon-arrow-left" @click="detailOpen = false">
+            Back
+          </UiButton>
+        </div>
+        <!-- Keyed, so switching playlists fades the new one in. -->
+        <div :key="`${sel.kind}:${sel.id}`" class="flex flex-1 flex-col min-h-0 animate-fade-in">
+          <!-- Header -->
+          <header class="flex shrink-0" :class="compact ? 'px-4 pb-3 pt-4 gap-4 items-center' : 'px-6 pb-4 pt-6 gap-5 items-end'">
+            <div class="cover rounded-[var(--radius-lg)] shrink-0 shadow-[var(--shadow-lg)] relative overflow-hidden" :class="compact ? 'h-[88px] w-[88px]' : 'h-[132px] w-[132px]'">
+              <div v-if="cover.length >= 4" class="grid grid-cols-2 grid-rows-2 h-full w-full">
+                <img v-for="(src, i) in cover" :key="i" :src="src" alt="" class="h-full w-full animate-fade-in object-cover">
+              </div>
+              <img v-else-if="cover.length" :src="cover[0]" alt="" class="h-full w-full animate-fade-in object-cover">
+              <div v-else class="cover-empty text-accent-300 center h-full w-full">
+                <span
+                  :class="activeSmart ? smartIcon(activeSmart) : activeList?.id === 'favorites' ? 'i-carbon-favorite-filled' : 'i-carbon-playlist'"
+                  class="text-[44px]"
+                />
+              </div>
             </div>
-            <img v-else-if="cover.length" :src="cover[0]" alt="" class="h-full w-full animate-fade-in object-cover">
-            <div v-else class="cover-empty text-accent-300 center h-full w-full">
-              <span
-                :class="activeSmart ? smartIcon(activeSmart) : activeList?.id === 'favorites' ? 'i-carbon-favorite-filled' : 'i-carbon-playlist'"
-                class="text-[44px]"
-              />
-            </div>
-          </div>
 
-          <div class="flex-1 min-w-0">
-            <p class="eyebrow mb-1">
-              {{ activeSmart ? (isBuiltinSmart(activeSmart.id) ? 'Smart playlist · built in' : 'Smart playlist') : 'Playlist' }}
-            </p>
-            <input
-              v-if="renaming"
-              ref="renameEl"
-              v-model="renameVal"
-              class="text-fg leading-tight tracking-[-0.02em] font-semibold px-1.5 outline-none border border-accent/60 rounded-[var(--radius-sm)] bg-surface-900 w-full ring-3 ring-accent-soft -mx-1.5"
-              :class="compact ? 'text-[20px]' : 'text-[28px]'"
-              aria-label="Playlist name"
-              @keydown.enter="commitRename"
-              @keydown.esc.stop="renaming = false"
-              @blur="commitRename"
-            >
-            <h2
-              v-else
-              class="text-fg leading-tight tracking-[-0.02em] font-semibold truncate"
-              :class="[compact ? 'text-[20px]' : 'text-[28px]', canEdit ? 'cursor-text' : '']"
-              @dblclick="startRename"
-            >
-              {{ activeList?.id === 'favorites' ? 'Favorites' : cleanName(activeName) }}
-            </h2>
-            <p class="text-[12.5px] text-fg-muted mt-1.5 flex flex-wrap gap-x-2 items-center">
-              <span class="num">{{ plural(playable.length, 'video') }}</span>
-              <template v-if="totalDuration.secs > 0">
-                <span class="text-fg-faint">·</span>
-                <span class="num">{{ totalDuration.unknown ? 'over ' : '' }}{{ formatTotal(totalDuration.secs) }}</span>
-              </template>
-              <template v-if="missingCount">
-                <span class="text-fg-faint">·</span>
-                <span v-tip="'Not found in the library folder that is open'" class="text-warn num">{{ missingCount }} missing</span>
-              </template>
-            </p>
-            <div class="flex gap-2 items-center" :class="compact ? 'mt-2.5' : 'mt-3.5'">
-              <UiButton variant="primary" size="md" icon="i-carbon-play-filled-alt" :disabled="!playable.length" @click="playAll">
-                Play
-              </UiButton>
-              <UiButton size="md" icon="i-carbon-shuffle" :disabled="!playable.length" @click="shuffleAll">
-                Shuffle
-              </UiButton>
-              <UiPopover placement="bottom" align="start" flush>
+            <div class="flex-1 min-w-0">
+              <p class="eyebrow mb-1">
+                {{ activeSmart ? (isBuiltinSmart(activeSmart.id) ? 'Smart playlist · built in' : 'Smart playlist') : 'Playlist' }}
+              </p>
+              <input
+                v-if="renaming"
+                ref="renameEl"
+                v-model="renameVal"
+                class="text-fg leading-tight tracking-[-0.02em] font-semibold px-1.5 outline-none border border-accent/60 rounded-[var(--radius-sm)] bg-surface-900 w-full ring-3 ring-accent-soft -mx-1.5"
+                :class="compact ? 'text-[20px]' : 'text-[28px]'"
+                aria-label="Playlist name"
+                @keydown.enter="commitRename"
+                @keydown.esc.stop="renaming = false"
+                @blur="commitRename"
+              >
+              <h2
+                v-else
+                class="text-fg leading-tight tracking-[-0.02em] font-semibold truncate"
+                :class="[compact ? 'text-[20px]' : 'text-[28px]', canEdit ? 'cursor-text' : '']"
+                @dblclick="startRename"
+              >
+                {{ activeList?.id === 'favorites' ? 'Favorites' : cleanName(activeName) }}
+              </h2>
+              <p class="text-[12.5px] text-fg-muted mt-1.5 flex flex-wrap gap-x-2 items-center">
+                <span class="num">{{ plural(playable.length, 'video') }}</span>
+                <template v-if="totalDuration.secs > 0">
+                  <span class="text-fg-faint">·</span>
+                  <span class="num">{{ totalDuration.unknown ? 'over ' : '' }}{{ formatTotal(totalDuration.secs) }}</span>
+                </template>
+                <template v-if="missingCount">
+                  <span class="text-fg-faint">·</span>
+                  <span v-tip="'Not found in the library folder that is open'" class="text-warn num">{{ missingCount }} missing</span>
+                </template>
+              </p>
+              <div class="flex gap-2 items-center" :class="compact ? 'mt-2.5' : 'mt-3.5'">
+                <UiButton variant="primary" size="md" icon="i-carbon-play-filled-alt" :disabled="!playable.length" @click="playAll">
+                  Play
+                </UiButton>
+                <UiButton size="md" icon="i-carbon-shuffle" :disabled="!playable.length" @click="shuffleAll">
+                  Shuffle
+                </UiButton>
+                <UiPopover placement="bottom" align="start" flush>
+                  <template #trigger="{ toggle, open }">
+                    <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="md" :active="open" @click="toggle" />
+                  </template>
+                  <template #default="{ close }">
+                    <div class="p-1">
+                      <UiMenu :items="detailMenu" @done="close" />
+                    </div>
+                  </template>
+                </UiPopover>
+              </div>
+            </div>
+          </header>
+
+          <!-- Smart rules -->
+          <div v-if="activeSmart" class="pb-4 shrink-0" :class="compact ? 'px-4' : 'px-6'">
+            <div class="px-3 py-2.5 well flex flex-wrap gap-2 items-center">
+              <span class="eyebrow mr-1">{{ activeSmart.rules.length > 1 ? 'Matches all of' : 'Matches' }}</span>
+              <TransitionGroup name="t-pop">
+                <span
+                  v-for="(rule, i) in activeSmart.rules"
+                  :key="`${i}:${rule.type}`"
+                  class="rule-chip"
+                >
+                  <span :class="ruleDef(rule.type).icon" class="text-[13px] text-accent-300" />
+                  <span>{{ ruleDef(rule.type).label }}</span>
+                  <template v-if="rule.type === 'has_tag' || rule.type === 'lacks_tag'">
+                    <input
+                      :value="rule.tag"
+                      :disabled="!canEdit"
+                      list="ph-pl-tags"
+                      class="text-[12px] text-fg px-1.5 outline-none rounded bg-surface-900 h-5 w-24 ring-1 ring-edge-strong focus:ring-accent/60"
+                      placeholder="tag"
+                      @change="updateRule(i, { type: rule.type, tag: normalizeTag(($event.target as HTMLInputElement).value) })"
+                    >
+                  </template>
+                  <template v-else-if="rule.type === 'min_rating'">
+                    <span class="flex">
+                      <button
+                        v-for="n in 5"
+                        :key="n"
+                        type="button"
+                        :disabled="!canEdit"
+                        class="text-[13px]"
+                        :class="rule.rating >= n ? 'text-warn' : 'text-fg-faint'"
+                        :aria-label="`${n} stars`"
+                        @click="updateRule(i, { type: 'min_rating', rating: n })"
+                      >
+                        <span :class="rule.rating >= n ? 'i-carbon-star-filled' : 'i-carbon-star'" />
+                      </button>
+                    </span>
+                  </template>
+                  <button
+                    v-if="canEdit"
+                    type="button"
+                    class="text-fg-faint ml-0.5 rounded center h-4 w-4 hover:text-fg hover:bg-fg/10"
+                    aria-label="Remove rule"
+                    @click="removeRule(i)"
+                  >
+                    <span class="i-carbon-close text-[11px]" />
+                  </button>
+                </span>
+              </TransitionGroup>
+              <span v-if="!activeSmart.rules.length" class="text-[12px] text-fg-faint">Everything in the library</span>
+              <UiPopover v-if="canEdit" placement="bottom" align="start" flush>
                 <template #trigger="{ toggle, open }">
-                  <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="md" :active="open" @click="toggle" />
+                  <UiButton variant="ghost" size="xs" icon="i-carbon-add" :active="open" @click="toggle">
+                    Add rule
+                  </UiButton>
                 </template>
                 <template #default="{ close }">
                   <div class="p-1">
-                    <UiMenu :items="detailMenu" @done="close" />
+                    <UiMenu :items="addRuleMenu" @done="close" />
                   </div>
                 </template>
               </UiPopover>
+              <span v-else class="hint ml-auto">Built in — duplicate it from ⋯ to change the rules</span>
+              <datalist id="ph-pl-tags">
+                <option v-for="t in allTags" :key="t" :value="t" />
+              </datalist>
             </div>
           </div>
-        </header>
 
-        <!-- Smart rules -->
-        <div v-if="activeSmart" class="pb-4 shrink-0" :class="compact ? 'px-4' : 'px-6'">
-          <div class="px-3 py-2.5 well flex flex-wrap gap-2 items-center">
-            <span class="eyebrow mr-1">{{ activeSmart.rules.length > 1 ? 'Matches all of' : 'Matches' }}</span>
-            <TransitionGroup name="t-pop">
-              <span
-                v-for="(rule, i) in activeSmart.rules"
-                :key="`${i}:${rule.type}`"
-                class="rule-chip"
-              >
-                <span :class="ruleDef(rule.type).icon" class="text-[13px] text-accent-300" />
-                <span>{{ ruleDef(rule.type).label }}</span>
-                <template v-if="rule.type === 'has_tag' || rule.type === 'lacks_tag'">
-                  <input
-                    :value="rule.tag"
-                    :disabled="!canEdit"
-                    list="ph-pl-tags"
-                    class="text-[12px] text-fg px-1.5 outline-none rounded bg-surface-900 h-5 w-24 ring-1 ring-edge-strong focus:ring-accent/60"
-                    placeholder="tag"
-                    @change="updateRule(i, { type: rule.type, tag: normalizeTag(($event.target as HTMLInputElement).value) })"
-                  >
-                </template>
-                <template v-else-if="rule.type === 'min_rating'">
-                  <span class="flex">
-                    <button
-                      v-for="n in 5"
-                      :key="n"
-                      type="button"
-                      :disabled="!canEdit"
-                      class="text-[13px]"
-                      :class="rule.rating >= n ? 'text-warn' : 'text-fg-faint'"
-                      :aria-label="`${n} stars`"
-                      @click="updateRule(i, { type: 'min_rating', rating: n })"
-                    >
-                      <span :class="rule.rating >= n ? 'i-carbon-star-filled' : 'i-carbon-star'" />
-                    </button>
-                  </span>
-                </template>
-                <button
-                  v-if="canEdit"
-                  type="button"
-                  class="text-fg-faint ml-0.5 rounded center h-4 w-4 hover:text-fg hover:bg-fg/10"
-                  aria-label="Remove rule"
-                  @click="removeRule(i)"
+          <!-- Folder needs a click before anything can play -->
+          <div v-if="library.needsReconnect && !library.hasVideos && rows.length" class="pb-3 shrink-0" :class="compact ? 'px-4' : 'px-6'">
+            <div class="text-[12.5px] px-3 py-2 border border-warn/25 rounded-[var(--radius-md)] bg-warn/10 flex gap-3 items-center">
+              <span class="i-carbon-folder-off text-warn" />
+              <span class="text-fg-muted flex-1">Reconnect <b class="text-fg font-medium">{{ library.savedFolderName }}</b> to play these videos.</span>
+              <UiButton size="xs" variant="secondary" @click="library.reconnect()">
+                Reconnect
+              </UiButton>
+            </div>
+          </div>
+
+          <!-- Entries -->
+          <div ref="rowsScroll" class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
+            <template v-if="rows.length">
+              <TransitionGroup name="t-list" tag="div" class="pt-2 relative">
+                <div
+                  v-for="(row, i) in shownRows"
+                  :key="row.key"
+                  class="pl-row group focusable"
+                  :class="{
+                    'is-missing': !row.entry,
+                    'is-current': row.entry && row.entry.name === currentName,
+                    'is-dragging': dragIndex === row.index,
+                  }"
+                  tabindex="0"
+                  role="button"
+                  :draggable="!!activeList"
+                  @click="onRowClick(row)"
+                  @keydown.enter="onRowClick(row)"
+                  @contextmenu.prevent="openRowMenu($event, row)"
+                  @dragstart="onDragStart($event, row)"
+                  @dragenter.prevent="onDragEnter(row)"
+                  @dragover.prevent
+                  @dragend="onDragEnd"
+                  @drop.prevent="onDragEnd"
                 >
-                  <span class="i-carbon-close text-[11px]" />
-                </button>
-              </span>
-            </TransitionGroup>
-            <span v-if="!activeSmart.rules.length" class="text-[12px] text-fg-faint">Everything in the library</span>
-            <UiPopover v-if="canEdit" placement="bottom" align="start" flush>
-              <template #trigger="{ toggle, open }">
-                <UiButton variant="ghost" size="xs" icon="i-carbon-add" :active="open" @click="toggle">
-                  Add rule
-                </UiButton>
-              </template>
-              <template #default="{ close }">
-                <div class="p-1">
-                  <UiMenu :items="addRuleMenu" @done="close" />
-                </div>
-              </template>
-            </UiPopover>
-            <span v-else class="hint ml-auto">Built in — duplicate it from ⋯ to change the rules</span>
-            <datalist id="ph-pl-tags">
-              <option v-for="t in allTags" :key="t" :value="t" />
-            </datalist>
-          </div>
-        </div>
-
-        <!-- Folder needs a click before anything can play -->
-        <div v-if="library.needsReconnect && !library.hasVideos && rows.length" class="pb-3 shrink-0" :class="compact ? 'px-4' : 'px-6'">
-          <div class="text-[12.5px] px-3 py-2 border border-warn/25 rounded-[var(--radius-md)] bg-warn/10 flex gap-3 items-center">
-            <span class="i-carbon-folder-off text-warn" />
-            <span class="text-fg-muted flex-1">Reconnect <b class="text-fg font-medium">{{ library.savedFolderName }}</b> to play these videos.</span>
-            <UiButton size="xs" variant="secondary" @click="library.reconnect()">
-              Reconnect
-            </UiButton>
-          </div>
-        </div>
-
-        <!-- Entries -->
-        <div ref="rowsScroll" class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
-          <template v-if="rows.length">
-            <TransitionGroup name="t-list" tag="div" class="pt-2 relative">
-              <div
-                v-for="(row, i) in shownRows"
-                :key="row.key"
-                class="pl-row group focusable"
-                :class="{
-                  'is-missing': !row.entry,
-                  'is-current': row.entry && row.entry.name === currentName,
-                  'is-dragging': dragIndex === row.index,
-                }"
-                tabindex="0"
-                role="button"
-                :draggable="!!activeList"
-                @click="onRowClick(row)"
-                @keydown.enter="onRowClick(row)"
-                @contextmenu.prevent="openRowMenu($event, row)"
-                @dragstart="onDragStart($event, row)"
-                @dragenter.prevent="onDragEnter(row)"
-                @dragover.prevent
-                @dragend="onDragEnd"
-                @drop.prevent="onDragEnd"
-              >
-                <span class="text-[12px] text-fg-faint num center w-6">
-                  <Equaliser v-if="row.entry && row.entry.name === currentName" class="text-accent-300" :playing="player.isPlaying" />
-                  <template v-else>
-                    <span class="group-hover:hidden">{{ i + 1 }}</span>
-                    <span v-if="row.entry" class="i-carbon-play-filled-alt text-fg hidden group-hover:block" />
-                    <span v-else class="i-carbon-unlink hidden group-hover:block" />
-                  </template>
-                </span>
-                <span v-lazy-thumb="row.entry" class="rounded-[var(--radius-xs)] bg-surface-800 shrink-0 h-9 w-16 relative overflow-hidden">
-                  <img v-if="row.entry?.thumbnailUrl" :src="row.entry.thumbnailUrl" alt="" class="h-full w-full animate-fade-in object-cover" draggable="false">
-                  <span v-else-if="!row.entry" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-unlink text-[14px]" /></span>
-                </span>
-                <span class="flex-1 min-w-0">
-                  <span class="text-[13px] block truncate" :class="row.entry && row.entry.name === currentName ? 'text-accent-300 font-medium' : 'text-fg'">
-                    {{ row.entry?.basename ?? row.name }}
-                  </span>
-                  <span class="text-[11.5px] text-fg-faint flex gap-1.5 items-center">
-                    <template v-if="row.entry">
-                      <span v-if="row.entry.scriptType !== 'none'" v-tip="scriptBadge(row.entry).title" :class="row.entry.scriptType === 'merged' ? 'text-info' : 'text-accent-300'">
-                        {{ scriptBadge(row.entry).long }}
-                      </span>
-                      <span v-else>No script</span>
-                      <span v-if="effectiveMeta(row.entry).creator" class="truncate">· {{ effectiveMeta(row.entry).creator }}</span>
-                      <IntensityMeter :summary="scripts.summaryOf(row.entry)" class="ml-0.5" />
+                  <span class="text-[12px] text-fg-faint num center w-6">
+                    <Equaliser v-if="row.entry && row.entry.name === currentName" class="text-accent-300" :playing="player.isPlaying" />
+                    <template v-else>
+                      <span class="group-hover:hidden">{{ i + 1 }}</span>
+                      <span v-if="row.entry" class="i-carbon-play-filled-alt text-fg hidden group-hover:block" />
+                      <span v-else class="i-carbon-unlink hidden group-hover:block" />
                     </template>
-                    <span v-else class="text-warn">Not in the library</span>
                   </span>
-                </span>
-                <span v-if="row.entry?.starred" class="i-carbon-star-filled text-[13px] text-warn shrink-0" />
-                <span class="text-[12px] text-fg-muted num text-right shrink-0 w-14">{{ row.entry?.duration ? formatTime(row.entry.duration) : '' }}</span>
-                <!-- A phone has no hover: there its menu button stays, and the
-                     rest (remove, moving) is in that menu. -->
-                <span class="reveal flex shrink-0 gap-0.5 items-center">
-                  <UiIconButton
-                    v-if="activeList && !compact"
-                    icon="i-carbon-close"
-                    label="Remove from playlist"
-                    size="xs"
-                    @click.stop="remove(row)"
-                  />
-                  <UiIconButton icon="i-carbon-overflow-menu-vertical" label="More" size="xs" @click.stop="openRowMenu($event, row)" />
-                </span>
-                <span v-if="activeList && !compact" class="i-carbon-draggable text-[14px] text-fg-faint opacity-0 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
+                  <span v-lazy-thumb="row.entry" class="rounded-[var(--radius-xs)] bg-surface-800 shrink-0 h-9 w-16 relative overflow-hidden">
+                    <img v-if="row.entry?.thumbnailUrl" :src="row.entry.thumbnailUrl" alt="" class="h-full w-full animate-fade-in object-cover" draggable="false">
+                    <span v-else-if="!row.entry" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-unlink text-[14px]" /></span>
+                  </span>
+                  <span class="flex-1 min-w-0">
+                    <span class="text-[13px] block truncate" :class="row.entry && row.entry.name === currentName ? 'text-accent-300 font-medium' : 'text-fg'">
+                      {{ row.entry?.basename ?? row.name }}
+                    </span>
+                    <span class="text-[11.5px] text-fg-faint flex gap-1.5 items-center">
+                      <template v-if="row.entry">
+                        <span v-if="row.entry.scriptType !== 'none'" v-tip="scriptBadge(row.entry).title" :class="row.entry.scriptType === 'merged' ? 'text-info' : 'text-accent-300'">
+                          {{ scriptBadge(row.entry).long }}
+                        </span>
+                        <span v-else>No script</span>
+                        <span v-if="effectiveMeta(row.entry).creator" class="truncate">· {{ effectiveMeta(row.entry).creator }}</span>
+                        <IntensityMeter :summary="scripts.summaryOf(row.entry)" class="ml-0.5" />
+                      </template>
+                      <span v-else class="text-warn">Not in the library</span>
+                    </span>
+                  </span>
+                  <span v-if="row.entry?.starred" class="i-carbon-star-filled text-[13px] text-warn shrink-0" />
+                  <span class="text-[12px] text-fg-muted num text-right shrink-0 w-14">{{ row.entry?.duration ? formatTime(row.entry.duration) : '' }}</span>
+                  <!-- A phone has no hover: there its menu button stays, and the
+                       rest (remove, moving) is in that menu. -->
+                  <span class="reveal flex shrink-0 gap-0.5 items-center">
+                    <UiIconButton
+                      v-if="activeList && !compact"
+                      icon="i-carbon-close"
+                      label="Remove from playlist"
+                      size="xs"
+                      @click.stop="remove(row)"
+                    />
+                    <UiIconButton icon="i-carbon-overflow-menu-vertical" label="More" size="xs" @click.stop="openRowMenu($event, row)" />
+                  </span>
+                  <span v-if="activeList && !compact" class="i-carbon-draggable text-[14px] text-fg-faint opacity-0 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
+                </div>
+              </TransitionGroup>
+              <div v-if="shownRows.length < rows.length" ref="sentinel" class="text-[12px] text-fg-faint py-4 text-center">
+                Loading more…
               </div>
-            </TransitionGroup>
-            <div v-if="shownRows.length < rows.length" ref="sentinel" class="text-[12px] text-fg-faint py-4 text-center">
-              Loading more…
-            </div>
-          </template>
+            </template>
 
-          <!-- Empty states -->
-          <UiEmpty
-            v-else-if="activeSmart && !library.hasVideos"
-            icon="i-carbon-folder"
-            title="Open a library first"
-            description="Smart playlists are built from the videos in your library folder."
-          >
-            <UiButton variant="primary" icon="i-carbon-video-chat" @click="ui.openView('library')">
-              Go to library
-            </UiButton>
-          </UiEmpty>
-          <UiEmpty
-            v-else-if="activeSmart"
-            icon="i-carbon-filter"
-            title="Nothing matches"
-            :description="`No videos match ${ruleSummary(activeSmart.rules).toLowerCase()}.`"
-          />
-          <UiEmpty
-            v-else-if="activeList?.id === 'favorites'"
-            icon="i-carbon-favorite"
-            title="No favorites yet"
-            :description="`${compact ? 'Long-press' : 'Right-click'} any video in the library and choose Add to playlist › Favorites.`"
-          >
-            <UiButton icon="i-carbon-video-chat" @click="ui.openView('library')">
-              Browse library
-            </UiButton>
-          </UiEmpty>
-          <UiEmpty
-            v-else
-            icon="i-carbon-playlist"
-            title="This playlist is empty"
-            :description="`Add videos from the library: ${compact ? 'long-press' : 'right-click'} one, or select several and use the Playlist button.`"
-          >
-            <UiButton icon="i-carbon-video-chat" @click="ui.openView('library')">
-              Browse library
-            </UiButton>
-          </UiEmpty>
+            <!-- Empty states -->
+            <UiEmpty
+              v-else-if="activeSmart && !library.hasVideos"
+              icon="i-carbon-folder"
+              title="Open a library first"
+              description="Smart playlists are built from the videos in your library folder."
+            >
+              <UiButton variant="primary" icon="i-carbon-video-chat" @click="ui.openView('library')">
+                Go to library
+              </UiButton>
+            </UiEmpty>
+            <UiEmpty
+              v-else-if="activeSmart"
+              icon="i-carbon-filter"
+              title="Nothing matches"
+              :description="`No videos match ${ruleSummary(activeSmart.rules).toLowerCase()}.`"
+            />
+            <UiEmpty
+              v-else-if="activeList?.id === 'favorites'"
+              icon="i-carbon-favorite"
+              title="No favorites yet"
+              :description="`${compact ? 'Long-press' : 'Right-click'} any video in the library and choose Add to playlist › Favorites.`"
+            >
+              <UiButton icon="i-carbon-video-chat" @click="ui.openView('library')">
+                Browse library
+              </UiButton>
+            </UiEmpty>
+            <UiEmpty
+              v-else
+              icon="i-carbon-playlist"
+              title="This playlist is empty"
+              :description="`Add videos from the library: ${compact ? 'long-press' : 'right-click'} one, or select several and use the Playlist button.`"
+            >
+              <UiButton icon="i-carbon-video-chat" @click="ui.openView('library')">
+                Browse library
+              </UiButton>
+            </UiEmpty>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Transition>
 
     <UiContextMenu v-model="ctx" />
     <EntryInfoModal v-model="infoEntry" />

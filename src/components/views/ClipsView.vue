@@ -459,283 +459,286 @@ function onDragEnd() {
     </aside>
 
     <!-- ══ Detail ════════════════════════════════════════════════════════════ -->
-    <section
-      v-if="!compact || detailOpen"
-      class="flex flex-1 flex-col min-w-0"
-      :class="compact ? 'bg-surface-950 inset-0 absolute z-30' : ''"
-    >
-      <div v-if="compact" class="pl-1 pr-2 border-b border-edge flex shrink-0 gap-2 h-12 items-center">
-        <UiButton size="lg" variant="ghost" icon="i-carbon-arrow-left" @click="detailOpen = false">
-          Back
-        </UiButton>
-      </div>
-
-      <div :key="sel ?? 'all'" class="flex flex-1 flex-col min-h-0 animate-fade-in">
-        <!-- Header -->
-        <!-- On a phone the buttons get a row of their own, under the cover. -->
-        <header class="clips-head shrink-0" :class="compact ? 'is-compact' : ''">
-          <div class="head-cover rounded-[var(--radius-lg)] shrink-0 shadow-[var(--shadow-lg)] relative overflow-hidden" :class="compact ? 'h-[88px] w-[88px]' : 'h-[132px] w-[132px]'">
-            <div v-if="cover.length >= 4" class="grid grid-cols-2 grid-rows-2 h-full w-full">
-              <img v-for="(src, i) in cover" :key="i" :src="src" alt="" class="h-full w-full animate-fade-in object-cover">
-            </div>
-            <img v-else-if="cover.length" :src="cover[0]" alt="" class="h-full w-full animate-fade-in object-cover">
-            <div v-else class="cover-empty text-accent-300 center h-full w-full">
-              <span :class="activeList ? 'i-carbon-list' : 'i-carbon-cut'" class="text-[44px]" />
-            </div>
-          </div>
-
-          <div class="head-info min-w-0">
-            <p class="eyebrow mb-1">
-              {{ activeList ? 'Clip list' : 'Clips' }}
-            </p>
-            <input
-              v-if="renaming"
-              ref="renameEl"
-              v-model="renameVal"
-              class="text-fg leading-tight tracking-[-0.02em] font-semibold px-1.5 outline-none border border-accent/60 rounded-[var(--radius-sm)] bg-surface-900 w-full ring-3 ring-accent-soft -mx-1.5"
-              :class="compact ? 'text-[20px]' : 'text-[28px]'"
-              aria-label="List name"
-              @keydown.enter="commitRename"
-              @keydown.esc.stop="renaming = false"
-              @blur="commitRename"
-            >
-            <h2
-              v-else
-              class="text-fg leading-tight tracking-[-0.02em] font-semibold truncate"
-              :class="[compact ? 'text-[20px]' : 'text-[28px]', activeList ? 'cursor-text' : '']"
-              @dblclick="startRename"
-            >
-              {{ title }}
-            </h2>
-            <p class="text-[12.5px] text-fg-muted mt-1.5 flex flex-wrap gap-x-2 items-center">
-              <span class="num">{{ plural(playable.length, 'clip') }}</span>
-              <template v-if="totalSecs > 0">
-                <span class="text-fg-faint">·</span>
-                <span class="num">{{ formatTime(totalSecs) }}</span>
-              </template>
-              <template v-if="missingCount">
-                <span class="text-fg-faint">·</span>
-                <span v-tip="'Their videos are not in the library folder that is open'" class="text-warn num">{{ missingCount }} missing</span>
-              </template>
-            </p>
-          </div>
-          <div class="head-actions flex gap-2 items-center">
-            <UiButton variant="primary" :size="compact ? 'lg' : 'md'" :class="compact ? 'flex-1' : ''" icon="i-carbon-play-filled-alt" :disabled="!playable.length" @click="playAll(false)">
-              Play
-            </UiButton>
-            <UiButton :size="compact ? 'lg' : 'md'" :class="compact ? 'flex-1' : ''" icon="i-carbon-shuffle" :disabled="!playable.length" @click="playAll(true)">
-              Shuffle
-            </UiButton>
-            <UiIconButton
-              icon="i-carbon-repeat"
-              :label="clipRun.prefs.repeat ? 'Repeat: on — the clips start over after the last' : 'Repeat: off'"
-              :size="compact ? 'lg' : 'md'"
-              :active="clipRun.prefs.repeat"
-              :class="clipRun.prefs.repeat ? '!text-accent-300' : ''"
-              @click="clipRun.setRepeat(!clipRun.prefs.repeat)"
-            />
-            <UiPopover placement="bottom" align="end" flush>
-              <template #trigger="{ toggle, open }">
-                <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" :size="compact ? 'lg' : 'md'" :active="open" @click="toggle" />
-              </template>
-              <template #default="{ close }">
-                <div class="p-1">
-                  <UiMenu :items="detailMenu" @done="close" />
-                </div>
-              </template>
-            </UiPopover>
-          </div>
-        </header>
-
-        <!-- Clips playing one after another -->
-        <Transition name="t-fade">
-          <div v-if="clipRun.active" class="pb-3 shrink-0" :class="compact ? 'px-3' : 'px-6'">
-            <div class="run-bar" :class="compact ? 'is-compact' : ''">
-              <div class="flex flex-1 gap-3 min-w-0 items-center">
-                <span class="text-accent-300 rounded-[var(--radius-sm)] bg-accent-soft center shrink-0 h-8 w-8">
-                  <Equaliser :playing="player.isPlaying && !clipRun.aside" />
-                </span>
-                <div class="flex-1 min-w-0">
-                  <p class="text-[12.5px] text-fg font-medium truncate">
-                    <span class="num">Clip {{ clipRun.position.at }} of {{ clipRun.position.of }}</span>
-                    <span v-if="clipRun.current" class="text-fg-muted font-normal"> · {{ clipRun.current.label }}</span>
-                  </p>
-                  <p class="text-[11.5px] text-fg-faint truncate">
-                    <template v-if="clipRun.aside">
-                      Off the clip: Next carries on, Previous goes back to it
-                    </template>
-                    <template v-else>
-                      {{ clipRun.label }}<template v-if="clipRun.current">
-                        · {{ videoTitle(clipRun.current.videoName) }}
-                      </template>
-                    </template>
-                  </p>
-                </div>
-              </div>
-              <div class="flex shrink-0 gap-1 items-center">
-                <UiIconButton icon="i-carbon-skip-back" label="Previous clip" :size="compact ? 'lg' : 'sm'" @click="clipRun.prev()" />
-                <UiIconButton icon="i-carbon-skip-forward" label="Next clip" :size="compact ? 'lg' : 'sm'" @click="clipRun.next()" />
-                <UiIconButton
-                  icon="i-carbon-shuffle"
-                  :label="clipRun.run?.shuffle ? 'Shuffle: on' : 'Shuffle: off'"
-                  :size="compact ? 'lg' : 'sm'"
-                  :active="!!clipRun.run?.shuffle"
-                  :class="clipRun.run?.shuffle ? '!text-accent-300' : ''"
-                  @click="clipRun.setShuffle(!clipRun.run?.shuffle)"
-                />
-                <UiIconButton
-                  icon="i-carbon-repeat"
-                  :label="clipRun.run?.repeat ? 'Repeat: on' : 'Repeat: off'"
-                  :size="compact ? 'lg' : 'sm'"
-                  :active="!!clipRun.run?.repeat"
-                  :class="clipRun.run?.repeat ? '!text-accent-300' : ''"
-                  @click="clipRun.setRepeat(!clipRun.run?.repeat)"
-                />
-                <UiButton :size="compact ? 'lg' : 'sm'" icon="i-carbon-stop-filled-alt" @click="clipRun.stop()">
-                  Stop
-                </UiButton>
-              </div>
-            </div>
-          </div>
-        </Transition>
-
-        <!-- Search, and adding to a list -->
-        <div v-if="allRows.length" class="pb-3 flex shrink-0 gap-2 items-center" :class="compact ? 'px-3' : 'px-6'">
-          <UiInput v-model="search" class="flex-1 max-w-[360px]" :size="compact ? 'lg' : 'sm'" icon="i-carbon-search" placeholder="Search clips or videos" clearable />
-          <UiButton v-if="activeList" :size="compact ? 'lg' : 'sm'" icon="i-carbon-add" @click="addingTo = activeList">
-            Add clips
+    <!-- On a phone it is a page of its own: it slides in over the list, as the EroScripts and Organizer sheets do. -->
+    <Transition name="t-slide-right">
+      <section
+        v-if="!compact || detailOpen"
+        class="flex flex-1 flex-col min-w-0"
+        :class="compact ? 'bg-surface-950 inset-0 absolute z-30' : ''"
+      >
+        <div v-if="compact" class="pl-1 pr-2 border-b border-edge flex shrink-0 gap-2 h-12 items-center">
+          <UiButton size="lg" variant="ghost" icon="i-carbon-arrow-left" @click="detailOpen = false">
+            Back
           </UiButton>
         </div>
 
-        <!-- Folder needs a click before anything can play -->
-        <div v-if="library.needsReconnect && !library.hasVideos && allRows.length" class="pb-3 shrink-0" :class="compact ? 'px-3' : 'px-6'">
-          <div class="text-[12.5px] px-3 py-2 border border-warn/25 rounded-[var(--radius-md)] bg-warn/10 flex gap-3 items-center">
-            <span class="i-carbon-folder-off text-warn" />
-            <span class="text-fg-muted flex-1">Reconnect <b class="text-fg font-medium">{{ library.savedFolderName }}</b> to play these clips.</span>
-            <UiButton size="xs" variant="secondary" @click="library.reconnect()">
-              Reconnect
-            </UiButton>
-          </div>
-        </div>
-
-        <!-- Clips -->
-        <div class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
-          <TransitionGroup v-if="rows.length" name="t-list" tag="div" class="pt-2 relative">
-            <div
-              v-for="(row, i) in rows"
-              :key="row.clip.id"
-              class="clip-row group focusable"
-              :class="{
-                'is-missing': !row.entry,
-                'is-current': isCurrent(row.clip),
-                'is-dragging': dragIndex === row.index,
-                'is-compact': compact,
-              }"
-              tabindex="0"
-              role="button"
-              :aria-label="`Play ${row.clip.label}`"
-              :draggable="canDrag"
-              @click="renamingId !== row.clip.id && playRow(row)"
-              @keydown.enter="renamingId !== row.clip.id && playRow(row)"
-              @contextmenu.prevent="openRowMenu($event, row)"
-              @dragstart="onDragStart($event, row)"
-              @dragenter.prevent="onDragEnter(row)"
-              @dragover.prevent
-              @dragend="onDragEnd"
-              @drop.prevent="onDragEnd"
-            >
-              <span v-if="!compact" class="text-[12px] text-fg-faint num center shrink-0 w-6">
-                <Equaliser v-if="isCurrent(row.clip)" class="text-accent-300" :playing="player.isPlaying" />
-                <template v-else>
-                  <span class="group-hover:hidden">{{ i + 1 }}</span>
-                  <span v-if="row.entry" class="i-carbon-play-filled-alt text-fg hidden group-hover:block" />
-                  <span v-else class="i-carbon-unlink hidden group-hover:block" />
-                </template>
-              </span>
-              <ClipThumb :clip="row.clip" :entry="row.entry" :class="compact ? 'h-[50px] w-[88px]' : 'h-[54px] w-24'">
-                <span class="len-badge num">{{ formatTime(clipLength(row.clip)) }}</span>
-                <span v-if="compact && isCurrent(row.clip)" class="text-white bg-black/45 center inset-0 absolute">
-                  <Equaliser :playing="player.isPlaying" />
-                </span>
-              </ClipThumb>
-              <span class="flex-1 min-w-0">
-                <input
-                  v-if="renamingId === row.clip.id"
-                  v-model="renameClipVal"
-                  v-focus
-                  class="text-[13px] text-fg px-2 outline-none border border-accent/60 rounded-[var(--radius-xs)] bg-surface-900 h-7 w-full ring-2 ring-accent-soft"
-                  aria-label="Clip name"
-                  @click.stop
-                  @keydown.enter.stop="commitClipRename"
-                  @keydown.esc.stop="renamingId = null"
-                  @blur="commitClipRename"
-                >
-                <span
-                  v-else
-                  class="text-[13px] block truncate"
-                  :class="isCurrent(row.clip) ? 'text-accent-300 font-medium' : 'text-fg'"
-                  @dblclick.stop="startClipRename(row.clip)"
-                >{{ row.clip.label }}</span>
-                <span class="text-[11.5px] text-fg-faint mt-0.5 flex gap-1.5 min-w-0 items-center">
-                  <span class="truncate">{{ videoTitle(row.clip.videoName) }}</span>
-                  <span class="num shrink-0">· {{ rangeLabel(row.clip.start, row.clip.end) }}</span>
-                </span>
-                <span v-if="!row.entry" class="text-[11.5px] text-warn block">Not in the library</span>
-              </span>
-              <!-- A phone has no hover: there its menu button stays, and the rest is in that menu. -->
-              <span v-if="!compact" class="reveal flex shrink-0 gap-0.5 items-center">
-                <UiIconButton icon="i-carbon-add-alt" label="Add to list" size="xs" @click.stop="openAddMenu($event, row)" />
-                <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" @click.stop="startClipRename(row.clip)" />
-                <UiIconButton
-                  v-if="activeList"
-                  icon="i-carbon-close"
-                  label="Remove from the list"
-                  size="xs"
-                  @click.stop="removeFromList(row)"
-                />
-                <UiIconButton v-else icon="i-carbon-trash-can" label="Delete clip" size="xs" @click.stop="deleteClip(row.clip)" />
-                <UiIconButton icon="i-carbon-overflow-menu-vertical" label="More" size="xs" @click.stop="openRowMenu($event, row)" />
-              </span>
-              <UiIconButton v-else icon="i-carbon-overflow-menu-vertical" label="More" size="lg" @click.stop="openRowMenu($event, row)" />
-              <span v-if="canDrag" class="i-carbon-draggable text-[14px] text-fg-faint opacity-0 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
+        <div :key="sel ?? 'all'" class="flex flex-1 flex-col min-h-0 animate-fade-in">
+          <!-- Header -->
+          <!-- On a phone the buttons get a row of their own, under the cover. -->
+          <header class="clips-head shrink-0" :class="compact ? 'is-compact' : ''">
+            <div class="head-cover rounded-[var(--radius-lg)] shrink-0 shadow-[var(--shadow-lg)] relative overflow-hidden" :class="compact ? 'h-[88px] w-[88px]' : 'h-[132px] w-[132px]'">
+              <div v-if="cover.length >= 4" class="grid grid-cols-2 grid-rows-2 h-full w-full">
+                <img v-for="(src, i) in cover" :key="i" :src="src" alt="" class="h-full w-full animate-fade-in object-cover">
+              </div>
+              <img v-else-if="cover.length" :src="cover[0]" alt="" class="h-full w-full animate-fade-in object-cover">
+              <div v-else class="cover-empty text-accent-300 center h-full w-full">
+                <span :class="activeList ? 'i-carbon-list' : 'i-carbon-cut'" class="text-[44px]" />
+              </div>
             </div>
-          </TransitionGroup>
 
-          <!-- Empty states -->
-          <UiEmpty
-            v-else-if="filtering"
-            icon="i-carbon-search"
-            title="Nothing matches"
-            :description="`No clip or video here goes by “${query.trim()}”.`"
-          />
-          <UiEmpty
-            v-else-if="!clipStore.clips.length"
-            icon="i-carbon-cut"
-            title="No clips yet"
-            :description="compact
-              ? 'A clip is an A–B loop kept for later. In the player, set A and B (under ⋯), then tap Save as clip.'
-              : `A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip${hotkeys.say('save-clip') ? ` (or press ${hotkeys.say('save-clip')})` : ''}.`"
-          >
-            <UiButton v-if="player.videoUrl" icon="i-carbon-play-filled-alt" @click="ui.openView('player')">
-              Go to the player
-            </UiButton>
-            <UiButton v-else icon="i-carbon-video-chat" @click="ui.openView('library')">
-              Browse library
-            </UiButton>
-          </UiEmpty>
-          <UiEmpty
-            v-else-if="activeList"
-            icon="i-carbon-list"
-            title="This list is empty"
-            description="Add clips to play them one after another, in the order you put them in."
-          >
-            <UiButton variant="primary" icon="i-carbon-add" @click="addingTo = activeList">
+            <div class="head-info min-w-0">
+              <p class="eyebrow mb-1">
+                {{ activeList ? 'Clip list' : 'Clips' }}
+              </p>
+              <input
+                v-if="renaming"
+                ref="renameEl"
+                v-model="renameVal"
+                class="text-fg leading-tight tracking-[-0.02em] font-semibold px-1.5 outline-none border border-accent/60 rounded-[var(--radius-sm)] bg-surface-900 w-full ring-3 ring-accent-soft -mx-1.5"
+                :class="compact ? 'text-[20px]' : 'text-[28px]'"
+                aria-label="List name"
+                @keydown.enter="commitRename"
+                @keydown.esc.stop="renaming = false"
+                @blur="commitRename"
+              >
+              <h2
+                v-else
+                class="text-fg leading-tight tracking-[-0.02em] font-semibold truncate"
+                :class="[compact ? 'text-[20px]' : 'text-[28px]', activeList ? 'cursor-text' : '']"
+                @dblclick="startRename"
+              >
+                {{ title }}
+              </h2>
+              <p class="text-[12.5px] text-fg-muted mt-1.5 flex flex-wrap gap-x-2 items-center">
+                <span class="num">{{ plural(playable.length, 'clip') }}</span>
+                <template v-if="totalSecs > 0">
+                  <span class="text-fg-faint">·</span>
+                  <span class="num">{{ formatTime(totalSecs) }}</span>
+                </template>
+                <template v-if="missingCount">
+                  <span class="text-fg-faint">·</span>
+                  <span v-tip="'Their videos are not in the library folder that is open'" class="text-warn num">{{ missingCount }} missing</span>
+                </template>
+              </p>
+            </div>
+            <div class="head-actions flex gap-2 items-center">
+              <UiButton variant="primary" :size="compact ? 'lg' : 'md'" :class="compact ? 'flex-1' : ''" icon="i-carbon-play-filled-alt" :disabled="!playable.length" @click="playAll(false)">
+                Play
+              </UiButton>
+              <UiButton :size="compact ? 'lg' : 'md'" :class="compact ? 'flex-1' : ''" icon="i-carbon-shuffle" :disabled="!playable.length" @click="playAll(true)">
+                Shuffle
+              </UiButton>
+              <UiIconButton
+                icon="i-carbon-repeat"
+                :label="clipRun.prefs.repeat ? 'Repeat: on — the clips start over after the last' : 'Repeat: off'"
+                :size="compact ? 'lg' : 'md'"
+                :active="clipRun.prefs.repeat"
+                :class="clipRun.prefs.repeat ? '!text-accent-300' : ''"
+                @click="clipRun.setRepeat(!clipRun.prefs.repeat)"
+              />
+              <UiPopover placement="bottom" align="end" flush>
+                <template #trigger="{ toggle, open }">
+                  <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" :size="compact ? 'lg' : 'md'" :active="open" @click="toggle" />
+                </template>
+                <template #default="{ close }">
+                  <div class="p-1">
+                    <UiMenu :items="detailMenu" @done="close" />
+                  </div>
+                </template>
+              </UiPopover>
+            </div>
+          </header>
+
+          <!-- Clips playing one after another -->
+          <Transition name="t-fade">
+            <div v-if="clipRun.active" class="pb-3 shrink-0" :class="compact ? 'px-3' : 'px-6'">
+              <div class="run-bar" :class="compact ? 'is-compact' : ''">
+                <div class="flex flex-1 gap-3 min-w-0 items-center">
+                  <span class="text-accent-300 rounded-[var(--radius-sm)] bg-accent-soft center shrink-0 h-8 w-8">
+                    <Equaliser :playing="player.isPlaying && !clipRun.aside" />
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <p class="text-[12.5px] text-fg font-medium truncate">
+                      <span class="num">Clip {{ clipRun.position.at }} of {{ clipRun.position.of }}</span>
+                      <span v-if="clipRun.current" class="text-fg-muted font-normal"> · {{ clipRun.current.label }}</span>
+                    </p>
+                    <p class="text-[11.5px] text-fg-faint truncate">
+                      <template v-if="clipRun.aside">
+                        Off the clip: Next carries on, Previous goes back to it
+                      </template>
+                      <template v-else>
+                        {{ clipRun.label }}<template v-if="clipRun.current">
+                          · {{ videoTitle(clipRun.current.videoName) }}
+                        </template>
+                      </template>
+                    </p>
+                  </div>
+                </div>
+                <div class="flex shrink-0 gap-1 items-center">
+                  <UiIconButton icon="i-carbon-skip-back" label="Previous clip" :size="compact ? 'lg' : 'sm'" @click="clipRun.prev()" />
+                  <UiIconButton icon="i-carbon-skip-forward" label="Next clip" :size="compact ? 'lg' : 'sm'" @click="clipRun.next()" />
+                  <UiIconButton
+                    icon="i-carbon-shuffle"
+                    :label="clipRun.run?.shuffle ? 'Shuffle: on' : 'Shuffle: off'"
+                    :size="compact ? 'lg' : 'sm'"
+                    :active="!!clipRun.run?.shuffle"
+                    :class="clipRun.run?.shuffle ? '!text-accent-300' : ''"
+                    @click="clipRun.setShuffle(!clipRun.run?.shuffle)"
+                  />
+                  <UiIconButton
+                    icon="i-carbon-repeat"
+                    :label="clipRun.run?.repeat ? 'Repeat: on' : 'Repeat: off'"
+                    :size="compact ? 'lg' : 'sm'"
+                    :active="!!clipRun.run?.repeat"
+                    :class="clipRun.run?.repeat ? '!text-accent-300' : ''"
+                    @click="clipRun.setRepeat(!clipRun.run?.repeat)"
+                  />
+                  <UiButton :size="compact ? 'lg' : 'sm'" icon="i-carbon-stop-filled-alt" @click="clipRun.stop()">
+                    Stop
+                  </UiButton>
+                </div>
+              </div>
+            </div>
+          </Transition>
+
+          <!-- Search, and adding to a list -->
+          <div v-if="allRows.length" class="pb-3 flex shrink-0 gap-2 items-center" :class="compact ? 'px-3' : 'px-6'">
+            <UiInput v-model="search" class="flex-1 max-w-[360px]" :size="compact ? 'lg' : 'sm'" icon="i-carbon-search" placeholder="Search clips or videos" clearable />
+            <UiButton v-if="activeList" :size="compact ? 'lg' : 'sm'" icon="i-carbon-add" @click="addingTo = activeList">
               Add clips
             </UiButton>
-          </UiEmpty>
+          </div>
+
+          <!-- Folder needs a click before anything can play -->
+          <div v-if="library.needsReconnect && !library.hasVideos && allRows.length" class="pb-3 shrink-0" :class="compact ? 'px-3' : 'px-6'">
+            <div class="text-[12.5px] px-3 py-2 border border-warn/25 rounded-[var(--radius-md)] bg-warn/10 flex gap-3 items-center">
+              <span class="i-carbon-folder-off text-warn" />
+              <span class="text-fg-muted flex-1">Reconnect <b class="text-fg font-medium">{{ library.savedFolderName }}</b> to play these clips.</span>
+              <UiButton size="xs" variant="secondary" @click="library.reconnect()">
+                Reconnect
+              </UiButton>
+            </div>
+          </div>
+
+          <!-- Clips -->
+          <div class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
+            <TransitionGroup v-if="rows.length" name="t-list" tag="div" class="pt-2 relative">
+              <div
+                v-for="(row, i) in rows"
+                :key="row.clip.id"
+                class="clip-row group focusable"
+                :class="{
+                  'is-missing': !row.entry,
+                  'is-current': isCurrent(row.clip),
+                  'is-dragging': dragIndex === row.index,
+                  'is-compact': compact,
+                }"
+                tabindex="0"
+                role="button"
+                :aria-label="`Play ${row.clip.label}`"
+                :draggable="canDrag"
+                @click="renamingId !== row.clip.id && playRow(row)"
+                @keydown.enter="renamingId !== row.clip.id && playRow(row)"
+                @contextmenu.prevent="openRowMenu($event, row)"
+                @dragstart="onDragStart($event, row)"
+                @dragenter.prevent="onDragEnter(row)"
+                @dragover.prevent
+                @dragend="onDragEnd"
+                @drop.prevent="onDragEnd"
+              >
+                <span v-if="!compact" class="text-[12px] text-fg-faint num center shrink-0 w-6">
+                  <Equaliser v-if="isCurrent(row.clip)" class="text-accent-300" :playing="player.isPlaying" />
+                  <template v-else>
+                    <span class="group-hover:hidden">{{ i + 1 }}</span>
+                    <span v-if="row.entry" class="i-carbon-play-filled-alt text-fg hidden group-hover:block" />
+                    <span v-else class="i-carbon-unlink hidden group-hover:block" />
+                  </template>
+                </span>
+                <ClipThumb :clip="row.clip" :entry="row.entry" :class="compact ? 'h-[50px] w-[88px]' : 'h-[54px] w-24'">
+                  <span class="len-badge num">{{ formatTime(clipLength(row.clip)) }}</span>
+                  <span v-if="compact && isCurrent(row.clip)" class="text-white bg-black/45 center inset-0 absolute">
+                    <Equaliser :playing="player.isPlaying" />
+                  </span>
+                </ClipThumb>
+                <span class="flex-1 min-w-0">
+                  <input
+                    v-if="renamingId === row.clip.id"
+                    v-model="renameClipVal"
+                    v-focus
+                    class="text-[13px] text-fg px-2 outline-none border border-accent/60 rounded-[var(--radius-xs)] bg-surface-900 h-7 w-full ring-2 ring-accent-soft"
+                    aria-label="Clip name"
+                    @click.stop
+                    @keydown.enter.stop="commitClipRename"
+                    @keydown.esc.stop="renamingId = null"
+                    @blur="commitClipRename"
+                  >
+                  <span
+                    v-else
+                    class="text-[13px] block truncate"
+                    :class="isCurrent(row.clip) ? 'text-accent-300 font-medium' : 'text-fg'"
+                    @dblclick.stop="startClipRename(row.clip)"
+                  >{{ row.clip.label }}</span>
+                  <span class="text-[11.5px] text-fg-faint mt-0.5 flex gap-1.5 min-w-0 items-center">
+                    <span class="truncate">{{ videoTitle(row.clip.videoName) }}</span>
+                    <span class="num shrink-0">· {{ rangeLabel(row.clip.start, row.clip.end) }}</span>
+                  </span>
+                  <span v-if="!row.entry" class="text-[11.5px] text-warn block">Not in the library</span>
+                </span>
+                <!-- A phone has no hover: there its menu button stays, and the rest is in that menu. -->
+                <span v-if="!compact" class="reveal flex shrink-0 gap-0.5 items-center">
+                  <UiIconButton icon="i-carbon-add-alt" label="Add to list" size="xs" @click.stop="openAddMenu($event, row)" />
+                  <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" @click.stop="startClipRename(row.clip)" />
+                  <UiIconButton
+                    v-if="activeList"
+                    icon="i-carbon-close"
+                    label="Remove from the list"
+                    size="xs"
+                    @click.stop="removeFromList(row)"
+                  />
+                  <UiIconButton v-else icon="i-carbon-trash-can" label="Delete clip" size="xs" @click.stop="deleteClip(row.clip)" />
+                  <UiIconButton icon="i-carbon-overflow-menu-vertical" label="More" size="xs" @click.stop="openRowMenu($event, row)" />
+                </span>
+                <UiIconButton v-else icon="i-carbon-overflow-menu-vertical" label="More" size="lg" @click.stop="openRowMenu($event, row)" />
+                <span v-if="canDrag" class="i-carbon-draggable text-[14px] text-fg-faint opacity-0 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
+              </div>
+            </TransitionGroup>
+
+            <!-- Empty states -->
+            <UiEmpty
+              v-else-if="filtering"
+              icon="i-carbon-search"
+              title="Nothing matches"
+              :description="`No clip or video here goes by “${query.trim()}”.`"
+            />
+            <UiEmpty
+              v-else-if="!clipStore.clips.length"
+              icon="i-carbon-cut"
+              title="No clips yet"
+              :description="compact
+                ? 'A clip is an A–B loop kept for later. In the player, set A and B (under ⋯), then tap Save as clip.'
+                : `A clip is an A–B loop kept for later. In the player, set A and B with the A–B button, then Save as clip${hotkeys.say('save-clip') ? ` (or press ${hotkeys.say('save-clip')})` : ''}.`"
+            >
+              <UiButton v-if="player.videoUrl" icon="i-carbon-play-filled-alt" @click="ui.openView('player')">
+                Go to the player
+              </UiButton>
+              <UiButton v-else icon="i-carbon-video-chat" @click="ui.openView('library')">
+                Browse library
+              </UiButton>
+            </UiEmpty>
+            <UiEmpty
+              v-else-if="activeList"
+              icon="i-carbon-list"
+              title="This list is empty"
+              description="Add clips to play them one after another, in the order you put them in."
+            >
+              <UiButton variant="primary" icon="i-carbon-add" @click="addingTo = activeList">
+                Add clips
+              </UiButton>
+            </UiEmpty>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Transition>
 
     <UiContextMenu v-model="ctx" />
     <AddClipsModal v-model="addingTo" />
