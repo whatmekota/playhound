@@ -1,6 +1,7 @@
 import type { LinkKind, PlayStretch, SessionFinish, SessionHistory, SessionLog } from '~/lib/sessionLog'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { countMoment } from '~/composables/achievementEvents'
 import { heartRate, heartSparkline, heartTimeline } from '~/composables/useHeartRate'
 import { traceDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
@@ -234,6 +235,8 @@ export const useStatsStore = defineStore('stats', () => {
     const back = ctx.back ?? 0
     // Marked late: when it happened, though not before the session began.
     const ts = back > 0 ? finishMoment(now, back, sessionStartedAt(now)) : now
+    if (back > 0)
+      countMoment('finish-back')
     const entry = ensureEntry(videoName)
     const event = { at: atSeconds, ts }
     entry.finishEvents.push(event)

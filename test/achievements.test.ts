@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useToast } from '~/composables/useToast'
-import { ACHIEVEMENTS, dayFacts, maxToys, newlyEarned, progressOf, sessionFacts } from '~/lib/achievements'
+import { ACHIEVEMENTS, countersSignature, dayFacts, maxToys, newlyEarned, progressOf, progressText, sessionFacts } from '~/lib/achievements'
 import { readManifest } from '~/plugins/manifest'
 import { cleanPluginAchievements, useAchievementStore } from '~/stores/achievementStore'
 
@@ -169,6 +169,41 @@ describe('achievements from what the session log already holds', () => {
 
   it('earns a mood of your own', () => {
     expect(newlyEarned({ ...blank(), moods: 1 }, new Set())).toContain('own-mood')
+  })
+})
+
+describe('achievements from time counted during sessions', () => {
+  const earned = (counters: Record<string, number>) => newlyEarned({ ...blank(), counters }, new Set())
+
+  it('earns the yes-or-no ones from one sample, and the hours ones from hours', () => {
+    expect(earned({ 't:kerfus': 5, 't:mod': 5, 't:steer': 5, 't:kerfus-cyd': 5 })).toEqual(expect.arrayContaining(['kerfus-1', 'modifier-1', 'steer-1', 'kerfus-cyd']))
+    expect(earned({ 't:kerfus': 0 })).toEqual([])
+    const got = earned({ 't:kerfus': 36_000, 't:mod': 5 * 3600 - 5, 't:steer': 5 * 3600 })
+    expect(got).toEqual(expect.arrayContaining(['kerfus-hours', 'steer-hours']))
+    expect(got).not.toContain('modifier-hours')
+    const a = ACHIEVEMENTS.find(x => x.id === 'kerfus-hours')!
+    expect(progressText(a, progressOf(a, { ...blank(), counters: { 't:kerfus': 6.5 * 3600 }, earned: 0 }).value)).toBe('6.5 / 10 h')
+  })
+
+  it('counts a mood once it has run for a minute', () => {
+    expect(earned({ 't:mood:balanced': 600, 't:mood:teasing': 60, 't:mood:edgy': 55 })).not.toContain('mood-3')
+    expect(earned({ 't:mood:balanced': 600, 't:mood:teasing': 60, 't:mood:custom-1': 65 })).toContain('mood-3')
+  })
+
+  it('earns the counted ones: rules fired, reel clips, a backup, a finish marked earlier', () => {
+    const got = earned({ 'rule-fired': 100, 'reel-clip': 1, 'backup': 1, 'finish-back': 1, 'device:coyote': 1, 'headset': 1, 'programme-playlists': 1 })
+    expect(got).toEqual(expect.arrayContaining(['rules-fired-100', 'reel', 'backup', 'finish-back', 'coyote', 'headset', 'programme-playlists']))
+    expect(got).not.toContain('rules-fired-1000')
+    expect(got).not.toContain('reel-clips-500')
+  })
+
+  it('reads counted time to the minute, so a running session does not ask for a check with every sample', () => {
+    const at = (kerfus: number, panic = 1) => countersSignature({ 't:kerfus': kerfus, panic })
+    expect(at(65)).toBe(at(115))
+    expect(at(115)).not.toBe(at(120))
+    expect(at(65, 1)).not.toBe(at(65, 2))
+    // The order they were first counted in makes no difference.
+    expect(countersSignature({ 'a': 1, 't:b': 60 })).toBe(countersSignature({ 't:b': 60, 'a': 1 }))
   })
 })
 

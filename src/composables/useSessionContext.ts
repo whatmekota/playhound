@@ -1,7 +1,8 @@
 import type { ContextSnapshot } from '~/lib/sessionContext'
 import { LINKABLE_AXES } from '~/lib/axisLink'
 import { describeTweaks } from '~/lib/scriptTweaks'
-import { describeContext } from '~/lib/sessionContext'
+import { contextMoments, describeContext } from '~/lib/sessionContext'
+import { TRACE_STEP_MS } from '~/lib/sessionTrace'
 import { VIBE_SOURCES } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
@@ -16,6 +17,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useSlideshowStore } from '~/stores/slideshow'
 import { useStatsStore } from '~/stores/statsStore'
 import { useUiStore } from '~/stores/uiStore'
+import { achievementCounts, countMoment } from './achievementEvents'
 import { useButtplug } from './useButtplug'
 import { useFaceLink } from './useFaceLink'
 import { faceWindowOpen } from './useFaceScreen'
@@ -86,6 +88,7 @@ export function startSessionContext() {
             source: motion.source,
             direct: motion.manualMode === 'direct',
             mood: motion.source === 'session' ? (allMoods.value.find(m => m.id === sessionMood.value)?.label ?? null) : null,
+            moodId: motion.source === 'session' ? sessionMood.value : null,
           }
         : null,
       playing: playing ? (player.audioOnly ? 'audio' : 'video') : null,
@@ -112,6 +115,26 @@ export function startSessionContext() {
     }
   }
 
-  setTraceContext(() => describeContext(snapshot()))
-  onRuleFired((name, at) => traceRuleFired(name, at))
+  /** Moods of the user's own come and go; their counters stop being added past this many. */
+  const MOOD_KEYS_MAX = 40
+  /** Seconds each of these was on, for the achievements about time ("ten hours with Kerfus"). */
+  function countTime(s: ContextSnapshot) {
+    for (const k of contextMoments(s)) {
+      const key = `t:${k}`
+      if (k.startsWith('mood:') && !(key in achievementCounts) && Object.keys(achievementCounts).filter(c => c.startsWith('t:mood:')).length >= MOOD_KEYS_MAX)
+        continue
+      countMoment(key, TRACE_STEP_MS / 1000)
+    }
+  }
+
+  // Read with each sample of a running session, so the time counted is session time.
+  setTraceContext(() => {
+    const s = snapshot()
+    countTime(s)
+    return describeContext(s)
+  })
+  onRuleFired((name, at) => {
+    traceRuleFired(name, at)
+    countMoment('rule-fired')
+  })
 }

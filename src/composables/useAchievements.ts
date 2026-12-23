@@ -1,7 +1,7 @@
 import type { AchievementFacts } from '~/lib/achievements'
 import { watchDebounced } from '@vueuse/core'
 import { computed, effectScope, watch } from 'vue'
-import { dayFacts, maxToys, newlyEarned, sessionFacts } from '~/lib/achievements'
+import { countersSignature, dayFacts, maxToys, newlyEarned, sessionFacts } from '~/lib/achievements'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { useAchievementStore } from '~/stores/achievementStore'
 import { useAudioStore } from '~/stores/audio'
@@ -22,6 +22,7 @@ import { useThemeStore } from '~/stores/themeStore'
 import { useUiStore } from '~/stores/uiStore'
 import { achievementCounts, bestMoment, countMoment, markMoment } from './achievementEvents'
 import { useButtplug } from './useButtplug'
+import { useCoyote } from './useCoyote'
 import { useEstim } from './useEstim'
 import { useGamepadStatus } from './useGamepadStatus'
 import { useHandy } from './useHandy'
@@ -30,6 +31,7 @@ import { usePopout } from './usePopout'
 import { useRemoteStatus } from './useRemoteStatus'
 import { useRules } from './useRules'
 import { customMoods } from './useSessionMood'
+import { useXrServer } from './useXrHost'
 
 /**
  * Checks the achievements (lib/achievements) against what playhound knows,
@@ -81,6 +83,8 @@ function setup() {
   const gamepad = useGamepadStatus()
   const remote = useRemoteStatus()
   const popout = usePopout()
+  const coyote = useCoyote()
+  const xr = useXrServer()
 
   function facts(): Omit<AchievementFacts, 'earned'> {
     const per = Object.values(stats.stats)
@@ -143,7 +147,8 @@ function setup() {
     stats.history.sessions.reduce((n, s) => n + (s.note?.trim() ? 1 : 0) + s.finishes.length, 0),
     stats.history.links?.length ?? 0,
     plugins.plugins.length,
-    JSON.stringify(achievementCounts),
+    // Time counted during a session, to the minute: it moves with every sample.
+    countersSignature(achievementCounts),
   ].join('|'))
   watchDebounced(signature, check, { debounce: 3000, maxWait: 15_000 })
   // Once at the start, after the library and the stats have had a moment.
@@ -184,7 +189,19 @@ function setup() {
     if (v === 'wall')
       markMoment('wall')
   })
-  watch(() => programmes.status !== 'idle', on => on && countMoment('programme'))
+  watch(() => programmes.status !== 'idle', (on) => {
+    if (!on)
+      return
+    countMoment('programme')
+    const plan = programmes.plan
+    if (plan?.playlists?.length || plan?.phases.some(p => p.playlists?.length))
+      markMoment('programme-playlists')
+  })
+  // A highlight reel, clip by clip: each time it moves on to a later one.
+  watch(() => (programmes.status !== 'idle' && programmes.mode === 'reel' ? programmes.clipIndex : -1), (i, was) => {
+    if (i > was)
+      countMoment('reel-clip')
+  })
   watch(() => motion.gamepadEnabled && gamepad.connected.value, on => on && markMoment('gamepad'))
   watch(() => remote.peers.value.remotes > 0, on => on && markMoment('remote'))
 
@@ -201,6 +218,10 @@ function setup() {
   watch(() => bp.connected.value, on => on && markMoment('device:intiface'))
   watch(() => playing.value && bp.strengthToys.value.length > 0 && bp.enabled.value, on => on && markMoment('device:toy'))
   watch(() => estim.running.value, on => on && markMoment('device:estim'))
+  watch(() => coyote.phase.value === 'on', on => on && markMoment('device:coyote'))
+  // The headset player is the desktop app's; anywhere else there is no server to ask.
+  if (xr.available)
+    watch(() => (xr.state.value?.headsets ?? 0) > 0, on => on && markMoment('headset'))
   watch(() => heartRate.status === 'connected', on => on && markMoment('device:heart'))
   watch(() => (tcode.value ? 1 : 0) + (handy.connected.value ? 1 : 0) + bp.devices.value.length + (heartRate.status === 'connected' ? 1 : 0), n => bestMoment('devices-max', n))
 }

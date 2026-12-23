@@ -123,6 +123,12 @@ export interface AchievementDef {
 const H = 3_600_000
 const c = (f: AchievementFacts, k: string) => f.counters[k] ?? 0
 const yes = (b: boolean) => (b ? 1 : 0)
+/** Seconds a thing was on during sessions (the `t:` counters, see contextMoments). */
+const t = (f: AchievementFacts, k: string) => f.counters[`t:${k}`] ?? 0
+/** On for at least one sample of a session. */
+const seen = (f: AchievementFacts, k: string) => yes(t(f, k) >= 5)
+/** Moods "Let playhound move it" has run in for a minute or more. */
+const moodsUsed = (f: AchievementFacts) => Object.entries(f.counters).filter(([k, v]) => k.startsWith('t:mood:') && v >= 60).length
 
 /** Many of a kind: "Play 10 videos", "Play 100 videos"… */
 function ladder(
@@ -194,6 +200,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'racing-heart', title: 'Racing heart', description: 'Reach 150 beats a minute', icon: 'i-carbon-activity', group: 'finishing', tier: 2, value: f => yes(f.heartMax >= 150), target: 1 },
   { id: 'heart-finish', title: 'Photo finish', description: 'Finish with your heart at 140 beats a minute or more', icon: 'i-carbon-camera-action', group: 'finishing', tier: 2, value: f => yes(f.finishTopBpm >= 140), target: 1 },
   { id: 'long-game', title: 'The long game', description: 'Finish more than two hours of playing into a session', icon: 'i-carbon-timer', group: 'finishing', tier: 3, value: f => yes(f.latestFinishMs > 2 * H), target: 1 },
+  { id: 'finish-back', title: 'Hindsight', description: 'Mark a finish as a few seconds earlier', icon: 'i-carbon-recently-viewed', group: 'finishing', tier: 1, hidden: true, value: f => c(f, 'finish-back'), target: 1 },
   { id: 'cardio', title: 'Cardio', description: 'Ten sessions with a heart-rate monitor on', icon: 'i-carbon-favorite-filled', group: 'finishing', tier: 2, value: f => f.heartSessions, target: 10 },
 
   // ── Time and dates ──────────────────────────────────────────────────────
@@ -249,6 +256,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'rename-10', title: 'Tidy', description: 'Rename 10 videos in the Organizer', icon: 'i-carbon-clean', group: 'library', tier: 1, value: f => c(f, 'rename'), target: 10 },
   { id: 'download-1', title: 'Fresh off the forum', description: 'Save a script from EroScripts', icon: 'i-carbon-download', group: 'library', tier: 1, value: f => c(f, 'download'), target: 1 },
   { id: 'download-25', title: 'Regular customer', description: 'Save 25 scripts from EroScripts', icon: 'i-carbon-shopping-bag', group: 'library', tier: 2, value: f => c(f, 'download'), target: 25 },
+  { id: 'backup', title: 'Belt and braces', description: 'Save a backup', icon: 'i-carbon-data-backup', group: 'library', tier: 1, value: f => c(f, 'backup'), target: 1 },
 
   // ── Making things ───────────────────────────────────────────────────────
   ...ladder({ icon: 'i-carbon-edit', group: 'scripts', value: f => c(f, 'edit-save') }, 'edits', [
@@ -267,6 +275,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'share-25', title: 'Poster child', description: 'Make 25 share cards', icon: 'i-carbon-image-copy', group: 'scripts', tier: 2, value: f => c(f, 'share-card'), target: 25 },
   { id: 'programme-1', title: 'Programmed', description: 'Save a programme', icon: 'i-carbon-roadmap', group: 'scripts', tier: 1, value: f => f.programmes, target: 1 },
   { id: 'own-mood', title: 'In my own way', description: 'Make a mood of your own', icon: 'i-carbon-paint-brush', group: 'scripts', tier: 1, value: f => f.moods, target: 1 },
+  { id: 'modifier-1', title: 'Remix', description: 'Play with a script modifier on', icon: 'i-carbon-settings-adjust', group: 'scripts', tier: 1, value: f => seen(f, 'mod'), target: 1 },
+  { id: 'modifier-hours', title: 'Never as written', description: 'Play for 5 hours with script modifiers on', icon: 'i-carbon-settings-adjust', group: 'scripts', tier: 2, value: f => t(f, 'mod') / 3600, target: 5, unit: 'hours' },
   { id: 'rule-1', title: 'Automation', description: 'Make a rule', icon: 'i-carbon-rule', group: 'scripts', tier: 1, value: f => f.rules, target: 1 },
   { id: 'rule-10', title: 'Rulebook', description: 'Make 10 rules', icon: 'i-carbon-rule', group: 'scripts', tier: 2, value: f => f.rules, target: 10 },
 
@@ -280,6 +290,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'devices-4', title: 'Orchestra', description: 'Four devices at once', icon: 'i-carbon-network-3', group: 'devices', tier: 3, hidden: true, value: f => c(f, 'devices-max'), target: 4 },
   { id: 'toys-3', title: 'Ensemble', description: 'A session with three toys connected', icon: 'i-carbon-events', group: 'devices', tier: 2, value: f => f.maxToysInSession, target: 3 },
   { id: 'estim', title: 'Shocking', description: 'Run e-stim', icon: 'i-carbon-lightning', group: 'devices', tier: 2, value: f => c(f, 'device:estim'), target: 1 },
+  { id: 'coyote', title: 'Howl', description: 'Run a Coyote', icon: 'i-carbon-flash', group: 'devices', tier: 2, value: f => c(f, 'device:coyote'), target: 1 },
+  { id: 'headset', title: 'Strapped in', description: 'Open the headset player in a headset', icon: 'i-carbon-headset', group: 'devices', tier: 2, value: f => c(f, 'headset'), target: 1 },
+  { id: 'kerfus-cyd', title: 'In the flesh', description: 'Have Kerfus watch a session from a screen of his own (the CYD)', icon: 'i-carbon-screen', group: 'devices', tier: 2, hidden: true, value: f => seen(f, 'kerfus-cyd'), target: 1 },
   { id: 'heart', title: 'Heart on your sleeve', description: 'Connect a heart-rate monitor', icon: 'i-carbon-favorite', group: 'devices', tier: 1, value: f => c(f, 'device:heart'), target: 1 },
   { id: 'gamepad', title: 'Player two', description: 'Drive the stroke with a gamepad', icon: 'i-carbon-game-console', group: 'devices', tier: 1, value: f => c(f, 'gamepad'), target: 1 },
   { id: 'remote', title: 'Remote control', description: 'Control playhound from your phone', icon: 'i-carbon-mobile', group: 'devices', tier: 1, value: f => c(f, 'remote'), target: 1 },
@@ -296,6 +309,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'loop', title: 'Again, again', description: 'Loop a part of a video', icon: 'i-carbon-repeat', group: 'features', tier: 1, value: f => c(f, 'loop'), target: 1 },
   { id: 'programme-run', title: 'Sit back', description: 'Run a programme', icon: 'i-carbon-roadmap', group: 'features', tier: 1, value: f => c(f, 'programme'), target: 1 },
   { id: 'programme-10', title: 'Creature of habit', description: 'Run programmes 10 times', icon: 'i-carbon-roadmap', group: 'features', tier: 2, value: f => c(f, 'programme'), target: 10 },
+  { id: 'programme-playlists', title: 'Curated evening', description: 'Run a programme that takes its videos from playlists', icon: 'i-carbon-playlist', group: 'features', tier: 2, value: f => c(f, 'programme-playlists'), target: 1 },
+  { id: 'reel', title: 'Highlights', description: 'Run a programme as a highlight reel', icon: 'i-carbon-cut', group: 'features', tier: 1, value: f => c(f, 'reel-clip'), target: 1 },
+  { id: 'reel-clips-500', title: 'Supercut', description: 'Play 500 clips in highlight reels', icon: 'i-carbon-cut-out', group: 'features', tier: 3, value: f => c(f, 'reel-clip'), target: 500 },
+  { id: 'rules-fired-100', title: 'Clockwork', description: 'Have rules fire 100 times', icon: 'i-carbon-gears', group: 'features', tier: 2, value: f => c(f, 'rule-fired'), target: 100 },
+  { id: 'rules-fired-1000', title: 'Rube Goldberg', description: 'Have rules fire 1,000 times', icon: 'i-carbon-workflow-automation', group: 'features', tier: 3, value: f => c(f, 'rule-fired'), target: 1000 },
+  { id: 'steer-1', title: 'Autopilot', description: 'Let your heart rate steer the intensity', icon: 'i-carbon-favorite-half', group: 'features', tier: 1, value: f => seen(f, 'steer'), target: 1 },
+  { id: 'steer-hours', title: 'Heart in charge', description: 'Play for 5 hours with your heart rate steering', icon: 'i-carbon-favorite-filled', group: 'features', tier: 3, value: f => t(f, 'steer') / 3600, target: 5, unit: 'hours' },
+  { id: 'mood-3', title: 'Moody', description: 'Let playhound move it in three different moods', icon: 'i-carbon-face-cool', group: 'features', tier: 2, value: moodsUsed, target: 3 },
+  { id: 'kerfus-1', title: 'Hello, Kerfus', description: 'Have Kerfus watch a session', icon: 'i-carbon-face-satisfied', group: 'features', tier: 1, value: f => seen(f, 'kerfus'), target: 1 },
+  { id: 'kerfus-hours', title: 'Best friends', description: 'Spend 10 hours of sessions with Kerfus', icon: 'i-carbon-friendship', group: 'features', tier: 2, value: f => t(f, 'kerfus') / 3600, target: 10, unit: 'hours' },
   { id: 'hypno', title: 'You are getting sleepy', description: 'Turn on the hypno overlay', icon: 'i-carbon-circle-dash', group: 'features', tier: 1, value: f => c(f, 'hypno'), target: 1 },
   { id: 'binaural', title: 'Brainwaves', description: 'Play binaural beats', icon: 'i-carbon-headphones', group: 'features', tier: 1, value: f => c(f, 'binaural'), target: 1 },
   { id: 'music-source', title: 'Feel the beat', description: 'Let the music drive the motion', icon: 'i-carbon-music', group: 'features', tier: 1, value: f => c(f, 'music-source'), target: 1 },
@@ -512,6 +535,19 @@ export function maxToys(sessions: readonly SessionLog[], links: readonly DeviceL
 }
 
 /** A short line for a counted one's progress: "37 / 100", "6.5 / 10 h". */
+/**
+ * The counted moments as a short string that changes when a check is worth
+ * running. Time counted during a session (the `t:` ones) moves with every
+ * sample, so it is read to the minute: a check a minute at most, not one
+ * every few seconds.
+ */
+export function countersSignature(counters: Readonly<Record<string, number>>): string {
+  let out = ''
+  for (const k of Object.keys(counters).sort())
+    out += `${k}=${k.startsWith('t:') ? Math.floor(counters[k] / 60) : counters[k]};`
+  return out
+}
+
 export function progressText(a: AchievementDef, value: number): string {
   if (a.unit === 'hours') {
     const v = value >= 10 ? Math.floor(value) : Math.floor(value * 10) / 10

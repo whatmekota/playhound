@@ -1,6 +1,6 @@
 import type { ContextSnapshot } from '../src/lib/sessionContext'
 import { describe, expect, it } from 'vitest'
-import { describeContext } from '../src/lib/sessionContext'
+import { contextMoments, describeContext } from '../src/lib/sessionContext'
 
 function snap(over: Partial<ContextSnapshot> = {}): ContextSnapshot {
   return {
@@ -56,5 +56,41 @@ describe('what was going on, in words', () => {
     expect(c.vmode).toEqual(['Script speed', 'Music loudness', 'Goes up on an edge'])
     // Without a heart-rate monitor, nothing steered.
     expect(describeContext(snap({ heart: { connected: false, steer: 'calm', guard: true } })).steer).toEqual([])
+  })
+})
+
+describe('what the achievements count time for', () => {
+  const kerfus = { floating: true, window: false, cyd: false }
+
+  it('nothing while nothing plays and nothing moves', () => {
+    expect(contextMoments(snap({ kerfus, heart: { connected: true, steer: 'push', guard: false }, filters: ['Echo'] }))).toEqual([])
+    expect(contextMoments(snap({ playing: 'video' }))).toEqual([])
+    expect(contextMoments(snap({ playing: 'video', kerfus }))).toEqual(['kerfus'])
+    expect(contextMoments(snap({ motion: { source: 'manual', direct: false, mood: null }, kerfus }))).toEqual(['kerfus'])
+  })
+
+  it('counts Kerfus on the CYD as Kerfus too', () => {
+    expect(contextMoments(snap({ playing: 'audio', kerfus: { floating: false, window: false, cyd: true } }))).toEqual(['kerfus', 'kerfus-cyd'])
+    expect(contextMoments(snap({ playing: 'video', kerfus: { floating: false, window: true, cyd: false } }))).toEqual(['kerfus'])
+  })
+
+  it('a modifier, but not a script that is only shifted in time', () => {
+    expect(contextMoments(snap({ playing: 'video', tweaks: [{ axis: null, labels: ['+120 ms'] }, { axis: 'Twist', labels: ['-40 ms'] }] }))).toEqual([])
+    expect(contextMoments(snap({ playing: 'video', tweaks: [{ axis: null, labels: ['+120 ms', 'Half speed'] }] }))).toEqual(['mod'])
+    expect(contextMoments(snap({ playing: 'video', filters: ['Echo'] }))).toEqual(['mod'])
+  })
+
+  it('heart-rate steering only with a monitor connected and a mode picked', () => {
+    expect(contextMoments(snap({ playing: 'video', heart: { connected: false, steer: 'calm', guard: true } }))).toEqual([])
+    expect(contextMoments(snap({ playing: 'video', heart: { connected: true, steer: 'off', guard: true } }))).toEqual([])
+    expect(contextMoments(snap({ playing: 'video', heart: { connected: true, steer: 'calm', guard: false } }))).toEqual(['steer'])
+  })
+
+  it('the mood by its id, with "Let playhound move it" and no programme', () => {
+    const motion = { source: 'session', direct: false, mood: 'Teasing', moodId: 'teasing' }
+    expect(contextMoments(snap({ motion }))).toEqual(['mood:teasing'])
+    expect(contextMoments(snap({ motion, programme: 'Slow tease' }))).toEqual([])
+    expect(contextMoments(snap({ motion: { ...motion, source: 'music' } }))).toEqual([])
+    expect(contextMoments(snap({ motion: { source: 'session', direct: false, mood: 'Teasing' } }))).toEqual([])
   })
 })
