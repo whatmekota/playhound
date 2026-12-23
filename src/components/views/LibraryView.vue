@@ -1102,17 +1102,17 @@ function onBackgroundClick(e: MouseEvent) {
   padding: 0 6px;
   border-radius: var(--radius-xs);
   font-size: 11px;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.72);
 }
 .star-btn,
 .select-dot {
   color: white;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.6);
 }
-/* The app has no blur (styles/android.css, "No frosted glass"): nearly solid.
-   Before the states below, which still win. */
+/* No blur on what every card carries: a page of cards was a hundred blurred
+   layers to composite on each scroll frame. Only the play button, on the one
+   card under the pointer, keeps it. The app has none at all (styles/android.css,
+   "No frosted glass"): nearly solid. Before the states below, which still win. */
 .ph-android .play-btn,
 .ph-android .star-btn,
 .ph-android .select-dot {
@@ -1122,7 +1122,7 @@ function onBackgroundClick(e: MouseEvent) {
   background: rgba(0, 0, 0, 0.85);
 }
 .star-btn:hover {
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(0, 0, 0, 0.78);
 }
 .star-btn.is-on {
   color: var(--warn);
