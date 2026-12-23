@@ -36,3 +36,24 @@ export function isTopOverlay(id: symbol | null | undefined): boolean {
 export function overlayDepth(): number {
   return stack.value.length
 }
+
+/**
+ * Escape pressed inside an open native select picker closes the picker and
+ * nothing else: the browser does that itself, so the layer holding the select
+ * must neither close nor let the press through to the shell (where Escape with
+ * nothing open is the panic key).
+ */
+export function escapeIsForPicker(e: KeyboardEvent): boolean {
+  const t = e.target
+  if (t instanceof HTMLOptionElement)
+    return true
+  if (t instanceof HTMLSelectElement) {
+    try {
+      return t.matches(':open')
+    }
+    catch {
+      return false
+    }
+  }
+  return false
+}

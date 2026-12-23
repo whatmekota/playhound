@@ -2,7 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useAndroidBack } from '~/lib/android/back'
 import { useOccluder } from '~/lib/occluders'
-import { isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
+import { escapeIsForPicker, isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
 
 /**
  * Anchored floating panel.
@@ -126,6 +126,11 @@ function onKey(e: KeyboardEvent) {
   // Escape belongs to the layer in front: one press closes one thing.
   if (e.key === 'Escape' && !isTopOverlay(layer))
     return
+  // An open select picker takes this press for itself.
+  if (e.key === 'Escape' && escapeIsForPicker(e)) {
+    e.stopPropagation()
+    return
+  }
   if (e.key === 'Escape') {
     e.stopPropagation()
     close()

@@ -142,3 +142,23 @@ describe('escape and the open layers', () => {
     expect(shell).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('escape inside a native select picker', () => {
+  it('is left to the picker', async () => {
+    const { escapeIsForPicker } = await import('../src/lib/overlayStack')
+    const select = document.createElement('select')
+    const option = document.createElement('option')
+    select.append(option)
+    document.body.append(select)
+    const from = (target: EventTarget) => {
+      const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      Object.defineProperty(e, 'target', { value: target })
+      return e
+    }
+    expect(escapeIsForPicker(from(option))).toBe(true)
+    // A closed select is an ordinary field: Escape closes the dialog around it.
+    expect(escapeIsForPicker(from(select))).toBe(false)
+    expect(escapeIsForPicker(from(document.body))).toBe(false)
+    select.remove()
+  })
+})

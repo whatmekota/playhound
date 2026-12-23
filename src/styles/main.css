@@ -147,7 +147,9 @@ html[data-theme='light'][data-accent] {
 :root {
   /* Corners: Settings → Appearance scales all five (Sharp 0.4, Round 1.5). */
   --radius-xs: calc(4px * var(--radius-scale, 1));
-  --radius-sm: calc(6px * var(--radius-scale, 1));
+  /* 3.5px, not 6: a utility class used to override this token with .25rem, so that is
+     the corner every small button has always had. Kept, now that the override is gone. */
+  --radius-sm: calc(3.5px * var(--radius-scale, 1));
   --radius-md: calc(10px * var(--radius-scale, 1));
   --radius-lg: calc(14px * var(--radius-scale, 1));
   --radius-xl: calc(20px * var(--radius-scale, 1));

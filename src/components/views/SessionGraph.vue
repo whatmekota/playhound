@@ -443,7 +443,7 @@ function fmtElapsed(sec: number) {
           <span class="bg-fg-muted h-2 w-2 rotate-45" />{{ ruleMarks.length === 1 ? 'A rule fired' : 'Rules fired' }}
         </li>
         <li v-if="heatCells.length" class="flex gap-1.5 items-center">
-          <span class="rounded-sm h-2 w-6" :style="{ background: `linear-gradient(90deg, ${heatColor(60, 'eroscripts')}, ${heatColor(250, 'eroscripts')}, ${heatColor(450, 'eroscripts')})` }" />Stroke speed
+          <span class="rounded-[2px] h-2 w-6" :style="{ background: `linear-gradient(90deg, ${heatColor(60, 'eroscripts')}, ${heatColor(250, 'eroscripts')}, ${heatColor(450, 'eroscripts')})` }" />Stroke speed
         </li>
       </ul>
       <div class="flex gap-1 items-center">
