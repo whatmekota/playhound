@@ -57,7 +57,7 @@ const SIZE = {
     :class="block ? 'w-full' : 'inline-flex'"
   >
     <span
-      class="rounded-[calc(var(--radius-md)-2px)] shadow-[var(--shadow-sm)] transition-all duration-300 ease-[var(--ease-out)] bottom-0.5 top-0.5 absolute"
+      class="rounded-[calc(var(--radius-md)-2px)] shadow-[var(--shadow-sm)] transition-all ease-[var(--ease-out)] bottom-0.5 top-0.5 absolute duration-300"
       :class="tone === 'accent' ? 'bg-accent-soft ring-1 ring-accent/60' : 'bg-surface-700'"
       :style="{ left: `${indicator.left}px`, width: `${indicator.width}px`, opacity: indicator.ready ? 1 : 0 }"
     />
@@ -70,7 +70,7 @@ const SIZE = {
       role="radio"
       :aria-checked="o.value === model"
       :aria-label="o.label ?? o.title"
-      class="font-medium focusable flex whitespace-nowrap transition-colors duration-150 items-center justify-center relative z-1"
+      class="font-medium focusable flex whitespace-nowrap transition-colors items-center justify-center relative z-1 duration-150"
       :class="[SIZE[size], block ? 'flex-1' : '', o.value === model ? (tone === 'accent' ? 'text-accent-300' : 'text-fg') : 'text-fg-muted hover:text-fg']"
       @click="model = o.value"
     >

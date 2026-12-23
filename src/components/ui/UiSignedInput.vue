@@ -40,6 +40,19 @@ function onInput(e: Event) {
   model.value = negative.value && size ? -size : size
 }
 
+/**
+ * The field is left (or Enter): text that is no number ("", "-", "e") goes
+ * back to the value it stands for, so the field never shows something the
+ * value is not.
+ */
+function onChange(e: Event) {
+  const el = e.target as HTMLInputElement
+  if (props.lazy)
+    onInput(e)
+  if (!Number.isFinite(Number.parseFloat(el.value)))
+    el.value = String(Math.abs(model.value))
+}
+
 function flip() {
   negative.value = !negative.value
   if (model.value)
@@ -51,7 +64,7 @@ const SIZE = { sm: 'h-7 text-[12.5px]', md: 'h-8 text-[13px]' }
 
 <template>
   <span
-    class="border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 flex min-w-0 transition-[border-color,box-shadow] duration-150 items-center focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-accent-soft"
+    class="border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 flex min-w-0 transition-[border-color,box-shadow] items-center duration-150 focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-accent-soft"
     :class="[SIZE[props.size], props.disabled ? 'opacity-45' : '']"
   >
     <button
@@ -75,7 +88,7 @@ const SIZE = { sm: 'h-7 text-[12.5px]', md: 'h-8 text-[13px]' }
       :aria-label="props.label"
       class="text-fg num px-2 outline-none bg-transparent h-full min-w-0 w-full"
       @input="!props.lazy && onInput($event)"
-      @change="props.lazy && onInput($event)"
+      @change="onChange"
     >
   </span>
 </template>

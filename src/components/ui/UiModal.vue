@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useAndroidBack } from '~/lib/android/back'
 import { useOccluder } from '~/lib/occluders'
+import { isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
 
 /**
  * Dialog. Teleported, backdrop-blurred, closes on Escape and backdrop click
  * (unless `persistent`). Header/footer are optional slots.
+ *
+ * On open the focus moves into it (to an `[autofocus]` element inside, or to
+ * the card itself, unless something inside already took it); on close it goes
+ * back to where it was.
  */
 const props = withDefaults(defineProps<{
   title?: string
@@ -18,7 +23,9 @@ const props = withDefaults(defineProps<{
   passEscape?: boolean
   /** No body padding (for full-bleed content). */
   flush?: boolean
-}>(), { width: '480px' })
+  /** The card's greatest height; any CSS length. */
+  maxHeight?: string
+}>(), { width: '480px', maxHeight: 'min(86vh, 900px)' })
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -27,7 +34,13 @@ function close() {
     open.value = false
 }
 
+/** Its place in the stack of open layers, while open. */
+let layer: symbol | null = null
+
 function onKey(e: KeyboardEvent) {
+  // Escape belongs to the layer in front: one press closes one thing.
+  if (e.key === 'Escape' && !isTopOverlay(layer))
+    return
   if (e.key === 'Escape') {
     if (!props.passEscape) {
       e.stopPropagation()
@@ -37,14 +50,53 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+const titleId = useId()
+const card = ref<HTMLElement | null>(null)
+/** What had the focus when the dialog opened. */
+let cameFrom: HTMLElement | null = null
+
+async function focusIn() {
+  const before = document.activeElement
+  cameFrom = before instanceof HTMLElement && before !== document.body ? before : null
+  await nextTick()
+  const box = card.value
+  // Something inside may have taken the focus itself (a search field on mount).
+  if (!box || !open.value || box.contains(document.activeElement))
+    return
+  const first = box.querySelector<HTMLElement>('[autofocus]')
+  ;(first ?? box).focus({ preventScroll: true })
+}
+
+function focusBack() {
+  const to = cameFrom
+  cameFrom = null
+  // Only when the focus is still the dialog's to give: not when the user has
+  // already moved on to something else.
+  const now = document.activeElement
+  const ours = !now || now === document.body || !now.isConnected || !!card.value?.contains(now)
+  if (to?.isConnected && ours)
+    to.focus({ preventScroll: true })
+}
+
 watch(open, (v) => {
-  if (v)
+  if (v) {
+    layer ??= pushOverlay('modal')
     document.addEventListener('keydown', onKey, true)
-  else
+    void focusIn()
+  }
+  else {
+    popOverlay(layer)
+    layer = null
     document.removeEventListener('keydown', onKey, true)
+    focusBack()
+  }
 }, { immediate: true })
 
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
+onBeforeUnmount(() => {
+  popOverlay(layer)
+  layer = null
+  document.removeEventListener('keydown', onKey, true)
+})
 
 // Its backdrop covers the window, plugins' web pages included.
 useOccluder(() => open.value)
@@ -63,10 +115,14 @@ useAndroidBack(() => open.value, close)
         @pointerdown.self="close"
       >
         <div
-          class="ui-modal-card rounded-[var(--radius-xl)] bg-surface-850 flex flex-col max-h-[min(86vh,900px)] max-w-full shadow-[var(--shadow-pop)] overflow-hidden"
-          :style="{ width }"
+          ref="card"
+          class="ui-modal-card outline-none rounded-[var(--radius-xl)] bg-surface-850 flex flex-col max-w-full shadow-[var(--shadow-pop)] overflow-hidden"
+          :style="{ width, maxHeight }"
           role="dialog"
           aria-modal="true"
+          :aria-labelledby="title && !$slots.header ? titleId : undefined"
+          :aria-label="title && $slots.header ? title : undefined"
+          tabindex="-1"
         >
           <header v-if="title || $slots.header" class="px-5 pb-3 pt-4 flex shrink-0 gap-3 items-start">
             <div v-if="icon" class="text-accent-300 rounded-[var(--radius-md)] bg-accent-soft center shrink-0 h-9 w-9">
@@ -74,7 +130,7 @@ useAndroidBack(() => open.value, close)
             </div>
             <div class="flex-1 min-w-0">
               <slot name="header">
-                <h2 class="text-[16px] text-fg tracking-[-0.01em] font-semibold">
+                <h2 :id="titleId" class="text-[16px] text-fg tracking-[-0.01em] font-semibold">
                   {{ title }}
                 </h2>
                 <p v-if="subtitle" class="text-[12.5px] text-fg-muted mt-0.5">

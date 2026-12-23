@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useAndroidBack } from '~/lib/android/back'
 import { useOccluder } from '~/lib/occluders'
+import { isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
 
 /**
  * Anchored floating panel.
@@ -118,7 +119,13 @@ function onDocDown(e: PointerEvent) {
     return
   close()
 }
+/** Its place in the stack of open layers, while open. */
+let layer: symbol | null = null
+
 function onKey(e: KeyboardEvent) {
+  // Escape belongs to the layer in front: one press closes one thing.
+  if (e.key === 'Escape' && !isTopOverlay(layer))
+    return
   if (e.key === 'Escape') {
     e.stopPropagation()
     close()
@@ -127,6 +134,10 @@ function onKey(e: KeyboardEvent) {
 
 watch(open, async (v) => {
   markTrigger(v)
+  if (v)
+    layer ??= pushOverlay('popover')
+  else
+    dropLayer()
   if (v) {
     await nextTick()
     place()
@@ -141,7 +152,13 @@ watch(open, async (v) => {
   }
 })
 
+function dropLayer() {
+  popOverlay(layer)
+  layer = null
+}
+
 onBeforeUnmount(() => {
+  dropLayer()
   markTrigger(false)
   document.removeEventListener('pointerdown', onDocDown, true)
   document.removeEventListener('keydown', onKey, true)

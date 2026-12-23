@@ -5,8 +5,9 @@ import { computed } from 'vue'
  * Labelled range control.
  *
  * The header row shows the label and the formatted value; the track fills up to
- * the thumb in the accent colour (or `tone`). Double-click resets to `reset`
- * when given, which is how audio software behaves.
+ * the thumb in the accent colour (or `tone`). With `reset` given, a small
+ * reset button shows beside the value while it differs, and a double-click
+ * on the track does the same, which is how audio software behaves.
  */
 const props = withDefaults(defineProps<{
   min?: number
@@ -17,7 +18,7 @@ const props = withDefaults(defineProps<{
   unit?: string
   /** Custom display formatting; wins over unit. */
   format?: (v: number) => string
-  /** Double-click value. */
+  /** The value the reset button and a double-click go back to. */
   reset?: number
   disabled?: boolean
   tone?: 'accent' | 'info' | 'ok' | 'warn' | 'danger'
@@ -54,6 +55,11 @@ function onInput(e: Event) {
   model.value = Number((e.target as HTMLInputElement).value)
 }
 
+/** Away from its reset value by more than rounding: the reset button shows. */
+const canReset = computed(() =>
+  props.reset !== undefined && !props.disabled && Math.abs(model.value - props.reset) > Math.max(1e-9, props.step / 1000),
+)
+
 function onReset() {
   if (props.reset !== undefined && !props.disabled)
     model.value = props.reset
@@ -64,7 +70,21 @@ function onReset() {
   <label class="flex flex-col gap-1 min-w-0" :class="disabled ? 'opacity-45' : ''">
     <div v-if="label || !hideValue" class="flex gap-2 items-baseline justify-between">
       <span v-if="label" class="label truncate" :class="variant === 'glass' ? 'ui-slider-on-video opacity-80' : ''">{{ label }}</span>
-      <span v-if="!hideValue" class="text-[11.5px] num shrink-0" :class="variant === 'glass' ? 'ui-slider-on-video' : 'text-fg'">{{ display }}</span>
+      <span v-if="!hideValue || canReset" class="flex shrink-0 gap-1 items-center self-center" :class="label ? '' : 'ml-auto'">
+        <!-- Double-click on the track does the same; this one can be found, and works with a finger. -->
+        <button
+          v-if="canReset"
+          v-tip="'Reset'"
+          type="button"
+          class="ui-slider-reset focusable rounded-[var(--radius-xs)] center h-4 w-4 transition-colors"
+          :class="variant === 'glass' ? 'ui-slider-on-video opacity-70 hover:opacity-100' : 'text-fg-faint hover:text-fg hover:bg-fg/8'"
+          aria-label="Reset"
+          @click.prevent="onReset"
+        >
+          <span class="i-carbon-reset text-[11px]" />
+        </button>
+        <span v-if="!hideValue" class="text-[11.5px] num" :class="variant === 'glass' ? 'ui-slider-on-video' : 'text-fg'">{{ display }}</span>
+      </span>
     </div>
     <input
       type="range"

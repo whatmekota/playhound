@@ -3,6 +3,7 @@ import type { MenuItem } from './menu'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useAndroidBack } from '~/lib/android/back'
 import { useOccluder } from '~/lib/occluders'
+import { isTopOverlay, popOverlay, pushOverlay } from '~/lib/overlayStack'
 import UiMenu from './UiMenu.vue'
 
 /**
@@ -26,7 +27,17 @@ function onDown(e: PointerEvent) {
   if (!el.value?.contains(e.target as Node))
     close()
 }
+/** Its place in the stack of open layers, while open. */
+let layer: symbol | null = null
+function dropLayer() {
+  popOverlay(layer)
+  layer = null
+}
+
 function onKey(e: KeyboardEvent) {
+  // Escape belongs to the layer in front: one press closes one thing.
+  if (e.key === 'Escape' && !isTopOverlay(layer))
+    return
   if (e.key === 'Escape') {
     e.stopPropagation()
     close()
@@ -34,6 +45,10 @@ function onKey(e: KeyboardEvent) {
 }
 
 watch(model, async (m) => {
+  if (m)
+    layer ??= pushOverlay('menu')
+  else
+    dropLayer()
   if (m) {
     pos.value = { x: m.x, y: m.y }
     maxH.value = Math.max(120, window.innerHeight - 16)
@@ -61,7 +76,14 @@ watch(model, async (m) => {
   }
 })
 
-onBeforeUnmount(close)
+onBeforeUnmount(() => {
+  close()
+  dropLayer()
+  document.removeEventListener('pointerdown', onDown, true)
+  document.removeEventListener('keydown', onKey, true)
+  window.removeEventListener('blur', close)
+  window.removeEventListener('resize', close)
+})
 
 // A plugin's web page under it steps aside while it is open.
 useOccluder(() => !!model.value, () => el.value)
