@@ -20,10 +20,10 @@ const TINT = {
 }
 const SOLID = {
   neutral: 'bg-surface-600 text-fg',
-  accent: 'bg-accent text-accent-contrast',
+  accent: 'ui-badge-fill text-accent-contrast',
   ok: 'bg-ok text-black',
   warn: 'bg-warn text-black',
-  danger: 'bg-danger text-white',
+  danger: 'bg-danger ui-badge-on-danger',
   info: 'bg-info text-black',
 }
 </script>
@@ -41,3 +41,15 @@ const SOLID = {
     <slot />
   </span>
 </template>
+
+<style scoped>
+.ui-badge-fill {
+  background: var(--accent-fill, var(--accent));
+}
+/* Black or white by how light the theme's danger colour is: white on the
+   dark and light themes' reds, dark on the pastel themes' pinks. */
+.ui-badge-on-danger {
+  color: #fff;
+  color: lch(from var(--danger) calc((58 - l) * 1000) 0 0);
+}
+</style>
