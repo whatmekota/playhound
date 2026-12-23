@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TimelineFrame } from './timelineRedraw'
 import type { MenuItem } from '~/components/ui/menu'
 import type { Chapter } from '~/lib/chapters'
 import { useElementSize } from '@vueuse/core'
@@ -21,6 +22,7 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useStatsStore } from '~/stores/statsStore'
 import ScrubPreview from './ScrubPreview.vue'
+import { playheadPixel, shouldRedraw } from './timelineRedraw'
 
 /**
  * The scrub bar, with the script drawn on it.
@@ -264,24 +266,49 @@ function ensureStaticLayer(W: number, H: number, dpr: number, duration: number) 
 
 // ─── Per-frame ───────────────────────────────────────────────────────────────
 
+/** The canvas's context, asked for once per canvas rather than once per frame. */
+let ctx2d: CanvasRenderingContext2D | null = null
+let ctxOf: HTMLCanvasElement | null = null
+/** What the canvas shows now; null when it has to be painted whatever the clock says. */
+let painted: TimelineFrame | null = null
+
+/**
+ * A frame from the clock paints only once the playhead is on another pixel
+ * (see timelineRedraw); `redraw` below paints whatever it did.
+ */
 function draw(t: number) {
   playheadT = t
   const canvas = canvasEl.value
   const { w: W, h: H } = size.value
-  if (!canvas || !W || !H)
+  if (!canvas || !W || !H) {
+    painted = null
     return
-  const ctx = canvas.getContext('2d')
-  if (!ctx)
-    return
+  }
+  if (ctxOf !== canvas) {
+    ctx2d = canvas.getContext('2d')
+    ctxOf = canvas
+    painted = null
+  }
   const dpr = window.devicePixelRatio || 1
+  const duration = player.videoDuration
+  const now = scrubTime ?? t
+  const live = hovering.value || drag.value !== null
+  const next: TimelineFrame = { px: playheadPixel(now, duration, W, dpr), w: W, h: H, dpr }
+  // A scrub holds its place a moment after the pointer lets go: still the pointer's picture.
+  if (!shouldRedraw(painted, next, live || scrubTime !== null))
+    return
+  const ctx = ctx2d
+  if (!ctx) {
+    painted = null
+    return
+  }
+  painted = next
   const p = palette.value
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, W, H)
 
-  const duration = player.videoDuration
-  const now = scrubTime ?? t
-  const px = duration > 0 ? Math.max(0, Math.min(W, (now / duration) * W)) : 0
-  const live = hovering.value || drag.value !== null
+  // On the pixel the skip above compares, so the picture is the same for every time it stands for.
+  const px = next.px / dpr
 
   // ── Track: the whole strip is a soft well; without a script it is a bar. ──
   ctx.fillStyle = p.ink
@@ -416,7 +443,12 @@ function draw(t: number) {
 }
 
 // The fullscreen and pop-out bar moves smoothly; the dock holds still behind the video (lib/videoSolo).
-const { redraw } = useSmoothPlayhead(draw, props.variant === 'overlay')
+const { redraw: redrawAtNow } = useSmoothPlayhead(draw, props.variant === 'overlay')
+/** Paint now, whatever the playhead did: for every change that is not the clock's. */
+function redraw() {
+  painted = null
+  redrawAtNow()
+}
 
 watch(
   [
@@ -426,6 +458,8 @@ watch(
     () => player.videoDuration,
     () => scriptStore.primaryScript,
     () => scriptStore.primaryScript?.parsed,
+    () => scriptStore.primaryScript?.parsed.rev,
+    () => scriptStore.primaryScript?.parsed.actions.length,
     () => scriptStore.primaryScript?.offsetMs,
     bookmarks,
     finishes,
