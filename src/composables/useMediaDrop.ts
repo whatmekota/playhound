@@ -1,17 +1,18 @@
 import { ref } from 'vue'
 import { toast } from '~/composables/useToast'
-import { IMAGE_EXT } from '~/lib/mediaFiles'
+import { IMAGE_EXT, mediaKindOf } from '~/lib/mediaFiles'
 
 export type MediaKind = 'image' | 'video'
 
 // Some containers (mkv, avi) come through with an empty MIME type, so the
-// extension is the fallback rather than the rule.
-const VIDEO_EXT = /\.(?:mp4|m4v|webm|mkv|mov|ogv|avi)$/i
+// extension is the fallback rather than the rule: the library's own list of
+// video extensions (lib/mediaFiles), and .ogv, which only these views take.
+const isVideoFileName = (name: string) => mediaKindOf(name) === 'video' || /\.ogv$/i.test(name)
 
 export function mediaKind(file: File): MediaKind | null {
   if (file.type.startsWith('image/') || IMAGE_EXT.test(file.name))
     return 'image'
-  if (file.type.startsWith('video/') || VIDEO_EXT.test(file.name))
+  if (file.type.startsWith('video/') || isVideoFileName(file.name))
     return 'video'
   return null
 }

@@ -22,16 +22,19 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { reactive, shallowReactive, toRaw } from 'vue'
 import { isAndroidApp } from '~/lib/android/detect'
+import { noteHydrate, stopwatch } from '~/lib/android/loadLog'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { fileSource, findCover } from '~/lib/audioCover'
 import { tileActions, tileColumns, tileHeat, tileHue } from '~/lib/audioTile'
 import { frameScore, frameStats, isDull, nextRetakeMoment, retryMoments } from '~/lib/frameCheck'
 import { hottestMoment } from '~/lib/hotMoment'
 import { metaDb, PICKED_IMAGE, PICKED_THUMB_PREFIX, thumbDb, videoMetaDb } from '~/lib/idb'
+import { applyCached, cachesNow, fileKey, libraryCaches, rememberDuration, rememberSize } from '~/lib/libraryCache'
 import { KEYS } from '~/lib/persist'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
 import { frameLayout, looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
+import { usePlayerStore } from '~/stores/playerStore'
 
 const THUMB_W = 320
 const THUMB_H = 180
@@ -886,15 +889,17 @@ export async function autoThumb(entry: VideoEntry): Promise<void> {
 
 // ─── Durations ─────────────────────────────────────────────────────────────────
 
-const durationKey = (e: VideoEntry) => `dur:${e.name}|${e.file.size}|${e.file.lastModified}`
-const sizeKey = (e: VideoEntry) => `dim:${e.name}|${e.file.size}|${e.file.lastModified}`
+// Kept in `meta` as "dur:<key>" and "dim:<key>" (lib/libraryCache writes and remembers them).
+const cacheKey = (e: VideoEntry) => fileKey(e.file, e.name)
+const durationKey = (e: VideoEntry) => `dur:${cacheKey(e)}`
+const sizeKey = (e: VideoEntry) => `dim:${cacheKey(e)}`
 
 function setSize(entry: VideoEntry, w: number, h: number) {
   if (!(w > 0) || !(h > 0) || (entry.width === w && entry.height === h))
     return
   entry.width = w
   entry.height = h
-  void metaDb.set(sizeKey(entry), [w, h]).catch(() => {})
+  rememberSize(cacheKey(entry), [w, h])
 }
 const durInflight = new Map<string, Promise<void>>()
 
@@ -902,7 +907,7 @@ function setDuration(entry: VideoEntry, secs: number) {
   if (entry.duration === secs)
     return
   entry.duration = secs
-  void metaDb.set(durationKey(entry), secs).catch(() => {})
+  rememberDuration(cacheKey(entry), secs)
 }
 
 async function probeDuration(entry: VideoEntry): Promise<void> {
@@ -941,14 +946,25 @@ export function ensureDuration(entry: VideoEntry): Promise<void> {
   if (running)
     return running
   const p = (async () => {
-    try {
-      const cached = await metaDb.get<number>(durationKey(entry))
+    const caches = cachesNow()
+    if (caches) {
+      // Every remembered length is in memory: no lookup of its own.
+      const cached = caches.dur.get(cacheKey(entry))
       if (typeof cached === 'number' && Number.isFinite(cached)) {
         entry.duration = cached
         return
       }
     }
-    catch {}
+    else {
+      try {
+        const cached = await metaDb.get<number>(durationKey(entry))
+        if (typeof cached === 'number' && Number.isFinite(cached)) {
+          entry.duration = cached
+          return
+        }
+      }
+      catch {}
+    }
     await probeDuration(entry)
   })().finally(() => durInflight.delete(entry.name))
   durInflight.set(entry.name, p)
@@ -965,12 +981,22 @@ export async function ensureMediaInfo(entry: VideoEntry): Promise<void> {
     return ensureDuration(entry)
   if (entry.duration !== null && entry.width)
     return
-  try {
-    const cached = await metaDb.get<[number, number]>(sizeKey(entry))
-    if (Array.isArray(cached))
-      setSize(entry, cached[0], cached[1])
+  const caches = cachesNow()
+  if (caches) {
+    const cached = caches.dim.get(cacheKey(entry))
+    if (Array.isArray(cached) && cached[0] > 0 && cached[1] > 0) {
+      entry.width = cached[0]
+      entry.height = cached[1]
+    }
   }
-  catch {}
+  else {
+    try {
+      const cached = await metaDb.get<[number, number]>(sizeKey(entry))
+      if (Array.isArray(cached))
+        setSize(entry, cached[0], cached[1])
+    }
+    catch {}
+  }
   if (entry.duration !== null && entry.width)
     return
   if (entry.duration === null)
@@ -988,6 +1014,27 @@ export async function ensureDurations(entries: VideoEntry[]) {
 }
 
 let durationRun = 0
+
+/** Wait while something plays, looking now and then. False when `still` says the wait is no longer wanted. */
+async function untilNothingPlays(still: () => boolean): Promise<boolean> {
+  for (;;) {
+    if (!still())
+      return false
+    if (!somethingPlaying())
+      return true
+    await new Promise(r => setTimeout(r, 3000))
+  }
+}
+
+/** Whether the player is playing; false when there is no player to ask (a test, a window without one). */
+function somethingPlaying(): boolean {
+  try {
+    return usePlayerStore().isPlaying
+  }
+  catch {
+    return false
+  }
+}
 /**
  * Entries whose file gave no length when tried in the background. The
  * library keeps its entries when a folder changes, and each change starts
@@ -999,9 +1046,14 @@ const noDuration = new WeakSet<VideoEntry>()
 export async function loadDurations(entries: VideoEntry[]) {
   const run = ++durationRun
   const BATCH = DURATION_BATCH
-  const todo = entries.filter(e => e.duration === null && !noDuration.has(toRaw(e)))
+  // Remembered lengths first, all in one pass: only files never read are left to open.
+  const caches = cachesNow()
+  if (caches)
+    applyCached(entries.filter(e => e.duration === null), caches)
+  const todo = entries.filter(e => e.duration === null && !e.remote && !noDuration.has(toRaw(e)))
   for (let i = 0; i < todo.length; i += BATCH) {
-    if (run !== durationRun)
+    // Each of these opens the file in a hidden decoder: not while something plays.
+    if (!await untilNothingPlays(() => run === durationRun))
       return
     await whenIdle(200)
     await Promise.all(todo.slice(i, i + BATCH).map(async (e) => {
@@ -1024,6 +1076,18 @@ const noUserMeta = new WeakSet<VideoEntry>()
 /** Load each entry's user-edited info (tags, rating…) from IndexedDB. */
 export async function loadUserMeta(entries: VideoEntry[]) {
   const BATCH = 64
+  const caches = await libraryCaches()
+  if (caches) {
+    // All of it is in memory: one pass, and the views showing it draw once.
+    for (const e of entries) {
+      if (e.userMeta)
+        continue
+      const stored = caches.userMeta.get(e.name)
+      if (stored)
+        e.userMeta = stored
+    }
+    return
+  }
   const todo = entries.filter(e => !e.userMeta && !noUserMeta.has(toRaw(e)))
   for (let i = 0; i < todo.length; i += BATCH) {
     await Promise.all(todo.slice(i, i + BATCH).map(async (e) => {
@@ -1050,6 +1114,12 @@ export async function hydrateLibrary(entries: VideoEntry[], stamp: number) {
   if (stamp === hydratedStamp || !entries.length)
     return
   hydratedStamp = stamp
+  const took = stopwatch()
   await loadUserMeta(entries)
-  void loadDurations(entries)
+  const metaMs = took()
+  // Remembered lengths go on at once (before its first wait); the rest are read from the files behind.
+  const lengths = loadDurations(entries)
+  const missing = entries.reduce((k, e) => k + (e.duration === null ? 1 : 0), 0)
+  noteHydrate(metaMs, entries.length - missing, missing)
+  void lengths
 }

@@ -202,6 +202,7 @@ export type ShellAction
     | 'queue' | 'library-panel' | 'device' | 'shuffle' | 'repeat' | 'palette'
     | 'edge' | 'edge-release' | 'intensity-up' | 'intensity-down' | 'next-peak' | 'finish' | 'came'
     | 'tap-tempo' | 'tap-clear' | 'record'
+    | 'ban-clip' | 'ban-video'
 
 export type PlayerAction
   = | 'play-pause' | 'seek-back' | 'seek-forward' | 'seek-back-far' | 'seek-forward-far'
@@ -325,6 +326,8 @@ export const HOTKEY_GROUPS: HotkeyGroup[] = [
       shell('record', 'Record what the device does; again to stop', 'Shift+KeyC'),
       shell('tap-tempo', 'Tap tempo — tap on the beat a few times; once to put the beat back', 'KeyT'),
       shell('tap-clear', 'Forget the tapped tempo', 'Shift+KeyT'),
+      shell('ban-clip', 'Never use this clip in programmes — while a highlight reel plays', 'KeyX'),
+      shell('ban-video', 'Never use this video in programmes — while a programme plays', 'Shift+KeyX'),
     ],
   },
   {

@@ -2,8 +2,10 @@
 import type { Corner } from '~/lib/emuPlacement'
 import type { FloatingPlace, FloatingSpec } from '~/lib/floatingPlace'
 import type { FloatingId } from '~/lib/views'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
+import UiPopover from '~/components/ui/UiPopover.vue'
+import UiSlider from '~/components/ui/UiSlider.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { cornerPosition, nearestCorner } from '~/lib/emuPlacement'
 import {
@@ -13,8 +15,11 @@ import {
   firstPlace,
   FLOATING_BAR,
   FLOATING_BAR_PHONE,
+  FLOATING_OPACITY_MIN,
+  floatingOpacity,
   floatingPlaces,
   frontWindow,
+  opacityPeek,
   phoneSize,
   resizeBy,
   specSize,
@@ -40,6 +45,13 @@ import { useUiStore } from '~/stores/uiStore'
  * the top of the window while the pointer is over it (on a phone, for a few
  * seconds after a tap), and the window is all picture.
  *
+ * It can be made see-through (its place's `opacity`, 40% at the faintest),
+ * for something to glance at over a video. It is solid again whenever it is
+ * being used: pointed at, focused, dragged, resized, or just tapped on a
+ * phone. A desktop's bar has the slider; a window with a better place for it
+ * (Kerfus, in his popover) turns that off and sets it itself
+ * (setFloatingOpacity).
+ *
  * Closing from the bar plays the exit animation first and only then closes it
  * in the shell, which unmounts it.
  *
@@ -64,6 +76,8 @@ const props = withDefaults(defineProps<{
   /** On a phone: the corner it first sits in, and its width there. */
   phoneCorner?: Corner
   phoneWidth?: number
+  /** The bar's own opacity slider (desktop). Off for a window that offers it elsewhere. */
+  opacityControl?: boolean
 }>(), {
   icon: 'i-carbon-application',
   size: () => ({ w: 280, h: 200 }),
@@ -71,6 +85,7 @@ const props = withDefaults(defineProps<{
   corner: 'tr',
   phoneCorner: 'tl',
   phoneWidth: 180,
+  opacityControl: true,
 })
 
 defineSlots<{
@@ -109,6 +124,23 @@ function save(patch: Partial<FloatingPlace>) {
 const bare = computed(() => place.value.bare)
 /** The bar's height where it takes room: none while hidden (it shows over the picture). */
 const barRoom = computed(() => (bare.value ? 0 : phone.value ? FLOATING_BAR_PHONE : FLOATING_BAR))
+
+// ─── See-through ──────────────────────────────────────────────────────────────
+/** 1 is solid. Only ever applied while the window is left alone (the styles below). */
+const opacity = computed(() => floatingOpacity(place.value.opacity))
+const opacityOpen = ref(false)
+function setOpacity(percent: number) {
+  const o = floatingOpacity(percent / 100)
+  const { opacity: _was, ...rest } = place.value
+  places.value = { ...places.value, [props.id]: o < 1 ? { ...rest, opacity: o } : rest }
+}
+// While its slider is open the window shows the opacity being set, focus or not.
+watch(opacityOpen, (open) => {
+  if (open)
+    opacityPeek.value = props.id
+  else if (opacityPeek.value === props.id)
+    opacityPeek.value = null
+})
 
 /** Bumped on rotation and resizes, so the stage is measured again. */
 const areaTick = ref(0)
@@ -233,6 +265,9 @@ function reveal() {
 
 function onDown(e: PointerEvent) {
   frontWindow.value = props.id
+  // A finger has no hover: a tap makes a see-through window solid for a while.
+  if (opacity.value < 1 && (phone.value || e.pointerType === 'touch'))
+    reveal()
   if (!phone.value)
     return
   if (bare.value)
@@ -331,6 +366,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   if (revealTimer)
     clearTimeout(revealTimer)
+  if (opacityPeek.value === props.id)
+    opacityPeek.value = null
 })
 
 // ─── Open / close ─────────────────────────────────────────────────────────────
@@ -359,10 +396,13 @@ function afterLeave() {
         phone ? (frontWindow === id ? 'z-[621]' : 'z-[620]') : (frontWindow === id ? 'z-[701]' : 'z-[700]'),
         bare ? 'is-bare' : '',
         bare && (revealed || gesture) ? 'is-revealed' : '',
+        opacity < 1 ? 'is-dim' : '',
+        revealed || gesture ? 'is-opaque' : '',
+        opacityPeek === id ? 'is-peek' : '',
         phone ? 'is-phone' : '',
         phone && !gesture ? 'is-snapping' : '',
       ]"
-      :style="box"
+      :style="{ ...box, '--fw-opacity': opacity }"
       role="dialog"
       :aria-label="title"
       @pointerdown.capture="onDown"
@@ -389,6 +429,24 @@ function afterLeave() {
         <span v-else class="text-fg font-semibold min-w-0 truncate" :class="phone ? 'text-[13px]' : 'text-[12.5px]'">{{ title }}</span>
         <div class="ml-auto flex gap-0.5 cursor-default items-center" @pointerdown.stop @dblclick.stop>
           <slot name="controls" :phone="phone" :bare="bare" />
+          <UiPopover v-if="opacityControl && !phone" v-model:open="opacityOpen" placement="bottom" align="end" width="216px">
+            <template #trigger="{ toggle, open }">
+              <UiIconButton icon="i-carbon-opacity" label="Opacity" size="xs" tip="bottom" :active="open" @click="toggle" />
+            </template>
+            <div class="p-1">
+              <UiSlider
+                :model-value="Math.round(opacity * 100)"
+                label="Window opacity"
+                :min="FLOATING_OPACITY_MIN * 100"
+                :max="100"
+                :step="5"
+                unit="%"
+                :reset="100"
+                hint="Solid again while you point at it"
+                @update:model-value="setOpacity"
+              />
+            </div>
+          </UiPopover>
           <UiIconButton
             :icon="bare ? 'i-carbon-open-panel-filled-top' : 'i-carbon-open-panel-top'"
             :label="bare ? 'Show the title bar' : 'Hide the title bar'"
@@ -429,6 +487,14 @@ function afterLeave() {
 <style scoped>
 .fw-window {
   transform-origin: top left;
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+/* ── See-through while left alone; solid the moment it is used. Not while it
+   opens or closes: those fade it themselves. ── */
+.fw-window.is-dim:not(:hover, :focus-within, .is-opaque, .fw-enter-from, .fw-leave-active),
+.fw-window.is-dim.is-peek:not(.fw-enter-from, .fw-leave-active) {
+  opacity: var(--fw-opacity, 1);
 }
 
 /* ── Without its title bar: the bar and the grip show while it's pointed at ── */
@@ -494,6 +560,7 @@ function afterLeave() {
 }
 .fw-window.is-snapping {
   transition:
+    opacity var(--dur) var(--ease-out),
     left var(--dur) var(--ease-out),
     top var(--dur) var(--ease-out);
 }

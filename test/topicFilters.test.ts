@@ -98,6 +98,17 @@ describe('topic filters', () => {
     expect(Object.fromEntries(facetCounts(marked, noFilters(), 'downloaded').map(x => [x.value, x.count]))).toEqual({ 'downloaded': 2, 'not downloaded': 1 })
   })
 
+  it('the library field splits topics into those with a video in the library and the rest', () => {
+    const marked = [{ ...rec(1), inLibrary: true }, rec(2), { ...rec(3, { downloaded: true }), inLibrary: false }]
+    expect(ids(filterTopics(marked, pick({ library: ['in library'] })))).toEqual([1])
+    expect(ids(filterTopics(marked, pick({ library: ['not in library'] })))).toEqual([2, 3])
+    expect(Object.fromEntries(facetCounts(marked, noFilters(), 'library').map(x => [x.value, x.count]))).toEqual({ 'in library': 1, 'not in library': 2 })
+    expect(activeFields(pick({ library: ['not in library'] }))).toEqual(['library'])
+    // Stored picks: only the two values are kept, and filters saved before the field existed read as none.
+    expect(parseFilters({ library: ['in library', 'nonsense'] }).library).toEqual(['in library'])
+    expect(parseFilters({ downloaded: ['downloaded'] }).library).toEqual([])
+  })
+
   it('toggling a value picks it and then takes it off again', () => {
     const on = toggleValue(noFilters(), 'tags', 'solo')
     expect(on.tags).toEqual(['solo'])

@@ -18,12 +18,18 @@ const props = defineProps<{ f: ReturnType<typeof useTopicFilters>, count?: 'load
 function nameOf(field: PickField, value: string): string {
   if (field === 'status')
     return STATUS_LABELS[value as keyof typeof STATUS_LABELS] ?? value
-  if (field === 'downloaded')
+  if (field === 'downloaded' || field === 'library')
     return value.charAt(0).toUpperCase() + value.slice(1)
   const label = props.f.facets(field).find(x => x.value === value)?.label ?? value
   return field === 'categories' ? categoryLabel(label) : label
 }
-const chips = computed(() => filterChips(props.f.filters.value, nameOf))
+/** The Library picks are chips made here, after Downloaded: filterChips.ts lists the fields it was written for. */
+const chips = computed(() => {
+  const out = filterChips(props.f.filters.value, nameOf)
+  const mine = props.f.filters.value.library.map(value => ({ key: `library:${value}`, text: nameOf('library', value), action: { kind: 'pick' as const, field: 'library' as const, value } }))
+  const at = out.findLastIndex(c => c.action.kind === 'pick' && (c.action.field === 'status' || c.action.field === 'downloaded')) + 1
+  return [...out.slice(0, at), ...mine, ...out.slice(at)]
+})
 
 function remove(a: ChipAction) {
   if (a.kind === 'pick')

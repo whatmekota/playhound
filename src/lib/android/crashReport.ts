@@ -15,6 +15,7 @@ import { registerPlugin } from '@capacitor/core'
 import { KEYS } from '../persist'
 import { PhApp } from './app'
 import { layoutLog } from './layoutLog'
+import { formatLoads } from './loadLog'
 
 interface PhCrashPlugin {
   status: () => Promise<{ unseen: boolean }>
@@ -174,6 +175,9 @@ export async function buildCrashReport(): Promise<string> {
     '',
     '== Where the page sits (newest last) ==',
     layoutLog().trim() || '(none)',
+    '',
+    '== Library loads this run (newest last; counts and times only) ==',
+    formatLoads(),
   ].join('\n')
 }
 

@@ -7,7 +7,8 @@
  *
  * An audio file is only worth listing with a script: a library folder that
  * also holds someone's music collection should not fill up with every song
- * in it. A video is listed either way, as it always was.
+ * in it. A video is listed either way, as it always was. Settings → Library
+ * has "List audio files without a script" for a folder of audio alone.
  *
  * Vue-free so it is unit tested directly.
  */
@@ -39,7 +40,7 @@ export const isImageName = (name: string) => IMAGE_EXT.test(name)
 export function whyNothingListed(names: readonly string[]): string {
   const pictures = names.filter(isImageName).length
   if (names.some(isAudioName))
-    return 'Its audio files have no script next to them, and an audio file is only listed with one.'
+    return 'Its audio files have no script next to them, and an audio file is only listed with one. Settings → Library can list them anyway.'
   if (pictures)
     return `It has ${pictures === 1 ? 'a picture' : `${pictures} pictures`} and no videos. Pictures go in the Slideshow.`
   return 'The library lists videos, and audio files with a script next to them. Pictures go in the Slideshow.'
@@ -141,13 +142,19 @@ export function scriptMapOf(files: readonly File[]): Map<string, File> {
   return map
 }
 
-/** Whether a scan lists this file: every video, and audio files that have a script. */
-export function isListed(name: string, scripts: ReadonlyMap<string, File>): boolean {
+/**
+ * Whether a scan lists this file: every video, and audio files that have a
+ * script. With `allAudio` (Settings → Library, "List audio files without a
+ * script"), every audio file too.
+ */
+export function isListed(name: string, scripts: ReadonlyMap<string, File>, allAudio = false): boolean {
   const kind = mediaKindOf(name)
   if (kind === 'video')
     return true
   if (kind !== 'audio')
     return false
+  if (allAudio)
+    return true
   return keysStartingWith(scripts, pairingBase(name)).some(key => key.endsWith(SCRIPT_SUFFIX))
 }
 

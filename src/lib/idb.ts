@@ -1,5 +1,6 @@
 import type { SavedTweaks } from './scriptTweaks'
 import type { TopicRecord } from './topicIndex'
+import { storeChanged } from './storeChanges'
 
 /**
  * Tiny IndexedDB wrapper for caching thumbnails and folder metadata.
@@ -85,6 +86,7 @@ function openDB(): Promise<IDBDatabase> {
 export function deleteDatabase(): Promise<void> {
   db?.close()
   db = null
+  storeChanged('*', null)
   return new Promise((resolve) => {
     const req = indexedDB.deleteDatabase(DB_NAME)
     req.onsuccess = () => resolve()
@@ -137,6 +139,24 @@ export async function idbSet(store: string, key: string, value: unknown): Promis
   })
 }
 
+/** Every record whose key starts with `prefix`, as [key, value], in one transaction. */
+export async function idbGetRange<T>(store: string, prefix: string): Promise<[string, T][]> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const range = prefix ? IDBKeyRange.bound(prefix, `${prefix}\uFFFF`) : undefined
+    const os = db!.transaction(store, 'readonly').objectStore(store)
+    const keysReq = os.getAllKeys(range)
+    const valsReq = os.getAll(range)
+    valsReq.onsuccess = () => {
+      const keys = keysReq.result ?? []
+      const vals = valsReq.result ?? []
+      resolve(keys.map((k, i) => [String(k), vals[i] as T]))
+    }
+    valsReq.onerror = () => reject(valsReq.error)
+    keysReq.onerror = () => reject(keysReq.error)
+  })
+}
+
 /** Every key in a store. */
 async function idbKeys(store: string): Promise<string[]> {
   await openDB()
@@ -186,6 +206,8 @@ export const metaDb = {
   get: <T>(key: string) => idbGet<T>('meta', key),
   set: (key: string, value: unknown) => idbSet('meta', key, value),
   del: (key: string) => idbDel('meta', key),
+  /** Every record whose key starts with `prefix` ("dur:"), in one transaction. */
+  range: <T = unknown>(prefix: string) => idbGetRange<T>('meta', prefix),
 }
 
 export const handleDb = {
@@ -268,6 +290,14 @@ export interface VideoMeta {
 export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries', 'topics', 'traces'] as const
 export type BackupStore = typeof BACKUP_STORES[number]
 
+/**
+ * Keys in `meta` that stay on this device: the Android app's saved library
+ * listings (lib/android/snapshot), which are addresses of files on this
+ * phone and mean nothing anywhere else. Not counted, exported or restored.
+ */
+const LOCAL_META = 'libsnap:'
+const isLocal = (name: BackupStore, key: unknown) => name === 'meta' && String(key).startsWith(LOCAL_META)
+
 export async function exportStore(name: BackupStore): Promise<[string, unknown][]> {
   await openDB()
   return new Promise((resolve, reject) => {
@@ -277,7 +307,8 @@ export async function exportStore(name: BackupStore): Promise<[string, unknown][
     valsReq.onsuccess = () => {
       const keys = keysReq.result ?? []
       const vals = valsReq.result ?? []
-      resolve(keys.map((k, i) => [String(k), vals[i]]))
+      const all: [string, unknown][] = keys.map((k, i) => [String(k), vals[i]])
+      resolve(name === 'meta' ? all.filter(([k]) => !isLocal(name, k)) : all)
     }
     valsReq.onerror = () => reject(new Error(`IndexedDB read failed: ${name}`))
   })
@@ -286,8 +317,16 @@ export async function exportStore(name: BackupStore): Promise<[string, unknown][
 export async function countStore(name: BackupStore): Promise<number> {
   await openDB()
   return new Promise((resolve, reject) => {
-    const req = db!.transaction(name, 'readonly').objectStore(name).count()
-    req.onsuccess = () => resolve(req.result)
+    const store = db!.transaction(name, 'readonly').objectStore(name)
+    const req = store.count()
+    // Counted in the same transaction, so the two belong together.
+    const localReq = name === 'meta' ? store.count(IDBKeyRange.bound(LOCAL_META, `${LOCAL_META}\uFFFF`)) : null
+    req.onsuccess = () => {
+      if (!localReq)
+        resolve(req.result)
+    }
+    if (localReq)
+      localReq.onsuccess = () => resolve(Math.max(0, req.result - localReq.result))
     req.onerror = () => reject(new Error(`IndexedDB count failed: ${name}`))
   })
 }
@@ -333,6 +372,8 @@ export async function importStore(name: BackupStore, records: [string, unknown][
     const tr = db!.transaction(name, 'readwrite')
     const store = tr.objectStore(name)
     for (const [k, v] of records) {
+      if (isLocal(name, k))
+        continue
       if (name !== 'topics') {
         store.put(v, k)
         continue
@@ -346,7 +387,10 @@ export async function importStore(name: BackupStore, records: [string, unknown][
         store.put(here ? restoreTopic(here, incoming) : incoming, key)
       }
     }
-    tr.oncomplete = () => resolve()
+    tr.oncomplete = () => {
+      storeChanged(name, null)
+      resolve()
+    }
     tr.onerror = () => reject(new Error(`IndexedDB write failed: ${name}`))
     tr.onabort = () => reject(new Error(`IndexedDB write failed: ${name}`))
   })
@@ -392,8 +436,10 @@ export const summaryDb = {
 
 export const videoMetaDb = {
   get: (filename: string) => idbGet<VideoMeta>('vidmeta', filename),
-  set: (filename: string, value: VideoMeta) => idbSet('vidmeta', filename, value),
-  del: (filename: string) => idbDel('vidmeta', filename),
+  set: (filename: string, value: VideoMeta) => idbSet('vidmeta', filename, value).then(() => storeChanged('vidmeta', filename, value)),
+  del: (filename: string) => idbDel('vidmeta', filename).then(() => storeChanged('vidmeta', filename, undefined)),
+  /** Every video's saved info, as [file name, info], in one transaction. */
+  all: () => idbGetRange<VideoMeta>('vidmeta', ''),
 }
 
 /** A scrub preview strip: frames packed into one JPEG sprite sheet. */

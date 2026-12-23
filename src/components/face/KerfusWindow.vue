@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import type { KerfusColor } from '~/lib/kerfus'
 import { useDevicePixelRatio, useElementSize } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
+import KerfusLookControls from '~/components/face/KerfusLookControls.vue'
+import KerfusMoodControls from '~/components/face/KerfusMoodControls.vue'
 import FloatingPanel from '~/components/shell/FloatingPanel.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
-import UiSwitch from '~/components/ui/UiSwitch.vue'
+import UiSlider from '~/components/ui/UiSlider.vue'
+import UiTabs from '~/components/ui/UiTabs.vue'
 import { useFaceLink } from '~/composables/useFaceLink'
 import { faceScreenSettings, useFaceFeed } from '~/composables/useFaceScreen'
-import { KERFUS_COLORS } from '~/lib/kerfus'
+import { FLOATING_OPACITY_MIN, floatingOpacity, floatingPlaces, opacityPeek, setFloatingOpacity } from '~/lib/floatingPlace'
+import { LED_MIN_PX, resolveInk } from '~/lib/kerfusLook'
 
 /**
  * Kerfus floating over any view, in a corner like a streamer's camera: the
  * same face as the /face window on a second monitor, fed the same way (over
  * the face channel, useFaceFeed), so it shows the same frames and rules'
- * lines. Its colour and the dot-matrix look are the screen face's settings,
- * shared with the Face panel and the face window; they're here too because
- * the Android app has no Face panel.
+ * lines. His look and his mood are the screen face's settings, shared with
+ * the Face panel and the face window; they're all here too, in the bar's
+ * popover, because the Android app has no Face panel.
  *
  * It opens without a title bar, all face; pointing at it brings the bar back.
  */
@@ -26,21 +29,39 @@ import { KERFUS_COLORS } from '~/lib/kerfus'
 // asking again costs nothing, so this window works wherever it's mounted.
 useFaceLink()
 const cfg = faceScreenSettings()
-const { msg, edging, connected, line } = useFaceFeed({ inline: true })
-const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
+const ink = computed(() => resolveInk(cfg.value))
+const { msg, edging, celebrate, connected, line } = useFaceFeed({ inline: true })
+
+const TABS = [{ value: 'look' as const, label: 'Look' }, { value: 'mood' as const, label: 'Mood' }]
+const tab = ref<'look' | 'mood'>('look')
+
+// The window's opacity is the floating window's own (FloatingPanel), set from
+// here because a phone's title bar has no room for one more button. While the
+// slider is under the pointer the window shows what is being set.
+const places = floatingPlaces()
+const opacity = computed(() => floatingOpacity(places.value.kerfus?.opacity))
+const popOpen = ref(false)
+function peek(on: boolean) {
+  if (on)
+    opacityPeek.value = 'kerfus'
+  else if (opacityPeek.value === 'kerfus')
+    opacityPeek.value = null
+}
+watch(popOpen, open => !open && peek(false))
+onBeforeUnmount(() => peek(false))
 
 /**
- * The dot matrix needs room: 160 dots across, so with fewer than about two
- * and a half screen pixels a dot it only shimmers. Counted in the screen's
+ * The dot matrix needs room: 160 dots across at the normal dot size, so with
+ * fewer than about two and a half screen pixels a dot it only shimmers (the
+ * width that takes is LED_MIN_PX, by dot size). Counted in the screen's
  * own pixels, not CSS ones: a phone fits three or so in each CSS pixel, so a
  * window across its width has plenty (in CSS pixels it never got there).
  * Smaller than this, the lines are drawn plain.
  */
-const LED_MIN_PX = 400
 const screen = ref<HTMLElement | null>(null)
-const { width } = useElementSize(screen)
+const { width, height } = useElementSize(screen)
 const pixelRatio = useDevicePixelRatio().pixelRatio
-const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= LED_MIN_PX)
+const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= (LED_MIN_PX[cfg.value.dot] ?? LED_MIN_PX.normal))
 </script>
 
 <template>
@@ -54,38 +75,41 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
     corner="tr"
     phone-corner="tl"
     :phone-width="168"
+    :opacity-control="false"
   >
     <template #controls="{ phone }">
-      <UiPopover placement="bottom" align="end" width="232px">
+      <!-- Opens under the window, not over it: he stays in view while his look is changed -->
+      <UiPopover v-model:open="popOpen" placement="bottom" align="end" width="264px" :offset="Math.round(height) + 10" flush>
         <template #trigger="{ toggle, open }">
-          <UiIconButton icon="i-carbon-color-palette" label="Colour and look" :size="phone ? 'lg' : 'xs'" tip="bottom" :active="open" @click="toggle" />
+          <UiIconButton icon="i-carbon-color-palette" label="Look and mood" :size="phone ? 'lg' : 'xs'" tip="bottom" :active="open" @click="toggle" />
         </template>
-        <div class="p-1 flex flex-col gap-3">
-          <div class="flex gap-2 items-center" role="radiogroup" aria-label="Colour">
-            <span class="text-[12px] text-fg-muted mr-auto">Colour</span>
-            <button
-              v-for="[name, hex] in COLORS"
-              :key="name"
-              v-tip="name"
-              type="button"
-              role="radio"
-              :aria-checked="cfg.color === name"
-              :aria-label="name"
-              class="focusable rounded-full h-5 w-5 transition-shadow"
-              :class="cfg.color === name ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface-850' : 'opacity-70 hover:opacity-100'"
-              :style="{ background: hex }"
-              @click="cfg.color = name"
+        <UiTabs v-model="tab" :tabs="TABS" class="px-1.5" />
+        <div v-if="tab === 'mood'" class="kw-pop p-3 scroll-y">
+          <KerfusMoodControls />
+        </div>
+        <div v-else class="kw-pop p-3 scroll-y flex flex-col gap-3">
+          <div @pointerenter="peek(true)" @pointerleave="peek(false)" @focusin="peek(true)" @focusout="peek(false)">
+            <UiSlider
+              :model-value="Math.round(opacity * 100)"
+              label="Window opacity"
+              :min="FLOATING_OPACITY_MIN * 100"
+              :max="100"
+              :step="5"
+              unit="%"
+              :reset="100"
+              hint="Solid again while you point at him"
+              @update:model-value="setFloatingOpacity('kerfus', $event / 100)"
             />
           </div>
-          <UiSwitch v-model="cfg.led" size="sm" label="Dot-matrix look" hint="Like the robot's screen, once the window is big enough" />
+          <KerfusLookControls />
         </div>
       </UiPopover>
     </template>
 
     <div ref="screen" class="kw-screen">
-      <KerfusFace class="kw-face" :msg="connected ? msg : null" :edging="connected && edging" :color="cfg.color" :led="led" />
+      <KerfusFace class="kw-face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="led" :glow="cfg.glow" :look="cfg" />
       <Transition name="kw-line">
-        <p v-if="line" :key="line" class="kw-line" :style="{ color: KERFUS_COLORS[cfg.color] }">
+        <p v-if="line && cfg.lines" :key="line" class="kw-line" :style="{ color: ink }">
           {{ line }}
         </p>
       </Transition>
@@ -103,6 +127,10 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
   background: #000;
   container-type: size;
   user-select: none;
+}
+/* The popover: everything the Face panel offers, in a window that may be on a phone. */
+.kw-pop {
+  max-height: min(60vh, 420px);
 }
 .kw-face {
   width: min(92cqw, calc(84cqh * 320 / 140));
