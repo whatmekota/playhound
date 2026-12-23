@@ -1,15 +1,13 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { ShellAction } from '~/lib/hotkeys'
 import { useWindowSize } from '@vueuse/core'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import OsrEmulator from '~/components/device/OsrEmulator.vue'
 import ScriptEditor from '~/components/editor/ScriptEditor.vue'
 import UnsavedEditsModal from '~/components/editor/UnsavedEditsModal.vue'
 import KerfusWindow from '~/components/face/KerfusWindow.vue'
 import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
-import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
-import ConvertModal from '~/components/library/ConvertModal.vue'
-import DeleteScriptsModal from '~/components/library/DeleteScriptsModal.vue'
 import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
@@ -20,21 +18,16 @@ import PopoutCard from '~/components/player/PopoutCard.vue'
 import VideoPlayer from '~/components/player/VideoPlayer.vue'
 import PluginFloatings from '~/components/plugins/PluginFloatings.vue'
 import PluginOverlays from '~/components/plugins/PluginOverlays.vue'
-import ShareCardModal from '~/components/share/ShareCardModal.vue'
 import AppNav from '~/components/shell/AppNav.vue'
 import CommandPalette from '~/components/shell/CommandPalette.vue'
 import CrashBanner from '~/components/shell/CrashBanner.vue'
-import DownloadsModal from '~/components/shell/DownloadsModal.vue'
 import InspectorDrawer from '~/components/shell/InspectorDrawer.vue'
 import InspectorRail from '~/components/shell/InspectorRail.vue'
 import LockScreen from '~/components/shell/LockScreen.vue'
 import MobileNav from '~/components/shell/MobileNav.vue'
 import PanicCover from '~/components/shell/PanicCover.vue'
 import PartySplash from '~/components/shell/PartySplash.vue'
-import PlayLinkModal from '~/components/shell/PlayLinkModal.vue'
 import RecordingSheet from '~/components/shell/RecordingSheet.vue'
-import SettingsModal from '~/components/shell/SettingsModal.vue'
-import ShortcutsModal from '~/components/shell/ShortcutsModal.vue'
 import SplashScreen from '~/components/shell/SplashScreen.vue'
 import TitleBar from '~/components/shell/TitleBar.vue'
 import ToastHost from '~/components/shell/ToastHost.vue'
@@ -83,7 +76,7 @@ import { videoStripHeight } from '~/lib/phonePanel'
 import { isAndroidApp } from '~/lib/platform'
 import { setupPending } from '~/lib/setup'
 import { isSubtitleName } from '~/lib/subtitles'
-import { VIEW_COMPONENTS } from '~/lib/viewComponents'
+import { preloadLazyViews, VIEW_COMPONENTS } from '~/lib/viewComponents'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
@@ -114,6 +107,36 @@ const AndroidDevices = isAndroidApp ? defineAsyncComponent(() => import('~/compo
 // The first-run setup: its own chunk, loaded only on a fresh install's first
 // start or when Settings runs it again.
 const SetupModal = defineAsyncComponent(() => import('~/components/setup/SetupModal.vue'))
+
+// The dialogs that open now and then: out of the main chunk, and fetched once
+// the page is up. All the dialogs are then mounted together, closed and in
+// the order of the template (which decides which lies over which), so each
+// opens with its transition and hears its own "opened".
+const DIALOGS = {
+  BulkInfoModal: () => import('~/components/library/BulkInfoModal.vue'),
+  ConvertModal: () => import('~/components/library/ConvertModal.vue'),
+  DeleteScriptsModal: () => import('~/components/library/DeleteScriptsModal.vue'),
+  ShareCardModal: () => import('~/components/share/ShareCardModal.vue'),
+  DownloadsModal: () => import('~/components/shell/DownloadsModal.vue'),
+  PlayLinkModal: () => import('~/components/shell/PlayLinkModal.vue'),
+  SettingsModal: () => import('~/components/shell/SettingsModal.vue'),
+  ShortcutsModal: () => import('~/components/shell/ShortcutsModal.vue'),
+}
+const lazyDialogs = shallowRef<Partial<Record<keyof typeof DIALOGS, Component>> | null>(null)
+onMounted(async () => {
+  const loaded = await Promise.all(Object.entries(DIALOGS).map(async ([name, load]) => {
+    // One that did not arrive (the web build, offline) is left out; the rest still mount.
+    const component = await load().then(m => m.default as Component, () => undefined)
+    return [name, component] as const
+  }))
+  lazyDialogs.value = Object.fromEntries(loaded.filter(([, c]) => c))
+})
+// The views and panels that load when first opened: fetched ahead, at a quiet
+// moment, so the first opening does not wait for them.
+onMounted(() => {
+  const idle: (fn: () => void) => void = window.requestIdleCallback ? fn => window.requestIdleCallback(fn, { timeout: 4000 }) : fn => setTimeout(fn, 2000)
+  idle(preloadLazyViews)
+})
 
 const ui = useUiStore()
 const player = usePlayerStore()
@@ -779,19 +802,19 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 
     <ToastHost />
     <CommandPalette @open-file="openSingleVideo" />
-    <ShortcutsModal />
-    <SettingsModal />
+    <component :is="lazyDialogs.ShortcutsModal" v-if="lazyDialogs?.ShortcutsModal" />
+    <component :is="lazyDialogs.SettingsModal" v-if="lazyDialogs?.SettingsModal" />
     <SetupModal v-if="setupMounted" />
-    <PlayLinkModal />
-    <DownloadsModal />
-    <RecordingSheet />
-    <UnsavedEditsModal />
-    <ShareCardModal />
-    <ConvertModal />
-    <BulkInfoModal />
-    <DeleteScriptsModal />
+    <component :is="lazyDialogs.PlayLinkModal" v-if="lazyDialogs?.PlayLinkModal" />
+    <component :is="lazyDialogs.DownloadsModal" v-if="lazyDialogs?.DownloadsModal" />
+    <RecordingSheet v-if="lazyDialogs" />
+    <UnsavedEditsModal v-if="lazyDialogs" />
+    <component :is="lazyDialogs.ShareCardModal" v-if="lazyDialogs?.ShareCardModal" />
+    <component :is="lazyDialogs.ConvertModal" v-if="lazyDialogs?.ConvertModal" />
+    <component :is="lazyDialogs.BulkInfoModal" v-if="lazyDialogs?.BulkInfoModal" />
+    <component :is="lazyDialogs.DeleteScriptsModal" v-if="lazyDialogs?.DeleteScriptsModal" />
     <!-- After the other dialogs, so it opens over one a plugin was clicked in. -->
-    <PluginBlockPrompt />
+    <PluginBlockPrompt v-if="lazyDialogs" />
 
     <!-- Floating windows over whichever view is open -->
     <OsrEmulator v-if="ui.isFloatingOpen('emulator')" />

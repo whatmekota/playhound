@@ -1,31 +1,50 @@
 import type { Component } from 'vue'
 import type { InspectorId, ViewId } from './views'
-import BackupInspector from '~/components/inspectors/BackupInspector.vue'
-import BinauralInspector from '~/components/inspectors/BinauralInspector.vue'
-import BookmarksInspector from '~/components/inspectors/BookmarksInspector.vue'
+import { defineAsyncComponent } from 'vue'
 import DeviceInspector from '~/components/inspectors/DeviceInspector.vue'
-import DirectorInspector from '~/components/inspectors/DirectorInspector.vue'
-import FaceInspector from '~/components/inspectors/FaceInspector.vue'
-import HeadsetInspector from '~/components/inspectors/HeadsetInspector.vue'
-import HypnoInspector from '~/components/inspectors/HypnoInspector.vue'
-import LibraryInspector from '~/components/inspectors/LibraryInspector.vue'
 import MotionInspector from '~/components/inspectors/MotionInspector.vue'
-import PlaylistsInspector from '~/components/inspectors/PlaylistsInspector.vue'
-import PluginsInspector from '~/components/inspectors/PluginsInspector.vue'
-import ProgrammeInspector from '~/components/inspectors/ProgrammeInspector.vue'
 import QueueInspector from '~/components/inspectors/QueueInspector.vue'
-import RemoteInspector from '~/components/inspectors/RemoteInspector.vue'
-import RulesInspector from '~/components/inspectors/RulesInspector.vue'
 import ScriptsInspector from '~/components/inspectors/ScriptsInspector.vue'
-import ClipsView from '~/components/views/ClipsView.vue'
 import EroScriptsView from '~/components/views/EroScriptsView.vue'
 import LibraryView from '~/components/views/LibraryView.vue'
-import MediaWallView from '~/components/views/MediaWallView.vue'
 import OrganizerView from '~/components/views/OrganizerView.vue'
 import PlaylistsView from '~/components/views/PlaylistsView.vue'
 import PluginStageView from '~/components/views/PluginStageView.vue'
-import SlideshowView from '~/components/views/SlideshowView.vue'
-import StatsView from '~/components/views/StatsView.vue'
+
+/**
+ * The views and panels that are not where most sessions start: each its own
+ * chunk, loaded when first opened (the shell fetches them ahead at a quiet
+ * moment: preloadLazyViews). The four kept-alive views, the Device, Motion,
+ * Scripts and Queue panels and a plugin's page stay in the main chunk.
+ */
+const loaders: (() => Promise<unknown>)[] = []
+function lazy<T extends Component>(load: () => Promise<{ default: T }>): Component {
+  loaders.push(load)
+  return defineAsyncComponent(load)
+}
+const BackupInspector = lazy(() => import('~/components/inspectors/BackupInspector.vue'))
+const BinauralInspector = lazy(() => import('~/components/inspectors/BinauralInspector.vue'))
+const BookmarksInspector = lazy(() => import('~/components/inspectors/BookmarksInspector.vue'))
+const DirectorInspector = lazy(() => import('~/components/inspectors/DirectorInspector.vue'))
+const FaceInspector = lazy(() => import('~/components/inspectors/FaceInspector.vue'))
+const HeadsetInspector = lazy(() => import('~/components/inspectors/HeadsetInspector.vue'))
+const HypnoInspector = lazy(() => import('~/components/inspectors/HypnoInspector.vue'))
+const LibraryInspector = lazy(() => import('~/components/inspectors/LibraryInspector.vue'))
+const PlaylistsInspector = lazy(() => import('~/components/inspectors/PlaylistsInspector.vue'))
+const PluginsInspector = lazy(() => import('~/components/inspectors/PluginsInspector.vue'))
+const ProgrammeInspector = lazy(() => import('~/components/inspectors/ProgrammeInspector.vue'))
+const RemoteInspector = lazy(() => import('~/components/inspectors/RemoteInspector.vue'))
+const RulesInspector = lazy(() => import('~/components/inspectors/RulesInspector.vue'))
+const ClipsView = lazy(() => import('~/components/views/ClipsView.vue'))
+const MediaWallView = lazy(() => import('~/components/views/MediaWallView.vue'))
+const SlideshowView = lazy(() => import('~/components/views/SlideshowView.vue'))
+const StatsView = lazy(() => import('~/components/views/StatsView.vue'))
+
+/** Fetch the lazy chunks now, so opening one later is immediate. A failure here is tried again on opening. */
+export function preloadLazyViews() {
+  for (const load of loaders)
+    void load().catch(() => {})
+}
 
 /**
  * Component for each registry id. Every one of these takes no props and emits
