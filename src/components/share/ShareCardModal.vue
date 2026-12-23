@@ -588,7 +588,7 @@ const sizeNote = computed(() => `${690} × ${Math.round((690 * size.value.h) / s
 
           <!-- Rows: which, and in what order. -->
           <div v-else-if="tab === 'rows'" class="gap-x-6 gap-y-3 grid grid-cols-1 md:grid-cols-[1fr_250px]">
-            <ul class="flex flex-col gap-1 min-w-0" aria-label="Rows, top to bottom">
+            <TransitionGroup tag="ul" name="t-list" class="flex flex-col gap-1 min-w-0 relative" aria-label="Rows, top to bottom">
               <li
                 v-for="(lane, i) in laneRows"
                 :key="lane.id"
@@ -603,7 +603,7 @@ const sizeNote = computed(() => `${690} × ${Math.round((690 * size.value.h) / s
                 <UiIconButton icon="i-carbon-chevron-down" label="Move down" size="xs" :disabled="i === laneRows.length - 1" @click="shiftLane(i, 1)" />
                 <UiSwitch :model-value="lane.on" size="sm" :disabled="!lane.has" class="ml-1" :aria-label="lane.label" @update:model-value="setLane(i, $event)" />
               </li>
-            </ul>
+            </TransitionGroup>
             <div class="flex flex-col gap-3 min-w-0">
               <div class="flex flex-col gap-1.5">
                 <span class="label">Other axes as</span>

@@ -295,7 +295,7 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
             @dragend="onDragEnd"
             @drop.prevent="onDragEnd"
           >
-            <span class="i-carbon-draggable text-[13px] text-fg-faint opacity-0 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
+            <span class="i-carbon-draggable text-[13px] text-fg-faint opacity-40 shrink-0 cursor-grab transition-opacity group-hover:opacity-100" />
             <span v-lazy-thumb="item.entry" class="rounded-[var(--radius-xs)] bg-surface-800 shrink-0 h-8 w-14 relative overflow-hidden">
               <img v-if="item.entry.thumbnailUrl" :src="item.entry.thumbnailUrl" alt="" class="h-full w-full animate-fade-in object-cover" draggable="false">
               <span class="play-hover text-white opacity-0 center transition-opacity inset-0 absolute group-hover:opacity-100">
@@ -406,8 +406,11 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
 .q-row.is-history:hover {
   opacity: 1;
 }
+/* The row in hand gets a ring, so it reads as the one being moved (no transform: the list
+   animates the others around it by transform, and the two would fight). */
 .q-row.is-dragging {
-  opacity: 0.35;
+  opacity: 0.6;
+  box-shadow: 0 0 0 1px var(--accent);
 }
 /* Over a thumbnail, so white on a dark scrim in every theme. */
 .play-hover {
