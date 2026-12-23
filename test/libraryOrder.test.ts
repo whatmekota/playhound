@@ -2,7 +2,9 @@ import type { SortKey } from '../src/lib/libraryQuery'
 import type { VideoEntry } from '../src/stores/libraryStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cachesNow } from '../src/lib/libraryCache'
 import { sortEntries } from '../src/lib/libraryQuery'
+import { storeChanged } from '../src/lib/storeChanges'
 import { hydrateLibrary } from '../src/lib/thumbs'
 import { useLibraryStore } from '../src/stores/libraryStore'
 
@@ -187,5 +189,61 @@ describe('library order and contents with warm caches (guard)', () => {
         orders[`${key} ${asc ? 'asc' : 'desc'}`] = sortEntries([...lib.videos], { key, asc }, summaryOf, tasteOf).map(v => v.path)
     }
     expect(orders).toMatchSnapshot('orders')
+  })
+})
+
+describe('reading the caches whole', () => {
+  it('has lengths, sizes, saved info and known scripts on the entries when the list shows, with no lookup per entry', async () => {
+    const files = fixture()
+    warmCaches(files)
+    const lib = useLibraryStore()
+    await lib.setFiles(files)
+    const zulu = lib.videos.find(v => v.name === 'Zulu.mp4')!
+    expect(zulu.duration).toBe(610.5)
+    expect([zulu.width, zulu.height]).toEqual([1920, 1080])
+    expect(zulu.userMeta).toEqual({ tags: ['pov'], rating: 4 })
+    expect(zulu.channels).toEqual(['L0'])
+    expect(lib.videos.find(v => v.name === 'Whisper.m4a')!.scriptType).toBe('merged')
+    expect(lib.videos.every(v => v.duration !== null)).toBe(true)
+    // Scripts never read are not waited for.
+    expect(lib.videos.find(v => v.name === 'Bravo.mkv')!.channels).toBeUndefined()
+
+    await hydrateLibrary(lib.videos, ++stamp)
+    await vi.waitFor(() => expect(lib.videos.find(v => v.name === 'Bravo.mkv')!.scriptType).toBe('merged'))
+    expect(db.gets).toEqual({ meta: 0, vidmeta: 0 })
+    // What was read from the two new scripts is remembered under the old key format.
+    const bravo = files.find(f => f.name === 'Bravo.funscript')!
+    expect(db.meta.get(`sniff:Bravo.funscript|${bravo.size}|7000`)).toMatchObject({ merged: true })
+  })
+
+  it('keeps its copy in step with what is written, and reads again after a restore', async () => {
+    const files = fixture()
+    warmCaches(files)
+    const lib = useLibraryStore()
+    await lib.setFiles(files)
+    const caches = cachesNow()!
+    expect(caches.userMeta.get('Gone.mp4')).toEqual({ tags: ['old'] })
+    expect(caches.dur.size).toBe(10)
+
+    // Saved info written anywhere in the app (lib/idb tells lib/storeChanges).
+    storeChanged('vidmeta', 'Delta.mp4', { tags: ['new'] })
+    storeChanged('vidmeta', 'Gone.mp4', undefined)
+    expect(caches.userMeta.get('Delta.mp4')).toEqual({ tags: ['new'] })
+    expect(caches.userMeta.has('Gone.mp4')).toBe(false)
+
+    // A file that changed is a new entry: it gets what was just written.
+    const delta = fixture().find(f => f.name === 'Delta.mp4')!
+    await lib.setFiles(files.map(f => (f.name === 'Delta.mp4' ? delta : f)))
+    expect(lib.videos.find(v => v.name === 'Delta.mp4')!.userMeta).toEqual({ tags: ['new'] })
+    expect(lib.videos.find(v => v.name === 'Zulu.mp4')!.duration).toBe(610.5)
+
+    // A backup restored over the store: the copy is dropped and read again.
+    db.vidmeta.set('Echo.mp4', { rating: 5 })
+    storeChanged('vidmeta', null)
+    expect(cachesNow()).toBeNull()
+    const echo = fixture().find(f => f.name === 'Echo.mp4')!
+    await lib.setFiles(files.map(f => (f.name === 'Echo.mp4' ? echo : f)))
+    expect(lib.videos.find(v => v.name === 'Echo.mp4')!.userMeta).toEqual({ rating: 5 })
+    expect(db.gets).toEqual({ meta: 0, vidmeta: 0 })
   })
 })

@@ -1,5 +1,6 @@
 import type { SavedTweaks } from './scriptTweaks'
 import type { TopicRecord } from './topicIndex'
+import { storeChanged } from './storeChanges'
 
 /**
  * Tiny IndexedDB wrapper for caching thumbnails and folder metadata.
@@ -85,6 +86,7 @@ function openDB(): Promise<IDBDatabase> {
 export function deleteDatabase(): Promise<void> {
   db?.close()
   db = null
+  storeChanged('*', null)
   return new Promise((resolve) => {
     const req = indexedDB.deleteDatabase(DB_NAME)
     req.onsuccess = () => resolve()
@@ -137,6 +139,24 @@ export async function idbSet(store: string, key: string, value: unknown): Promis
   })
 }
 
+/** Every record whose key starts with `prefix`, as [key, value], in one transaction. */
+export async function idbGetRange<T>(store: string, prefix: string): Promise<[string, T][]> {
+  await openDB()
+  return new Promise((resolve, reject) => {
+    const range = prefix ? IDBKeyRange.bound(prefix, `${prefix}\uFFFF`) : undefined
+    const os = db!.transaction(store, 'readonly').objectStore(store)
+    const keysReq = os.getAllKeys(range)
+    const valsReq = os.getAll(range)
+    valsReq.onsuccess = () => {
+      const keys = keysReq.result ?? []
+      const vals = valsReq.result ?? []
+      resolve(keys.map((k, i) => [String(k), vals[i] as T]))
+    }
+    valsReq.onerror = () => reject(valsReq.error)
+    keysReq.onerror = () => reject(keysReq.error)
+  })
+}
+
 /** Every key in a store. */
 async function idbKeys(store: string): Promise<string[]> {
   await openDB()
@@ -186,6 +206,8 @@ export const metaDb = {
   get: <T>(key: string) => idbGet<T>('meta', key),
   set: (key: string, value: unknown) => idbSet('meta', key, value),
   del: (key: string) => idbDel('meta', key),
+  /** Every record whose key starts with `prefix` ("dur:"), in one transaction. */
+  range: <T = unknown>(prefix: string) => idbGetRange<T>('meta', prefix),
 }
 
 export const handleDb = {
@@ -346,7 +368,10 @@ export async function importStore(name: BackupStore, records: [string, unknown][
         store.put(here ? restoreTopic(here, incoming) : incoming, key)
       }
     }
-    tr.oncomplete = () => resolve()
+    tr.oncomplete = () => {
+      storeChanged(name, null)
+      resolve()
+    }
     tr.onerror = () => reject(new Error(`IndexedDB write failed: ${name}`))
     tr.onabort = () => reject(new Error(`IndexedDB write failed: ${name}`))
   })
@@ -392,8 +417,10 @@ export const summaryDb = {
 
 export const videoMetaDb = {
   get: (filename: string) => idbGet<VideoMeta>('vidmeta', filename),
-  set: (filename: string, value: VideoMeta) => idbSet('vidmeta', filename, value),
-  del: (filename: string) => idbDel('vidmeta', filename),
+  set: (filename: string, value: VideoMeta) => idbSet('vidmeta', filename, value).then(() => storeChanged('vidmeta', filename, value)),
+  del: (filename: string) => idbDel('vidmeta', filename).then(() => storeChanged('vidmeta', filename, undefined)),
+  /** Every video's saved info, as [file name, info], in one transaction. */
+  all: () => idbGetRange<VideoMeta>('vidmeta', ''),
 }
 
 /** A scrub preview strip: frames packed into one JPEG sprite sheet. */

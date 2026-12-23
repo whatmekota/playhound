@@ -2,6 +2,7 @@ import type { StimTrackMatch } from './stimTrackStore'
 import type { SubtitleMatch } from './subtitleStore'
 import type { LoadKind, LoadNote } from '~/lib/android/loadLog'
 import type { VideoMeta } from '~/lib/idb'
+import type { LibraryCaches } from '~/lib/libraryCache'
 import type { ScriptInfo } from '~/lib/scriptSniff'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -11,6 +12,7 @@ import { beginLoad, endLoad, sinceStart, stopwatch } from '~/lib/android/loadLog
 import { canPickDirectory, collectHandleFiles, desktop, filePath, handlePathOf, openFolderWithHandle, pickDirectory, readPath, rememberPath } from '~/lib/browserApi'
 import { canWrite } from '~/lib/funscriptSave'
 import { handleDb, metaDb, videoMetaDb } from '~/lib/idb'
+import { applyCached, applySniff, cacheReadMs, cachesNow, fileKey, libraryCaches, rememberSniff, resetLibraryCaches, sniffTarget } from '~/lib/libraryCache'
 import { applyChanges, baseName, diffPaths, diskPathOf, isLibraryName, keepUnchanged, listPaths, MAX_CHANGES, normaliseChanges, POLL_MS } from '~/lib/libraryWatch'
 import { isAudioName, isListed, matchScripts, pairingBase, scriptMapOf, whyNothingListed } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
@@ -191,22 +193,36 @@ function attachStimTracks(entries: VideoEntry[], files: File[]): Set<File> {
  * only changes when the file does — so it is keyed by name, size and mtime.
  */
 async function cachedSniff(file: File): Promise<ScriptInfo> {
-  const key = `sniff:${file.name}|${file.size}|${file.lastModified}`
-  try {
-    const hit = await metaDb.get<ScriptInfo>(key)
+  const key = fileKey(file)
+  const caches = cachesNow()
+  if (caches) {
+    // Every remembered answer is in memory (lib/libraryCache): no lookup of its own.
+    const hit = caches.sniff.get(key)
     if (hit?.channels)
       return hit
   }
-  catch {
-    // cache miss or unavailable storage — fall through and read the file
+  else {
+    try {
+      const hit = await metaDb.get<ScriptInfo>(`sniff:${key}`)
+      if (hit?.channels)
+        return hit
+    }
+    catch {
+      // cache miss or unavailable storage — fall through and read the file
+    }
   }
 
   const info = await sniffScript(file)
-  void metaDb.set(key, info)
+  rememberSniff(key, info)
   return info
 }
 
+/** Scripts read at once when checking the ones never seen before; fewer on a phone, where each is a request to the media server. */
+const SNIFF_BATCH = isAndroidApp ? 6 : 24
+
 export const useLibraryStore = defineStore('library', () => {
+  // A library starting up reads its caches from the database, not from a library before it.
+  resetLibraryCaches()
   /** The videos in the library's folders (and dropped files). */
   const local = ref<VideoEntry[]>([])
   /** Videos plugins add from other apps, per plugin (src/plugins/provider.ts). */
@@ -228,6 +244,8 @@ export const useLibraryStore = defineStore('library', () => {
   const totalFiles = ref(0)
 
   const hasVideos = computed(() => videos.value.length > 0)
+  /** Each setFiles starts the check of unread scripts afresh; an older run stops when it sees a newer one. */
+  let sniffGen = 0
   /** The load being timed (lib/android/loadLog), while its list is built. */
   let loadNote: LoadNote | null = null
 
@@ -392,6 +410,9 @@ export const useLibraryStore = defineStore('library', () => {
   async function setFiles(files: File[]) {
     const took = stopwatch()
     scanning.value = true
+    // Lengths, picture sizes, saved info and the merged-script check, read whole while the list is built.
+    const hadCaches = !!cachesNow()
+    const cachesRead: Promise<LibraryCaches | null> = libraryCaches().catch(() => null)
     totalFiles.value = files.length
     // A dropped file has no folder: its webkitRelativePath is '', not missing.
     folderName.value = files[0]?.webkitRelativePath?.split('/')[0] || (files.length ? 'Dropped files' : 'Folder')
@@ -469,6 +490,10 @@ export const useLibraryStore = defineStore('library', () => {
     const tracks = attachStimTracks(entries, files)
     const listed = tracks.size ? entries.filter(e => !tracks.has(e.file)) : entries
     listed.sort((a, b) => a.name.localeCompare(b.name))
+    // What is remembered of each goes on before the list shows, so it shows once and complete.
+    const caches = await cachesRead
+    if (caches)
+      applyCached(listed, caches)
     // Audio left out for having no script (a video's stim track is not left out: it is that video's).
     let unlisted = 0
     if (!listAudio) {
@@ -484,33 +509,55 @@ export const useLibraryStore = defineStore('library', () => {
       loadNote.files = files.length
       loadNote.listed = listed.length
       loadNote.buildMs = took()
+      loadNote.cacheMs = hadCaches ? 0 : cacheReadMs()
       loadNote.shownAt = sinceStart()
     }
 
     // ── Post-scan: find merged multi-axis scripts ────────────────────────
     // One file can hold every axis, which filename matching cannot see. Only
-    // entries that resolve to a single axis file are worth checking.
-    const candidates = listed.filter(
-      e => e.scriptType === 'single' && !e.channels && e.scriptMatches.some(m => !m.isAlt),
-    )
+    // entries that resolve to a single axis file are worth checking, and the
+    // answers remembered from before are on them already: what is left are
+    // scripts never read. Reading those is not waited for (it held the whole
+    // library back on a first visit); it goes on behind the list.
+    const gen = ++sniffGen
+    const unread = local.value.filter(e => !e.remote && sniffTarget(toRaw(e)))
+    if (unread.length)
+      void sniffLater(unread, gen, loadNote)
+  }
 
-    const SNIFF_BATCH = 24
-    for (let i = 0; i < candidates.length; i += SNIFF_BATCH) {
-      const batch = candidates.slice(i, i + SNIFF_BATCH)
-      await Promise.all(batch.map(async (entry) => {
-        const match = entry.scriptMatches.find(m => !m.isAlt)
-        if (!match)
-          return
-
-        const info = await cachedSniff(match.file)
-        entry.channels = info.channels
-        if (info.merged) {
-          entry.scriptType = 'merged'
-          entry.scriptCount = info.channels.length
+  /**
+   * Read scripts never seen before, a few at a time while the page is idle,
+   * to find the merged ones. A batch's answers go on together, so the views
+   * showing them draw once a batch and not once a script.
+   */
+  async function sniffLater(entries: VideoEntry[], gen: number, note: LoadNote | null) {
+    const took = stopwatch()
+    let done = 0
+    for (let i = 0; i < entries.length; i += SNIFF_BATCH) {
+      await whenIdle(200)
+      if (gen !== sniffGen)
+        return
+      const batch = entries.slice(i, i + SNIFF_BATCH)
+      const infos = await Promise.all(batch.map(async (entry) => {
+        const file = sniffTarget(toRaw(entry))
+        try {
+          return file ? await cachedSniff(file) : null
+        }
+        catch {
+          return null
         }
       }))
-      // Yield between batches so the library stays responsive while scanning.
-      await new Promise(r => setTimeout(r, 0))
+      batch.forEach((entry, k) => {
+        const info = infos[k]
+        // Still the script it was read for (the entry may have changed hands meanwhile).
+        if (info && sniffTarget(toRaw(entry)))
+          applySniff(entry, info)
+      })
+      done += batch.length
+    }
+    if (note) {
+      note.sniffed = done
+      note.sniffMs = took()
     }
   }
 
