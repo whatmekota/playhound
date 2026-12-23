@@ -32,6 +32,7 @@ import { boostLabel } from '~/lib/loudness'
 import { isAudioName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { containRect } from '~/lib/pictureRect'
+import { playerBehaviour, seekLabel } from '~/lib/playerBehaviour'
 import { requestStrip } from '~/lib/previews'
 import { MAX_INTENSITY, MIN_INTENSITY } from '~/lib/scriptScale'
 import { cueHtml, isSubtitleName } from '~/lib/subtitles'
@@ -701,7 +702,6 @@ watch([popped, popout.fullScreen], ([on, fs]) => {
 })
 
 // ─── Chrome visibility ───────────────────────────────────────────────────────
-const IDLE_MS = 2600
 /**
  * The pointer resting on the controls keeps them up a while longer, not for
  * good: a mouse left at the bottom of the screen used to hold the fullscreen
@@ -722,8 +722,12 @@ function poke() {
   lingering.value = true
   clearTimeout(idleTimer)
   clearTimeout(lingerTimer)
-  idleTimer = setTimeout(() => (awake.value = false), IDLE_MS)
-  lingerTimer = setTimeout(() => (lingering.value = false), OVER_IDLE_MS)
+  // How long they stay is the viewer's (Player controls → Behaviour); 0 keeps them up.
+  const hideAfter = playerBehaviour.value.hideAfterMs
+  if (hideAfter > 0) {
+    idleTimer = setTimeout(() => (awake.value = false), hideAfter)
+    lingerTimer = setTimeout(() => (lingering.value = false), Math.max(OVER_IDLE_MS, hideAfter))
+  }
 }
 
 function onPointerLeave(e: PointerEvent) {
@@ -790,16 +794,16 @@ function togglePlayWithFlash() {
   flashTimer = setTimeout(() => (flash.value = null), 650)
 }
 
-const SKIP = 10
 const ripple = ref<{ side: 'left' | 'right', amount: number, key: number } | null>(null)
 let rippleTimer: ReturnType<typeof setTimeout> | undefined
 let rippleSeq = 0
 let lastSkip = { side: '' as '' | 'left' | 'right', at: 0 }
 
 function skip(side: 'left' | 'right') {
-  seekRelative(side === 'left' ? -SKIP : SKIP)
+  const by = playerBehaviour.value.doubleTap
+  seekRelative(side === 'left' ? -by : by)
   const prev = ripple.value
-  ripple.value = { side, amount: prev?.side === side ? prev.amount + SKIP : SKIP, key: ++rippleSeq }
+  ripple.value = { side, amount: prev?.side === side ? prev.amount + by : by, key: ++rippleSeq }
   clearTimeout(rippleTimer)
   rippleTimer = setTimeout(() => (ripple.value = null), 800)
   lastSkip = { side, at: performance.now() }
@@ -846,11 +850,17 @@ watch(() => [sound.boost.value, player.videoPath] as const, ([b, path], [, befor
 })
 watch(() => player.playbackSpeed, s => showOsd('i-carbon-meter', `${Number(s.toFixed(2))}×`, { sub: 'Speed', kind: 'speed' }))
 
+/** The icons that carry their number; other amounts get a plain one beside the text. */
+const SEEK_ICON: Record<number, [string, string]> = {
+  5: ['i-carbon-rewind-5', 'i-carbon-forward-5'],
+  10: ['i-carbon-rewind-10', 'i-carbon-forward-10'],
+  30: ['i-carbon-rewind-30', 'i-carbon-forward-30'],
+}
 function seekWithOsd(delta: number) {
   seekRelative(delta)
   showOsd(
-    delta < 0 ? 'i-carbon-rewind-5' : 'i-carbon-forward-5',
-    `${delta < 0 ? '−' : '+'}${Math.abs(delta)}s`,
+    SEEK_ICON[Math.abs(delta)]?.[delta < 0 ? 0 : 1] ?? (delta < 0 ? 'i-carbon-skip-back' : 'i-carbon-skip-forward'),
+    seekLabel(delta),
     { sub: formatTime(videoEl.value?.currentTime ?? player.currentTime, '0:00'), kind: 'seek' },
   )
 }
@@ -1147,7 +1157,11 @@ watch(() => playback.currentEntry, (entry) => {
  * user set (hotkeyStore). The shell has the rest; the script editor, while it
  * is open, takes its own keys before either sees them.
  */
-const SEEK_STEP: Partial<Record<PlayerAction, number>> = { 'seek-back': -5, 'seek-forward': 5, 'seek-back-far': -30, 'seek-forward-far': 30 }
+function seekStepOf(action: PlayerAction): number | undefined {
+  const { seekStep, seekStepFar } = playerBehaviour.value
+  const steps: Partial<Record<PlayerAction, number>> = { 'seek-back': -seekStep, 'seek-forward': seekStep, 'seek-back-far': -seekStepFar, 'seek-forward-far': seekStepFar }
+  return steps[action]
+}
 function onKeyDown(e: KeyboardEvent) {
   if (isTypingTarget(e.target))
     return
@@ -1161,7 +1175,7 @@ function onKeyDown(e: KeyboardEvent) {
   // after a mouse click should not swallow play/pause.
   if (!action || pressesButton(e))
     return
-  const step = SEEK_STEP[action]
+  const step = seekStepOf(action)
   if (isExternal.value) {
     // Playing elsewhere: play, pause and seek go to the other app.
     if (action === 'play-pause') {
@@ -1860,7 +1874,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               </div>
 
               <span class="text-[12.5px] text-white/85 num ml-2">
-                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="duration" /></span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="end" class="hover:text-white/80" /></span>
               </span>
 
               <div v-if="chapters.length > 1" class="ml-3 flex gap-0.5 min-w-0 items-center">
@@ -2086,7 +2100,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <PlayPauseIcon :playing="player.isPlaying" />
               </button>
               <span class="text-[11.5px] text-white/85 num ml-1.5 min-w-0 truncate">
-                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="duration" /></span>
+                <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="end" class="hover:text-white/80" /></span>
               </span>
               <div class="flex-1" />
               <UiIconButton

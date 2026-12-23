@@ -14,6 +14,7 @@ import { onAppearanceChange } from '~/lib/appearance'
 import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
+import { playerBehaviour } from '~/lib/playerBehaviour'
 import { getStrip, isStripBuilding, previewProgress } from '~/lib/previews'
 import { formatTime } from '~/lib/time'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
@@ -564,7 +565,7 @@ function onKeyDown(e: KeyboardEvent) {
   const d = player.videoDuration
   if (!d)
     return
-  const step = e.shiftKey ? 30 : 5
+  const step = e.shiftKey ? playerBehaviour.value.seekStepFar : playerBehaviour.value.seekStep
   const handled: Record<string, () => void> = {
     ArrowLeft: () => playback.seekRelative(-step),
     ArrowRight: () => playback.seekRelative(step),

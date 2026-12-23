@@ -801,7 +801,7 @@ function onDockMenu(e: MouseEvent) {
           :active="queue.repeatMode !== 'off'"
           @click="playback.cycleRepeat()"
         />
-        <PlayerClock part="duration" class="text-[11.5px] text-fg-faint num w-12" :class="hasTrack ? '' : 'opacity-0'" />
+        <PlayerClock part="end" class="text-[11.5px] text-fg-faint num text-left w-12 hover:text-fg-muted" :class="hasTrack ? '' : 'opacity-0 pointer-events-none'" />
       </div>
 
       <!-- ═══ Tools and status ═══ -->
