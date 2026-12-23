@@ -28,7 +28,7 @@ afterEach(() => stops.splice(0).forEach(s => s()))
 
 describe('plugin API 18', () => {
   it('tells a plugin which API the app speaks, whatever its manifest says', () => {
-    expect(PLUGIN_API).toBe(18)
+    expect(PLUGIN_API).toBe(19)
     expect(plugin().api).toBe(PLUGIN_API)
   })
 

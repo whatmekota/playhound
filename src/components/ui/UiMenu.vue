@@ -43,7 +43,8 @@ function run(item: MenuItem) {
         :class="item.danger ? 'text-danger hover:bg-danger/12' : 'text-fg hover:bg-fg/8'"
         @click="run(item)"
       >
-        <span :class="item.icon ?? ''" class="text-[15px] shrink-0 w-4" :style="{ opacity: item.icon ? 0.8 : 0 }" />
+        <span v-if="item.svg" class="plugin-icon text-[16px] opacity-80 shrink-0" v-html="item.svg" />
+        <span v-else :class="item.icon ?? ''" class="text-[15px] shrink-0 w-4" :style="{ opacity: item.icon ? 0.8 : 0 }" />
         <span class="flex-1 truncate">{{ text(item) }}</span>
         <span v-if="item.checked" class="i-carbon-checkmark text-[14px] text-accent-300" />
         <kbd v-if="item.kbd" class="text-[11px] text-fg-faint font-mono">{{ item.kbd }}</kbd>

@@ -1,6 +1,8 @@
 export interface MenuItem {
   label?: string
   icon?: string
+  /** An inline SVG in currentColor, drawn in the icon's place: a plugin's own icon. */
+  svg?: string
   kbd?: string
   run?: () => void
   disabled?: boolean

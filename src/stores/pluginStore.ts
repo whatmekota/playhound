@@ -1,9 +1,10 @@
 import type { VideoEntry } from './libraryStore'
 import type { HeldAxis } from '~/plugins/api13'
+import type { MenuEntry } from '~/plugins/libraryMenu'
 import type { Access } from '~/plugins/manifest'
 import type { Chord } from '~/plugins/shortcuts'
 import type { SourceRelease } from '~/plugins/sources'
-import type { AxisControl, AxisTarget, DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, FloatingDef, HttpHandler, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MotionTakeOptions, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
+import type { AxisControl, AxisTarget, DirectControl, DirectEnd, ExternalPlayback, ExternalPlaybackOptions, FloatingDef, HttpHandler, LibraryMenuItemDef, LibraryScript, LibrarySourceDef, LibrarySourceHandle, LibraryVideo, LibraryVideoInfo, MediaHandle, MotionControl, MotionFilter, MotionReadout, MotionTakeOptions, MusicAnalysis, MusicScriptOptions, MusicStroke, OverlayDef, PageDef, PanelDef, PictureEffects, PictureRect, PlayerSnapshot, PluginContext, PluginManifest, PluginPermission, PluginStatus, ScriptNow, SettingField, StrokeProfile, WebViewOptions } from '~/plugins/types'
 import type { ScriptFile } from '~/stores/scriptStore'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
@@ -49,10 +50,11 @@ import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
 import { aliasesOf, baseUrl, baseUrls, serve as serveHttp, servingAvailable, shareFile, unserve, unshareAll } from '~/plugins/http'
+import { cleanMenuItems, MAX_MENU_ITEMS } from '~/plugins/libraryMenu'
 import { accessOf, addedPermissions, allows, asksFirst, permissionError, PLUGIN_API, readManifest } from '~/plugins/manifest'
 import { pluginFetch } from '~/plugins/net'
 import { clearPictureFx, setPictureFx } from '~/plugins/pictureFx'
-import { cleanProvidedList, entryOf } from '~/plugins/provider'
+import { cleanProvidedList, entryOf, MAX_PROVIDED } from '~/plugins/provider'
 import { remoteScriptMatches } from '~/plugins/remoteScripts'
 import { axisKeyFor, cleanActions, snapshotOf } from '~/plugins/scripts'
 import { clampLimit, DEFAULT_PLUGIN_INTENSITY_MAX, knobTop, pluginTarget, rampStep } from '~/plugins/session'
@@ -138,6 +140,8 @@ export interface PluginInfo {
   commands: PluginCommand[]
   /** What it says about itself (ui.status, API 6). */
   note?: PluginStatus | null
+  /** Its items in a library video's menu (library.menu, API 19). */
+  menu?: PluginMenuItem[]
   values: Record<string, unknown>
   /**
    * Loaded from a folder (dev mode): where from, and why the last reload
@@ -160,6 +164,9 @@ export interface PluginCommand {
   pressed?: boolean
   run: () => void | Promise<void>
 }
+
+/** A plugin's item in a library video's menu: `run` takes the host's entries and hands the plugin its own view of them. */
+export type PluginMenuItem = MenuEntry<VideoEntry[]>
 
 /** A package waiting for the user to say yes: a first install, or an update that asks for more. */
 export interface PendingInstall {
@@ -720,6 +727,7 @@ export const usePluginStore = defineStore('plugins', () => {
       p.floating = null
       p.commands = []
       p.note = null
+      p.menu = []
     }
     // Its page can't stay on the stage without it, nor its window open.
     const ui = useUiStore()
@@ -1257,9 +1265,12 @@ export const usePluginStore = defineStore('plugins', () => {
     const playlistStore = usePlaylistStore()
     const director = useAutoDirector()
 
-    async function listLibrary(): Promise<LibraryVideo[]> {
+    const listLibrary = () => videosOf(library.videos)
+
+    /** These library entries as a plugin sees them (library.list, and what a menu item is handed). */
+    async function videosOf(entries: VideoEntry[]): Promise<LibraryVideo[]> {
       // Saved info (tags, source links) is read lazily for the cards; a plugin wants it all.
-      await loadUserMeta(library.videos).catch(() => {})
+      await loadUserMeta(entries).catch(() => {})
       let sums: Record<string, { meanSpeed: number, meanSpm: number, peakSpeed: number }> = {}
       try {
         sums = await summaryDb.all()
@@ -1270,7 +1281,7 @@ export const usePluginStore = defineStore('plugins', () => {
         for (const e of pl.entries)
           inLists.set(e.videoName, [...(inLists.get(e.videoName) ?? []), pl.name])
       }
-      return library.videos.map((v) => {
+      return entries.map((v) => {
         const st = statsStore.stats[v.name]
         const sum = v.hasScript ? sums[v.name] : undefined
         return {
@@ -2177,6 +2188,14 @@ export const usePluginStore = defineStore('plugins', () => {
       toast(`${manifestName} called an edge`, { icon: 'i-carbon-temperature-hot', key: `plugin-edge-${id}` })
     }
 
+    // ─── Items in a library video's menu ───────────────────────────────────
+    function setMenu(raw: LibraryMenuItemDef[] | null) {
+      const { items, dropped } = cleanMenuItems(raw)
+      if (dropped)
+        console.warn(`[plugin ${id}] library.menu: only the first ${MAX_MENU_ITEMS} items are kept, ${dropped} left out`)
+      self().menu = markRaw(items.map((it): PluginMenuItem => ({ ...it, run: async entries => void await it.run(await videosOf(entries)) })))
+    }
+
     // ─── Commands ──────────────────────────────────────────────────────────
     function registerCommand(def: Parameters<PluginContext['commands']['register']>[0]): boolean {
       if (!def || typeof def.id !== 'string' || !def.id || typeof def.title !== 'string' || typeof def.run !== 'function')
@@ -2451,6 +2470,8 @@ export const usePluginStore = defineStore('plugins', () => {
         setSource: gate('library-edit', 'library.setSource', (id: string, url: string | null) => setVideoSource(library, id, url)),
         setCreator: gate('library-edit', 'library.setCreator', (id: string, name: string | null) => setVideoCreator(library, id, name)),
         provide: gate('library-source', 'library.provide', provide),
+        maxProvided: MAX_PROVIDED,
+        menu: gate('library', 'library.menu', setMenu),
         mediaUrl: gate('serve', 'library.mediaUrl', gate('library', 'library.mediaUrl', mediaUrl)),
         scriptUrl: gate('serve', 'library.scriptUrl', gate('library', 'library.scriptUrl', scriptUrl)),
         scripts: gate('library', 'library.scripts', libraryScripts),
@@ -3080,6 +3101,19 @@ export const usePluginStore = defineStore('plugins', () => {
   /** Plugins that are on and have commands, with them. */
   const commandGroups = computed(() => plugins.value.filter(p => p.status === 'on' && p.commands.length))
 
+  /** Plugins that are on and add items to a library video's menu, with them. */
+  const menuGroups = computed(() => plugins.value.filter(p => p.status === 'on' && p.menu?.length))
+
+  /** Run a plugin's menu item on these videos, saying so if it fails. A plugin switched off since the menu opened does nothing. */
+  function runMenuItem(p: PluginInfo, item: PluginMenuItem, entries: VideoEntry[]): Promise<void> {
+    if (p.status !== 'on' || !running.has(p.manifest.id) || !entries.length)
+      return Promise.resolve()
+    return Promise.resolve().then(() => item.run(entries)).catch((err) => {
+      console.error(`[plugin ${p.manifest.id}] menu item ${item.id} failed`, err)
+      toast.error(`${item.label} failed`, { detail: `${p.manifest.name}: ${err instanceof Error ? err.message : String(err)}` })
+    })
+  }
+
   return {
     plugins,
     panels,
@@ -3088,6 +3122,8 @@ export const usePluginStore = defineStore('plugins', () => {
     overlays,
     floatings,
     commandGroups,
+    menuGroups,
+    runMenuItem,
     activePanel,
     focusSettings,
     focusTab,
