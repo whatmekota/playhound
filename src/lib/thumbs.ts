@@ -34,6 +34,7 @@ import { KEYS } from '~/lib/persist'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
 import { frameLayout, looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
+import { usePlayerStore } from '~/stores/playerStore'
 
 const THUMB_W = 320
 const THUMB_H = 180
@@ -1013,6 +1014,27 @@ export async function ensureDurations(entries: VideoEntry[]) {
 }
 
 let durationRun = 0
+
+/** Wait while something plays, looking now and then. False when `still` says the wait is no longer wanted. */
+async function untilNothingPlays(still: () => boolean): Promise<boolean> {
+  for (;;) {
+    if (!still())
+      return false
+    if (!somethingPlaying())
+      return true
+    await new Promise(r => setTimeout(r, 3000))
+  }
+}
+
+/** Whether the player is playing; false when there is no player to ask (a test, a window without one). */
+function somethingPlaying(): boolean {
+  try {
+    return usePlayerStore().isPlaying
+  }
+  catch {
+    return false
+  }
+}
 /**
  * Entries whose file gave no length when tried in the background. The
  * library keeps its entries when a folder changes, and each change starts
@@ -1030,7 +1052,8 @@ export async function loadDurations(entries: VideoEntry[]) {
     applyCached(entries.filter(e => e.duration === null), caches)
   const todo = entries.filter(e => e.duration === null && !e.remote && !noDuration.has(toRaw(e)))
   for (let i = 0; i < todo.length; i += BATCH) {
-    if (run !== durationRun)
+    // Each of these opens the file in a hidden decoder: not while something plays.
+    if (!await untilNothingPlays(() => run === durationRun))
       return
     await whenIdle(200)
     await Promise.all(todo.slice(i, i + BATCH).map(async (e) => {
