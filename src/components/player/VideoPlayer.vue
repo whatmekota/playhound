@@ -1537,7 +1537,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           </div>
           <button
             type="button"
-            class="text-[18px] text-white rounded-full bg-black/45 center h-11 w-11 pointer-events-auto pressable transition-opacity duration-200 left-1/2 top-1/2 absolute backdrop-blur-md hover:bg-black/60 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
+            class="text-[18px] text-white rounded-full bg-black/60 center h-11 w-11 pointer-events-auto pressable transition-opacity duration-200 left-1/2 top-1/2 absolute hover:bg-black/75 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
             :aria-label="player.isPlaying ? 'Pause' : 'Play'"
             @click.stop="togglePlay()"
@@ -1634,9 +1634,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           </div>
         </Transition>
 
-        <!-- Play / pause flash -->
+        <!-- Play / pause flash. It and the notice below come and go over the playing
+             picture, so no frosted glass: a blur there is worked out again on every video frame. -->
         <div v-if="flash" :key="flash.key" class="center pointer-events-none inset-0 absolute z-10">
-          <div class="vp-flash text-[30px] text-white rounded-full bg-black/45 center h-[72px] w-[72px] backdrop-blur-md">
+          <div class="vp-flash text-[30px] text-white rounded-full bg-black/60 center h-[72px] w-[72px]">
             <span :class="flash.playing ? 'i-carbon-play-filled-alt' : 'i-carbon-pause-filled'" />
           </div>
         </div>
@@ -1658,7 +1659,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <!-- OSD: volume, speed, seek -->
         <Transition name="t-fade">
           <div v-if="osd" class="flex pointer-events-none inset-x-0 top-[16%] justify-center absolute z-30">
-            <div :key="osd.key" class="vp-osd text-white px-4 rounded-full bg-black/60 flex gap-2.5 h-11 shadow-[var(--shadow-lg)] items-center backdrop-blur-xl">
+            <div :key="osd.key" class="vp-osd text-white px-4 rounded-full bg-black/70 flex gap-2.5 h-11 shadow-[var(--shadow-lg)] items-center">
               <span :class="osd.icon" class="text-[18px]" />
               <span class="text-[15px] font-semibold num">{{ osd.text }}</span>
               <span v-if="osd.sub" class="text-[12px] text-white/60 num">{{ osd.sub }}</span>
@@ -1685,7 +1686,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           <button
             v-if="ended && !upNext && !showSpinner"
             type="button"
-            class="text-[26px] text-white rounded-full bg-black/50 center h-16 w-16 pressable left-1/2 top-1/2 absolute z-20 backdrop-blur-md hover:bg-black/65 -translate-x-1/2 -translate-y-1/2"
+            class="text-[26px] text-white rounded-full bg-black/60 center h-16 w-16 pressable left-1/2 top-1/2 absolute z-20 hover:bg-black/75 -translate-x-1/2 -translate-y-1/2"
             aria-label="Replay"
             @click="replay"
           >
@@ -2161,16 +2162,16 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   border-radius: var(--radius-xs);
   font-size: 10.5px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.14);
+  /* A tint over a dark fill, not over the picture: a white tint alone got
+     lighter on a bright frame, and a blur per chip is a lot to redo each video frame. */
+  background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.55));
   color: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
 }
 .vp-chip-accent {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.55));
   color: white;
 }
-/* The app has no blur (styles/android.css, "No frosted glass"): the same
-   tint over a dark fill, nearly solid. */
+/* The app: the same, nearly solid. */
 .ph-android .vp-chip {
   background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.8));
 }
