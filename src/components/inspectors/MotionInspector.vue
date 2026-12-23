@@ -12,6 +12,7 @@ import MusicScriptCard from '~/components/player/MusicScriptCard.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { useGamepadStatus } from '~/composables/useGamepadStatus'
 import { useMotionEngine } from '~/composables/useMotionEngine'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { useSessionMood } from '~/composables/useSessionMood'
 import { useSoundtrack } from '~/composables/useSoundtrack'
 import { axisOutput, axisOutputAt } from '~/composables/useTCode'
@@ -105,14 +106,23 @@ const SOURCE_ICON: Record<MotionSourceId, string> = {
   manual: 'i-carbon-touch-1',
 }
 
-// Six sources do not fit as labels in a 340px drawer, so the segments are
-// icons and the chosen one is named underneath.
+// Six sources do not fit as labels inside the segments of a 340px drawer, so the segments are
+// icons, each named in a row underneath, and the chosen one is explained under that.
 const sourceOptions = MOTION_SOURCES.map(s => ({
   value: s.id,
   icon: SOURCE_ICON[s.id],
   title: `${s.label} — ${s.hint}`,
 }))
 const sourceDef = computed(() => MOTION_SOURCES.find(s => s.id === motion.source) ?? MOTION_SOURCES[0])
+
+// Which sections are open, remembered. The source's own controls and Stroke start open; the
+// three with a switch in their header start open while that switch is on, until folded by hand.
+// Safety limits has no fold: it is always in view.
+const sourceOpen = useSectionOpen('motion', 'source', true)
+const strokeOpen = useSectionOpen('motion', 'stroke', true)
+const linksOpen = useSectionOpen('motion', 'links', () => motion.axisLinks.some(l => l.on))
+const fillOpen = useSectionOpen('motion', 'fill', () => motion.synthEnabled)
+const padOpen = useSectionOpen('motion', 'gamepad', () => motion.gamepadEnabled)
 
 // ─── Status ───────────────────────────────────────────────────────────────────
 const WAITING_FOR: Partial<Record<MotionSourceId, string>> = {
@@ -567,7 +577,9 @@ const PAD_MAP = [
           />
         </div>
       </div>
-      <MoodEditor v-if="moodEditorOpen" :id="mood.moodId.value" @done="editingMood = false" @remove="deleteMood" />
+      <UiCollapse :open="moodEditorOpen">
+        <MoodEditor :id="mood.moodId.value" @done="editingMood = false" @remove="deleteMood" />
+      </UiCollapse>
     </section>
 
     <!-- ─── Hero: source + live trace ─────────────────────────────────────── -->
@@ -592,10 +604,18 @@ const PAD_MAP = [
 
       <div class="flex flex-col gap-1.5">
         <UiSegmented v-model="motion.source" :options="sourceOptions" block size="md" />
+        <!-- A name under each icon; the buttons above are what is pressed and read out. -->
+        <div class="px-0.5 grid grid-cols-6" aria-hidden="true">
+          <span
+            v-for="s in MOTION_SOURCES"
+            :key="s.id"
+            class="text-[10.5px] font-medium text-center truncate transition-colors"
+            :class="motion.source === s.id ? 'text-fg' : 'text-fg-faint'"
+          >{{ s.label }}</span>
+        </div>
         <Transition name="t-fade" mode="out-in">
-          <p :key="motion.source" class="text-[12px] px-0.5 flex gap-1.5 items-baseline">
-            <span class="text-fg font-medium shrink-0">{{ sourceDef.label }}</span>
-            <span class="text-fg-faint min-w-0">{{ sourceDef.hint }}</span>
+          <p :key="motion.source" class="text-[12px] text-fg-faint px-0.5">
+            {{ sourceDef.hint }}
           </p>
         </Transition>
       </div>
@@ -631,7 +651,7 @@ const PAD_MAP = [
     <!-- ─── Per-source controls ───────────────────────────────────────────── -->
     <Transition name="t-fade" mode="out-in">
       <!-- Script -->
-      <UiSection v-if="motion.source === 'funscript'" key="funscript" title="Script" icon="i-carbon-chart-line">
+      <UiSection v-if="motion.source === 'funscript'" key="funscript" v-model:open="sourceOpen" collapsible title="Script" icon="i-carbon-chart-line">
         <p class="hint">
           The loaded funscript drives the device whenever the video plays, exactly as written. Range and inversion
           come from the Device panel.
@@ -647,7 +667,7 @@ const PAD_MAP = [
       </UiSection>
 
       <!-- Manual -->
-      <UiSection v-else-if="motion.source === 'manual'" key="manual" title="Manual" icon="i-carbon-touch-1">
+      <UiSection v-else-if="motion.source === 'manual'" key="manual" v-model:open="sourceOpen" collapsible title="Manual" icon="i-carbon-touch-1">
         <UiField label="Stick behaviour" :hint="motion.manualMode === 'direct' ? 'The device follows your thumb' : 'The stick sets how fast it strokes'">
           <UiSegmented v-model="motion.manualMode" :options="MANUAL_MODES" size="xs" />
         </UiField>
@@ -665,7 +685,7 @@ const PAD_MAP = [
       </UiSection>
 
       <!-- Session -->
-      <UiSection v-else-if="motion.source === 'session'" key="session" title="Session mapping" icon="i-carbon-time-plot">
+      <UiSection v-else-if="motion.source === 'session'" key="session" v-model:open="sourceOpen" collapsible title="Session mapping" icon="i-carbon-time-plot">
         <p class="hint">
           Session intensity moves the stroke between these, and a mood works inside them too. Intensity is {{ pct(audio.intensity.value) }} now.
         </p>
@@ -693,7 +713,7 @@ const PAD_MAP = [
       </UiSection>
 
       <!-- Beat -->
-      <UiSection v-else-if="motion.source === 'beat'" key="beat" title="Beat lock" icon="i-carbon-headphones">
+      <UiSection v-else-if="motion.source === 'beat'" key="beat" v-model:open="sourceOpen" collapsible title="Beat lock" icon="i-carbon-headphones">
         <p class="hint">
           The binaural beat ({{ audio.beatDelta.value.toFixed(1) }} Hz) is divided by a power of two to land the stroke in
           this band.
@@ -720,7 +740,7 @@ const PAD_MAP = [
       </UiSection>
 
       <!-- Pulse -->
-      <UiSection v-else-if="motion.source === 'pulse'" key="pulse" title="Pulse lock" icon="i-carbon-wave-period">
+      <UiSection v-else-if="motion.source === 'pulse'" key="pulse" v-model:open="sourceOpen" collapsible title="Pulse lock" icon="i-carbon-wave-period">
         <p class="hint">
           Strokes in phase with the audible session pulse, so what you feel lands on what you hear. Rate comes from the
           pulse; depth from session intensity.
@@ -737,15 +757,19 @@ const PAD_MAP = [
       </UiSection>
 
       <!-- Music -->
-      <UiSection v-else-if="motion.source === 'music'" key="music" title="Music" icon="i-carbon-music">
+      <UiSection v-else-if="motion.source === 'music'" key="music" v-model:open="sourceOpen" collapsible title="Music" icon="i-carbon-music">
         <p class="hint">
           Strokes on the beat of the video's soundtrack, at whichever subdivision of the tempo fits your band, and deeper when the music gets louder. Listening live needs a few bars to settle; an unscripted video's whole soundtrack is analysed in the background, and from then on the beat is there from the first second. When it hears the beat wrong, tap it in.
         </p>
 
-        <div v-if="audio.scriptDrive.value" class="text-[12px] text-warn px-2.5 py-2 rounded-[var(--radius-md)] bg-warn/10 flex gap-2 ring-1 ring-warn/20">
-          <span class="i-carbon-warning-alt text-[14px] mt-px shrink-0" />
-          <span>"Follow the script" is on and takes priority. Turn it off in Binaural to use the music.</span>
-        </div>
+        <UiCallout v-if="audio.scriptDrive.value" tone="warn">
+          "Follow the script" is on and takes priority. Turn it off in Binaural to use the music.
+          <template #action>
+            <UiButton size="xs" variant="ghost" @click="ui.openInspector('binaural')">
+              Binaural
+            </UiButton>
+          </template>
+        </UiCallout>
 
         <template v-else>
           <div v-if="videoBeat.listeningToPage.value" class="p-2.5 well flex gap-2.5 items-center">
@@ -869,7 +893,7 @@ const PAD_MAP = [
     </Transition>
 
     <!-- ─── Generated motion shape ────────────────────────────────────────── -->
-    <UiSection v-if="motion.isGenerated" title="Stroke" icon="i-carbon-waveform">
+    <UiSection v-if="motion.isGenerated" v-model:open="strokeOpen" title="Stroke" icon="i-carbon-waveform" collapsible :summary="SHAPES.find(s => s.value === motion.shape)?.label">
       <UiField label="Shape" :hint="SHAPE_HINT[motion.shape]">
         <UiSegmented v-model="motion.shape" :options="SHAPES" size="xs" />
       </UiField>
@@ -886,7 +910,7 @@ const PAD_MAP = [
     </UiSection>
 
     <!-- ─── Linked axes ───────────────────────────────────────────────────── -->
-    <UiSection title="Linked axes" icon="i-carbon-link" :summary="linksSummary">
+    <UiSection v-model:open="linksOpen" title="Linked axes" icon="i-carbon-link" :summary="linksSummary" collapsible>
       <p class="hint -mt-1">
         An axis that follows the stroke, or another axis: a little behind or ahead of it, inverted, or with less travel.
         Works with scripts and generated motion; never overrides an axis the script drives.
@@ -940,15 +964,14 @@ const PAD_MAP = [
         </button>
       </div>
       <div v-for="link in motion.axisLinks" :key="link.channel" class="flex flex-col gap-2">
-        <div class="flex gap-2 items-center">
-          <UiSwitch :model-value="link.on" size="sm" :aria-label="`Link ${linkLabel[link.channel]} to the stroke`" @update:model-value="v => setLinkOn(link, v)" />
-          <span class="text-[12.5px] text-fg font-medium">{{ linkLabel[link.channel] }}</span>
-          <span class="text-[10px] text-fg-faint font-mono">{{ link.channel }}</span>
+        <div class="flex gap-2 min-h-6 items-center">
+          <span class="text-[12.5px] font-medium" :class="link.on ? 'text-fg' : 'text-fg-muted'">{{ linkLabel[link.channel] }}</span>
+          <span class="text-[10px] text-fg-faint font-mono flex-1">{{ link.channel }}</span>
           <button
             v-if="link.on"
             v-tip="`Moves the opposite way to ${sourceWord(link.source ?? 'L0')}`"
             type="button"
-            class="text-[11.5px] font-medium ml-auto px-2 focusable rounded-[var(--radius-sm)] flex gap-1 h-6 pressable items-center"
+            class="text-[11.5px] font-medium px-2 focusable rounded-[var(--radius-sm)] flex gap-1 h-6 pressable items-center"
             :class="link.invert ? 'bg-accent-soft text-accent-300 ring-1 ring-accent/30' : 'bg-fg/5 text-fg-muted hover:bg-fg/8 hover:text-fg'"
             :aria-pressed="link.invert"
             @click="link.invert = !link.invert"
@@ -956,29 +979,32 @@ const PAD_MAP = [
             <span class="i-carbon-arrows-vertical text-[13px]" />
             Invert
           </button>
+          <UiSwitch :model-value="link.on" size="sm" :aria-label="`Link ${linkLabel[link.channel]} to the stroke`" @update:model-value="v => setLinkOn(link, v)" />
         </div>
-        <template v-if="link.on">
-          <div class="flex gap-2 items-center">
-            <span class="label shrink-0">Follows</span>
-            <UiSelect
-              class="flex-1 min-w-0"
-              :model-value="link.source ?? 'L0'"
-              :options="linkSourceOptions(link.channel)"
-              @update:model-value="v => (link.source = v)"
+        <UiCollapse :open="link.on">
+          <div class="flex flex-col gap-2">
+            <div class="flex gap-2 items-center">
+              <span class="label shrink-0">Follows</span>
+              <UiSelect
+                class="flex-1 min-w-0"
+                :model-value="link.source ?? 'L0'"
+                :options="linkSourceOptions(link.channel)"
+                @update:model-value="v => (link.source = v)"
+              />
+            </div>
+            <UiSlider
+              v-model="link.delayMs"
+              label="Delay"
+              :min="-LINK_DELAY_MAX"
+              :max="LINK_DELAY_MAX"
+              :step="5"
+              :reset="0"
+              :format="v => delayLabel(v, link.source ?? 'L0')"
+              :hint="motion.isGenerated && link.delayMs < 0 ? `Generated motion can only trail: this plays with ${sourceWord(link.source ?? 'L0')}` : undefined"
             />
+            <UiSlider v-model="link.amount" label="Amount" :format="pct" :reset="1" />
           </div>
-          <UiSlider
-            v-model="link.delayMs"
-            label="Delay"
-            :min="-LINK_DELAY_MAX"
-            :max="LINK_DELAY_MAX"
-            :step="5"
-            :reset="0"
-            :format="v => delayLabel(v, link.source ?? 'L0')"
-            :hint="motion.isGenerated && link.delayMs < 0 ? `Generated motion can only trail: this plays with ${sourceWord(link.source ?? 'L0')}` : undefined"
-          />
-          <UiSlider v-model="link.amount" label="Amount" :format="pct" :reset="1" />
-        </template>
+        </UiCollapse>
       </div>
       <p v-if="linksStranded.length" class="hint text-warn">
         {{ linksStranded.join(', ') }}, which has no script or link here, so nothing moves there.
@@ -986,17 +1012,18 @@ const PAD_MAP = [
       <p v-if="linksScripted.length" class="hint">
         The script drives <span class="text-fg-muted font-mono">{{ linksScripted.join(' ') }}</span> itself, so those follow the script.
       </p>
-      <div v-if="linksOff.length" class="text-[12px] text-warn flex gap-2 items-start">
-        <span class="i-carbon-warning-alt text-[14px] mt-px shrink-0" />
-        <span class="flex-1"><span class="font-mono">{{ linksOff.join(' ') }}</span> {{ linksOff.length > 1 ? 'are' : 'is' }} switched off in the Device panel, so nothing will move there.</span>
-        <UiButton size="xs" variant="ghost" @click="ui.openInspector('device')">
-          Axes
-        </UiButton>
-      </div>
+      <UiCallout v-if="linksOff.length" tone="warn">
+        <span class="font-mono">{{ linksOff.join(' ') }}</span> {{ linksOff.length > 1 ? 'are' : 'is' }} switched off in the Device panel, so nothing will move there.
+        <template #action>
+          <UiButton size="xs" variant="ghost" @click="ui.openInspector('device')">
+            Axes
+          </UiButton>
+        </template>
+      </UiCallout>
     </UiSection>
 
     <!-- ─── Fill idle axes ────────────────────────────────────────────────── -->
-    <UiSection title="Fill idle axes" icon="i-carbon-3d-mpr-toggle" :summary="motion.synthEnabled ? 'On' : 'Off'">
+    <UiSection v-model:open="fillOpen" title="Fill idle axes" icon="i-carbon-3d-mpr-toggle" :summary="motion.synthEnabled ? 'On' : 'Off'" collapsible>
       <template #actions>
         <UiSwitch v-model="motion.synthEnabled" size="sm" aria-label="Fill idle axes" />
       </template>
@@ -1065,20 +1092,16 @@ const PAD_MAP = [
           :label="`Allow up to ${CEILING_MAX_UNLOCKED} spm`"
           :hint="`Fast scripts sustain well past ${CEILING_MAX}; the ceiling can follow them.`"
         />
-        <Transition name="t-fade">
-          <div v-if="motion.ceilingUnlocked" class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20">
-            <span class="i-carbon-warning-filled text-[14px] mt-px shrink-0" />
-            <span>
-              Past {{ CEILING_MAX }} spm the generated motion asks more of the device than most strokers can do: they skip, shorten the stroke or slam the ends, and they heat up. Raise it only for a device you know keeps up, keep the stroke short, and keep Esc in reach. You use it at your own risk.
-            </span>
-          </div>
-        </Transition>
-        <Transition name="t-fade">
-          <div v-if="motion.maxSpm > CEILING_WARN" class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20">
-            <span class="i-carbon-warning-filled text-[14px] mt-px shrink-0" />
-            <span>Above {{ CEILING_WARN }} spm most strokers lose position and slam the ends. Raise it only if yours keeps up.</span>
-          </div>
-        </Transition>
+        <UiCollapse :open="motion.ceilingUnlocked">
+          <UiCallout tone="danger">
+            Past {{ CEILING_MAX }} spm the generated motion asks more of the device than most strokers can do: they skip, shorten the stroke or slam the ends, and they heat up. Raise it only for a device you know keeps up, keep the stroke short, and keep Esc in reach. You use it at your own risk.
+          </UiCallout>
+        </UiCollapse>
+        <UiCollapse :open="motion.maxSpm > CEILING_WARN">
+          <UiCallout tone="danger">
+            Above {{ CEILING_WARN }} spm most strokers lose position and slam the ends. Raise it only if yours keeps up.
+          </UiCallout>
+        </UiCollapse>
         <div class="gap-3 grid grid-cols-2">
           <UiSlider
             v-model="motion.spmRampPerSec"
@@ -1117,8 +1140,10 @@ const PAD_MAP = [
 
     <!-- ─── Gamepad ───────────────────────────────────────────────────────── -->
     <UiSection
+      v-model:open="padOpen"
       title="Gamepad"
       icon="i-carbon-game-console"
+      collapsible
       :live="motion.gamepadEnabled && pad.connected.value"
       :summary="!motion.gamepadEnabled ? 'Off' : pad.connected.value ? 'Connected' : 'No pad'"
     >
