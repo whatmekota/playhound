@@ -49,11 +49,14 @@ function strip<T>(records: [string, unknown][], prefix: string): Map<string, T> 
 async function read(): Promise<LibraryCaches | null> {
   const t0 = performance.now()
   try {
+    // Each read starts inside a promise: one that throws as it starts (no
+    // IndexedDB here) must not leave the others without anyone listening.
+    const later = <T>(fn: () => Promise<T>) => Promise.resolve().then(fn)
     const [dur, dim, sniff, user] = await Promise.all([
-      metaDb.range(PREFIXES.dur),
-      metaDb.range(PREFIXES.dim),
-      metaDb.range(PREFIXES.sniff),
-      videoMetaDb.all(),
+      later(() => metaDb.range(PREFIXES.dur)),
+      later(() => metaDb.range(PREFIXES.dim)),
+      later(() => metaDb.range(PREFIXES.sniff)),
+      later(() => videoMetaDb.all()),
     ])
     return {
       dur: strip<number>(dur, PREFIXES.dur),
