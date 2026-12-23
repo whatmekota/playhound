@@ -33,6 +33,11 @@ export interface FloatingPlace {
   corner: Corner
   /** On a phone: the width of what it shows. */
   pw: number
+  /**
+   * How see-through the window is while nothing is being done with it:
+   * FLOATING_OPACITY_MIN to 1. Left out, it is solid.
+   */
+  opacity?: number
 }
 
 export interface FloatingSpec {
@@ -54,6 +59,16 @@ export const FLOATING_BAR_PHONE = 44
 export const FLOATING_MIN = { w: 160, h: 90 }
 export const FLOATING_PHONE_MIN_W = 120
 export const FLOATING_PHONE_MAX_W = 420
+
+/** The most see-through a window gets: any fainter and it could not be found again. */
+export const FLOATING_OPACITY_MIN = 0.4
+
+/** A stored opacity as one to draw with: kept within the limits, solid when absent or nonsense. */
+export function floatingOpacity(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v))
+    return 1
+  return Math.max(FLOATING_OPACITY_MIN, Math.min(1, v))
+}
 
 /** A spec's size, made sane: positive, at least the minimum, and the aspect kept if it has one. */
 export function specSize(spec: FloatingSpec): { w: number, h: number } {
@@ -156,14 +171,63 @@ export function phoneSize(pw: number, area: Area, ratio: number, bar: number): {
   return { w, h: Math.round(w * ratio) + bar }
 }
 
-let places: Ref<Record<string, Partial<FloatingPlace>>> | null = null
+type Places = Record<string, Partial<FloatingPlace>>
+
+/**
+ * What was stored, as places: anything that is not a window's record is
+ * dropped, and an opacity is kept within its limits (a solid one is not
+ * written down at all). Places saved before windows had an opacity load as
+ * they are. The position and size are left to clampDesktop and phoneSize,
+ * which need the screen to judge them.
+ */
+export function normalisePlaces(raw: unknown): Places {
+  const out: Places = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return out
+  for (const [id, v] of Object.entries(raw)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v))
+      continue
+    const { opacity, ...rest } = v as Partial<FloatingPlace>
+    const o = floatingOpacity(opacity)
+    out[id] = o < 1 ? { ...rest, opacity: o } : rest
+  }
+  return out
+}
+
+let places: Ref<Places> | null = null
 
 /** Every floating window's place, by its id (FloatingId), remembered. */
-export function floatingPlaces(): Ref<Record<string, Partial<FloatingPlace>>> {
+export function floatingPlaces(): Ref<Places> {
   places ??= effectScope(true).run(() =>
-    useLocalStorage<Record<string, Partial<FloatingPlace>>>(KEYS.floatingWindows.key, {}))!
+    useLocalStorage<Places>(KEYS.floatingWindows.key, {}, {
+      serializer: {
+        read: (text) => {
+          try {
+            return normalisePlaces(JSON.parse(text))
+          }
+          catch {
+            return {}
+          }
+        },
+        write: JSON.stringify,
+      },
+    }))!
   return places
 }
+
+/** Set how see-through a window is (0.4 to 1; 1 is solid), wherever it is and whether or not it is open. */
+export function setFloatingOpacity(id: string, value: number) {
+  const all = floatingPlaces()
+  const { opacity: _was, ...rest } = all.value[id] ?? {}
+  const o = floatingOpacity(value)
+  all.value = { ...all.value, [id]: o < 1 ? { ...rest, opacity: o } : rest }
+}
+
+/**
+ * The window whose opacity is being set right now (its id): it shows its
+ * opacity even with its own button focused, so the slider can be seen working.
+ */
+export const opacityPeek = shallowRef<string | null>(null)
 
 /** The window touched last, drawn over the others. */
 export const frontWindow = shallowRef<string | null>(null)

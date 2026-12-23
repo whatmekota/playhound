@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import type { KerfusColor } from '~/lib/kerfus'
 import { useDevicePixelRatio, useElementSize } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
 import KerfusMoodControls from '~/components/face/KerfusMoodControls.vue'
 import FloatingPanel from '~/components/shell/FloatingPanel.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
+import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import UiTabs from '~/components/ui/UiTabs.vue'
 import { useFaceLink } from '~/composables/useFaceLink'
 import { faceScreenSettings, useFaceFeed } from '~/composables/useFaceScreen'
+import { FLOATING_OPACITY_MIN, floatingOpacity, floatingPlaces, opacityPeek, setFloatingOpacity } from '~/lib/floatingPlace'
 import { KERFUS_COLORS } from '~/lib/kerfus'
 import { resolveInk } from '~/lib/kerfusLook'
 
@@ -35,6 +37,21 @@ const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
 
 const TABS = [{ value: 'look' as const, label: 'Look' }, { value: 'mood' as const, label: 'Mood' }]
 const tab = ref<'look' | 'mood'>('look')
+
+// The window's opacity is the floating window's own (FloatingPanel), set from
+// here because a phone's title bar has no room for one more button. While the
+// slider is under the pointer the window shows what is being set.
+const places = floatingPlaces()
+const opacity = computed(() => floatingOpacity(places.value.kerfus?.opacity))
+const popOpen = ref(false)
+function peek(on: boolean) {
+  if (on)
+    opacityPeek.value = 'kerfus'
+  else if (opacityPeek.value === 'kerfus')
+    opacityPeek.value = null
+}
+watch(popOpen, open => !open && peek(false))
+onBeforeUnmount(() => peek(false))
 
 /**
  * The dot matrix needs room: 160 dots across, so with fewer than about two
@@ -61,9 +78,10 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
     corner="tr"
     phone-corner="tl"
     :phone-width="168"
+    :opacity-control="false"
   >
     <template #controls="{ phone }">
-      <UiPopover placement="bottom" align="end" width="264px" flush>
+      <UiPopover v-model:open="popOpen" placement="bottom" align="end" width="264px" flush>
         <template #trigger="{ toggle, open }">
           <UiIconButton icon="i-carbon-color-palette" label="Look and mood" :size="phone ? 'lg' : 'xs'" tip="bottom" :active="open" @click="toggle" />
         </template>
@@ -72,6 +90,19 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
           <KerfusMoodControls />
         </div>
         <div v-else class="kw-pop p-3 scroll-y flex flex-col gap-3">
+          <div @pointerenter="peek(true)" @pointerleave="peek(false)" @focusin="peek(true)" @focusout="peek(false)">
+            <UiSlider
+              :model-value="Math.round(opacity * 100)"
+              label="Window opacity"
+              :min="FLOATING_OPACITY_MIN * 100"
+              :max="100"
+              :step="5"
+              unit="%"
+              :reset="100"
+              hint="Solid again while you point at him"
+              @update:model-value="setFloatingOpacity('kerfus', $event / 100)"
+            />
+          </div>
           <div class="flex gap-2 items-center" role="radiogroup" aria-label="Colour">
             <span class="text-[12px] text-fg-muted mr-auto">Colour</span>
             <button
