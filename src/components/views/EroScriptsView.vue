@@ -21,6 +21,7 @@ import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumSend, forumSess
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
+import { useKeptScroll } from '~/composables/useKeptScroll'
 import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -149,11 +150,28 @@ const CREATOR_ORDERS = SEARCH_ORDERS.filter(o => o.value !== 'relevance')
 /** The lists' scroll boxes: the outer one on a phone, the inner one elsewhere. */
 const outerScroll = ref<HTMLElement | null>(null)
 const listScroll = ref<HTMLElement | null>(null)
+/** The open post's own scroll box; a new one for each post. */
+const postScroll = ref<HTMLElement | null>(null)
+// Behind another view the shell takes this one out of the page, and the browser
+// forgets where every box in it was scrolled to: each is put back on return.
+const keptOuter = useKeptScroll(outerScroll)
+const keptList = useKeptScroll(listScroll)
+const keptPost = useKeptScroll(postScroll)
+/** Where the list in use is scrolled to, also while the view is out of the page (the element then says 0). */
+const listTop = () => (compact.value ? keptOuter : keptList).top()
 /** A list started over starts at its top, not where the last one was scrolled to (which would fetch its second page at once). */
 function toListTop() {
+  // Out of the page nothing scrolls, so say it too: the next return must not put the old place back.
+  keptOuter.reset()
+  keptList.reset()
   for (const el of [outerScroll.value, listScroll.value])
     el?.scrollTo({ top: 0 })
 }
+// The phone layout scrolls another box than the wide one: a place kept for one says nothing in the other.
+watch(compact, () => {
+  keptOuter.reset()
+  keptList.reset()
+})
 
 // On a phone a post covers the list: the phone's Back button closes it, while
 // this view is on screen (kept alive behind another view, Back is not its).
@@ -670,7 +688,7 @@ function showCreator(name: string | null | undefined) {
   if (compact.value)
     closeAllTopics()
   if (!creator.value)
-    scrollBeforeCreator = (compact.value ? outerScroll.value : listScroll.value)?.scrollTop ?? 0
+    scrollBeforeCreator = listTop()
   creator.value = name
   void byCreator.load(true)
   toListTop()
@@ -1322,12 +1340,21 @@ async function addReplyLinks(topic: ESTopic, data: any) {
 
 /** Posts left for one of their More like this, newest last: Back goes through them. */
 const trail = ref<ESTopic[]>([])
+/** How far each post on the trail was scrolled when it was left, by topic id: Back returns there. */
+const trailTops = new Map<number, number>()
 
 function openDetail(topic: ESTopic, { fromPost = false } = {}) {
-  if (fromPost && openTopic.value)
+  if (fromPost && openTopic.value) {
+    trailTops.set(openTopic.value.id, keptPost.top())
     trail.value.push(openTopic.value)
-  else
+  }
+  else {
     trail.value = []
+    trailTops.clear()
+  }
+  // Another post starts at its top (its box is a new element, which tells the kept place nothing).
+  if (openTopic.value?.id !== topic.id)
+    keptPost.reset()
   // Through the reactive proxy, so what loadDetail fills in shows up.
   const t = reactive(topic) as ESTopic
   openTopic.value = t
@@ -1361,10 +1388,26 @@ watch(eroScriptsTopicRequest, (req) => {
 
 /** Back to the post this one was opened from, or closed. */
 function closeTopic() {
-  openTopic.value = trail.value.pop() ?? null
+  const back = trail.value.pop() ?? null
+  openTopic.value = back
+  keptPost.reset()
+  const top = back ? trailTops.get(back.id) : 0
+  if (back)
+    trailTops.delete(back.id)
+  else
+    trailTops.clear()
+  // The post's box is drawn anew: once it is there, scroll it to where the post was left.
+  if (top) {
+    void nextTick(() => {
+      if (postScroll.value && openTopic.value?.id === back?.id)
+        postScroll.value.scrollTop = top
+    })
+  }
 }
 function closeAllTopics() {
   trail.value = []
+  trailTops.clear()
+  keptPost.reset()
   openTopic.value = null
 }
 
@@ -1677,6 +1720,9 @@ const brokenCovers = reactive(new Set<number>())
 // Captured on the document so Esc closes the sheet instead of reaching the
 // shell, where a bare Esc is the panic key.
 function onKey(e: KeyboardEvent) {
+  // Kept alive behind another view, no key is this view's: a bare Esc there is the panic key.
+  if (!onScreen.value)
+    return
   // `w` stars the post the key was pressed on, else the open one; never while typing.
   const starId = onScreen.value && !cookieOpen.value ? starTargetId(e, openTopic.value?.id ?? null) : null
   if (starId !== null) {
@@ -1692,7 +1738,10 @@ function onKey(e: KeyboardEvent) {
   e.stopPropagation()
   closeTopic()
 }
+// Listening only while on screen (adding the same listener twice is one listener).
 onMounted(() => document.addEventListener('keydown', onKey, true))
+onActivated(() => document.addEventListener('keydown', onKey, true))
+onDeactivated(() => document.removeEventListener('keydown', onKey, true))
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
   clearTimeout(searchTimer)
@@ -2254,7 +2303,7 @@ onBeforeUnmount(() => {
               <UiIconButton v-if="!compact" icon="i-carbon-close" label="Close" kbd="Esc" size="sm" @click="closeAllTopics" />
             </div>
 
-            <div :key="openTopic.id" class="p-4 scroll-y flex flex-1 flex-col gap-5 animate-fade-in" :class="compact ? 'pb-8' : 'pb-[240px]'">
+            <div :key="openTopic.id" ref="postScroll" class="p-4 scroll-y flex flex-1 flex-col gap-5 animate-fade-in" :class="compact ? 'pb-8' : 'pb-[240px]'">
               <!-- Cover and title -->
               <div class="flex flex-col gap-3">
                 <div v-if="openTopic.image_url && !brokenCovers.has(openTopic.id)" class="rounded-[var(--radius-lg)] bg-surface-800 aspect-video ring-1 ring-edge overflow-hidden">
