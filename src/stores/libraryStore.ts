@@ -388,7 +388,8 @@ export const useLibraryStore = defineStore('library', () => {
   async function setFiles(files: File[]) {
     scanning.value = true
     totalFiles.value = files.length
-    folderName.value = files[0]?.webkitRelativePath?.split('/')[0] ?? 'Folder'
+    // A dropped file has no folder: its webkitRelativePath is '', not missing.
+    folderName.value = files[0]?.webkitRelativePath?.split('/')[0] || (files.length ? 'Dropped files' : 'Folder')
 
     // Funscripts by lower-cased name (no content read).
     const scriptMap = scriptMapOf(files)

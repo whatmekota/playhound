@@ -123,6 +123,14 @@ describe('library scan with audio', () => {
     await lib.setAllAudio(false)
     expect(lib.videos.map(v => v.name)).toEqual(['clip.mp4'])
   })
+
+  it('names loose files "Dropped files", and a folder by its name', async () => {
+    const lib = useLibraryStore()
+    await lib.setFiles([new File(['x'], 'loose.mp4')])
+    expect(lib.folderName).toBe('Dropped files')
+    await lib.setFiles([fileAt('Lib/clip.mp4')])
+    expect(lib.folderName).toBe('Lib')
+  })
 })
 
 describe('organizer and downloads with audio', () => {
