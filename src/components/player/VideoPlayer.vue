@@ -976,7 +976,10 @@ function skipChapter(dir: -1 | 1) {
   const ms = (videoEl.value?.currentTime ?? player.currentTime) * 1000
   const c = dir > 0 ? nextChapter(chapters.value, ms) : prevChapter(chapters.value, ms)
   if (!c) {
-    showOsd('i-carbon-skip-forward-outline', 'Last chapter')
+    if (dir > 0)
+      showOsd('i-carbon-skip-forward-outline', 'Last chapter')
+    else
+      showOsd('i-carbon-skip-back-outline', 'First chapter')
     return
   }
   seek(c.start / 1000)
