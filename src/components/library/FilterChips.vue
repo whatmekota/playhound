@@ -79,13 +79,13 @@ function onTagEdited(from: string, to: string | null) {
       :key="f.key"
       type="button"
       class="chip focusable pressable"
-      :class="[lq.filters.has(f.key) ? 'chip-on' : '', compact ? 'is-compact' : '']"
+      :class="[lq.filters.has(f.key) ? 'chip-on' : lq.counts[f.key] ? '' : 'is-empty', compact ? 'is-compact' : '']"
       :aria-pressed="lq.filters.has(f.key)"
       @click="lq.toggleFilter(f.key)"
     >
       <span :class="lq.filters.has(f.key) && f.key === 'starred' ? 'i-carbon-star-filled' : f.icon" class="text-[13px]" />
       {{ f.label }}
-      <span class="text-[11px] num opacity-60">{{ lq.counts[f.key].toLocaleString() }}</span>
+      <span class="chip-n text-[11px] num opacity-60">{{ lq.counts[f.key].toLocaleString() }}</span>
     </button>
 
     <template v-if="showBands">
@@ -96,7 +96,7 @@ function onTagEdited(from: string, to: string | null) {
         v-tip="`Average speed ${b.key === 'gentle' ? 'under 200' : b.key === 'medium' ? '200 to 320' : 'over 320'} units/s`"
         type="button"
         class="chip focusable pressable"
-        :class="[lq.bands.has(b.key) ? 'chip-on' : '', compact ? 'is-compact' : '']"
+        :class="[lq.bands.has(b.key) ? 'chip-on' : lq.bandTally[b.key] ? '' : 'is-empty', compact ? 'is-compact' : '']"
         :aria-pressed="lq.bands.has(b.key)"
         @click="lq.toggleBand(b.key)"
       >
@@ -104,7 +104,7 @@ function onTagEdited(from: string, to: string | null) {
           <i v-for="n in 5" :key="n" :class="n <= BAND_LEVEL[b.key] ? 'on' : ''" :style="{ height: `${30 + n * 14}%` }" />
         </span>
         {{ b.label }}
-        <span class="text-[11px] num opacity-60">{{ lq.bandTally[b.key].toLocaleString() }}</span>
+        <span class="chip-n text-[11px] num opacity-60">{{ lq.bandTally[b.key].toLocaleString() }}</span>
       </button>
     </template>
 
@@ -234,6 +234,18 @@ function onTagEdited(from: string, to: string | null) {
 .chip-open {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+/* Nothing in the library fits it: still there (the row keeps its shape), but stepped back. */
+.chip.is-empty:not(:hover) {
+  color: var(--text-faint);
+  border-color: var(--border);
+}
+/* The Library view's bar on a narrow window: the counts go first, so the
+   chips keep to their row. */
+@container libbar (max-width: 880px) {
+  .chip-n {
+    display: none;
+  }
 }
 .chip-on,
 .chip-on:hover {

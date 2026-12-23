@@ -469,7 +469,7 @@ function onBackgroundClick(e: MouseEvent) {
         />
         <template v-if="compact && library.hasVideos">
           <UiIconButton icon="i-carbon-folder-add" label="Add folder" @click="library.addFolder()" />
-          <UiIconButton icon="i-carbon-folder-open" label="Change folder" :disabled="library.scanning" @click="library.pickFolder()" />
+          <UiIconButton icon="i-carbon-folder-open" label="Open folder" :disabled="library.scanning" @click="library.pickFolder()" />
         </template>
         <UiButton
           v-else-if="library.hasVideos"
@@ -479,8 +479,14 @@ function onBackgroundClick(e: MouseEvent) {
         >
           Add folder
         </UiButton>
-        <UiButton v-if="!compact || !library.hasVideos" icon="i-carbon-folder-open" :loading="library.scanning && library.hasVideos" @click="library.pickFolder()">
-          {{ library.hasVideos ? 'Change folder' : 'Open folder' }}
+        <UiButton
+          v-if="!compact || !library.hasVideos"
+          v-tip="library.hasVideos ? 'Another folder, in place of this library' : undefined"
+          icon="i-carbon-folder-open"
+          :loading="library.scanning && library.hasVideos"
+          @click="library.pickFolder()"
+        >
+          Open folder
         </UiButton>
         <UiPopover placement="bottom" align="end" flush>
           <template #trigger="{ toggle, open }">
@@ -541,69 +547,84 @@ function onBackgroundClick(e: MouseEvent) {
         </UiButton>
       </div>
     </div>
-    <div v-else-if="library.hasVideos" class="px-6 pb-3 flex shrink-0 flex-wrap gap-2 items-center">
-      <UiInput
-        ref="searchInput"
-        v-model="lq.search"
-        icon="i-carbon-search"
-        placeholder="Search names, tags, creators"
-        clearable
-        class="w-[260px]"
-        @escape="searchInput?.el?.blur()"
-      >
-        <template #suffix>
-          <UiKbd v-if="!lq.search" class="mr-1.5">
-            /
-          </UiKbd>
-        </template>
-      </UiInput>
+    <!-- Two rows that stay put: find, look and play above; what is shown, and in which order, below.
+         (As one wrapping row, picking a filter could push the play buttons to the next line.) -->
+    <div v-else-if="library.hasVideos" class="lib-bar px-6 pb-3 flex shrink-0 flex-col gap-2">
+      <div class="flex gap-2 items-center">
+        <UiInput
+          ref="searchInput"
+          v-model="lq.search"
+          icon="i-carbon-search"
+          placeholder="Search names, tags, creators"
+          clearable
+          class="flex-[0_1_260px] min-w-36"
+          @escape="searchInput?.el?.blur()"
+        >
+          <template #suffix>
+            <UiKbd v-if="!lq.search" class="mr-1.5">
+              /
+            </UiKbd>
+          </template>
+        </UiInput>
 
-      <FilterChips :lq="lq" />
+        <div class="flex-1" />
 
-      <div class="flex-1" />
+        <UiIconButton
+          v-if="currentIndex >= 0"
+          icon="i-carbon-center-circle"
+          label="Scroll to now playing"
+          @click="win.scrollToIndex(currentIndex)"
+        />
 
-      <UiIconButton
-        v-if="currentIndex >= 0"
-        icon="i-carbon-center-circle"
-        label="Scroll to now playing"
-        @click="win.scrollToIndex(currentIndex)"
-      />
-
-      <UiPopover placement="bottom" align="end" flush>
-        <template #trigger="{ toggle, open }">
-          <UiButton variant="ghost" :active="open" :icon="lq.sort.asc ? 'i-carbon-sort-ascending' : 'i-carbon-sort-descending'" @click="toggle">
-            {{ lq.sortLabel }}
-          </UiButton>
-        </template>
-        <template #default="{ close }">
-          <div class="p-1">
-            <UiMenu :items="lq.sortMenu" @done="close" />
-          </div>
-        </template>
-      </UiPopover>
-
-      <Transition name="t-fade">
-        <div v-if="viewMode === 'grid'" v-tip="'Card size'" class="text-fg-faint flex gap-1.5 w-28 items-center">
-          <span class="i-carbon-zoom-out text-[13px] shrink-0" />
-          <UiSlider v-model="cardSize" :min="160" :max="380" :step="10" hide-value class="flex-1" />
-          <span class="i-carbon-zoom-in text-[13px] shrink-0" />
+        <!-- The list has no card size, but the slider keeps its place, so nothing beside it jumps -->
+        <div v-tip="viewMode === 'grid' ? 'Card size' : 'Card size, for the grid'" class="text-fg-faint flex shrink-0 gap-1.5 w-28 items-center">
+          <span class="i-carbon-zoom-out text-[13px] shrink-0" :class="viewMode === 'grid' ? '' : 'opacity-45'" />
+          <UiSlider v-model="cardSize" :min="160" :max="380" :step="10" hide-value :disabled="viewMode !== 'grid'" class="flex-1" />
+          <span class="i-carbon-zoom-in text-[13px] shrink-0" :class="viewMode === 'grid' ? '' : 'opacity-45'" />
         </div>
-      </Transition>
 
-      <UiSegmented
-        v-model="viewMode"
-        :options="[
-          { value: 'grid', icon: 'i-carbon-grid', title: 'Grid' },
-          { value: 'list', icon: 'i-carbon-list', title: 'List' },
-        ]"
-      />
+        <UiSegmented
+          v-model="viewMode"
+          size="xs"
+          :options="[
+            { value: 'grid', icon: 'i-carbon-grid', title: 'Grid' },
+            { value: 'list', icon: 'i-carbon-list', title: 'List' },
+          ]"
+        />
 
-      <div class="mx-1 divider-x" />
+        <div class="mx-1 divider-x" />
 
-      <UiButton variant="primary" icon="i-carbon-play-filled-alt" :disabled="!results.length" @click="lq.playAll()">
-        Play all
-      </UiButton>
-      <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" variant="solid" :disabled="!results.length" @click="lq.shuffleAll()" />
+        <UiButton variant="primary" icon="i-carbon-play-filled-alt" :disabled="!results.length" @click="lq.playAll()">
+          Play all
+        </UiButton>
+        <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" variant="solid" :disabled="!results.length" @click="lq.shuffleAll()" />
+      </div>
+
+      <div class="flex gap-2 items-start">
+        <FilterChips :lq="lq" class="flex-1 min-w-0" />
+        <UiPopover placement="bottom" align="end" flush>
+          <template #trigger="{ toggle, open }">
+            <button
+              v-tip="'Sort'"
+              type="button"
+              class="sort-chip focusable pressable"
+              :class="open ? 'is-open' : ''"
+              :aria-expanded="open"
+              aria-haspopup="menu"
+              @click="toggle"
+            >
+              <span :class="lq.sort.asc ? 'i-carbon-sort-ascending' : 'i-carbon-sort-descending'" class="text-[13px]" />
+              {{ lq.sortLabel }}
+              <span class="i-carbon-chevron-down text-[11px] opacity-60" />
+            </button>
+          </template>
+          <template #default="{ close }">
+            <div class="p-1">
+              <UiMenu :items="lq.sortMenu" @done="close" />
+            </div>
+          </template>
+        </UiPopover>
+      </div>
     </div>
 
     <!-- Thumbnail generation / script analysis / scanning progress -->
@@ -1062,6 +1083,30 @@ function onBackgroundClick(e: MouseEvent) {
 .chip-strip::-webkit-scrollbar,
 .sel-strip::-webkit-scrollbar {
   display: none;
+}
+/* ── Toolbar ──────────────────────────────────────────────────────────────── */
+/* Named, so the chips can tell this bar's width from the drawer's (FilterChips). */
+.lib-bar {
+  container: libbar / inline-size;
+}
+/* The sort, in the look of the filter chips it sits with (FilterChips' .chip). */
+.sort-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.sort-chip:hover,
+.sort-chip.is-open {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 /* ── Grid cards ───────────────────────────────────────────────────────────── */
 .card-item .thumb {
