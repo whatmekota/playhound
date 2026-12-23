@@ -34,7 +34,7 @@ const anyNewOnly = computed(() => props.report.insights.some(i => i.newOnly) || 
     <!-- Columns that can shrink: a column sized to its content took the width of the longest title (a title never wraps
          there), wider than a phone in portrait, and the whole page slid sideways -->
     <div v-if="report.insights.length" class="gap-3 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[repeat(2,minmax(0,1fr))]">
-      <article v-for="i in shownInsights" :key="i.id" class="p-4 card flex flex-col gap-2.5">
+      <article v-for="i in shownInsights" :key="i.id" class="p-4 card flex flex-col gap-2.5" :class="shownInsights.length === 1 ? 'lg:col-span-2' : ''">
         <header class="flex gap-2.5 items-center">
           <span class="text-[15px] text-accent-300 rounded-[var(--radius-sm)] bg-accent-soft center shrink-0 h-7 w-7">
             <span :class="i.icon" />

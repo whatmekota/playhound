@@ -550,7 +550,7 @@ function deleteSession() {
         </p>
       </div>
       <div v-else :class="compact ? '-mx-2' : ''">
-        <SessionGraph :session="session" :trace="trace" :state="traceState" :thumb="thumb" :can-play="canPlay" @play="play" />
+        <SessionGraph :session="session" :trace="trace" :state="running && !trace?.t.length ? 'loading' : traceState" :thumb="thumb" :can-play="canPlay" @play="play" />
       </div>
 
       <div v-if="!session.manual" class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
