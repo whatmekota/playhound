@@ -5,7 +5,7 @@ import type { Transport } from '~/composables/useDeviceConnect'
 import type { VibeCurve, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import type { AxisConfig, DevicePreset } from '~/stores/deviceStore'
 import { useIntervalFn } from '@vueuse/core'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import DeviceLastCommand from '~/components/device/DeviceLastCommand.vue'
@@ -44,11 +44,6 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
 import { useUiStore } from '~/stores/uiStore'
 
-// Device config is read from storage once per page load. The inspector can be
-// unmounted and remounted by the drawer's KeepAlive; reloading then would
-// throw away nothing, but there is no reason to do it either.
-let hydrated = false
-
 const device = useDeviceStore()
 const ui = useUiStore()
 const bp = useButtplug()
@@ -56,7 +51,7 @@ const handy = useHandy()
 const { homeAllAxes } = useTCode()
 const net = useTCodeNet()
 const ofs = useOfsServer()
-const { save, load, downloadGoon, importGoon } = useSettings()
+const { downloadGoon, importGoon } = useSettings()
 const conn = useDeviceConnect()
 const {
   transport,
@@ -83,27 +78,9 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 const MIN_SPAN = 0.05
 
 // ─── Persistence ──────────────────────────────────────────────────────────────
-onMounted(() => {
-  if (!hydrated) {
-    load()
-    hydrated = true
-  }
-})
-
-// Every edit used to call save() by hand, and the ones that forgot were lost
-// on reload. Watching the serialised form catches all of them.
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(() => device.serialize(), () => {
-  if (saveTimer)
-    clearTimeout(saveTimer)
-  saveTimer = setTimeout(save, 250)
-}, { deep: true })
-onBeforeUnmount(() => {
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    save()
-  }
-})
+// The device config is loaded at startup and saved on every change by the page itself
+// (pages/index.vue), whatever panel is open: this panel no longer does either. It used to be
+// the only thing that saved, so a change made while it was closed was lost.
 
 // ─── Transport ────────────────────────────────────────────────────────────────
 // Connecting, the status line and the test stroke are useDeviceConnect's,
