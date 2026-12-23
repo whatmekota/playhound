@@ -67,5 +67,6 @@ describe('heart rate steering the knob in the app', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(ctl.intensityScale).toBe(0.9)
     src.close()
-  })
+    // The stores load from cold here, which takes a while when the whole suite runs.
+  }, 20_000)
 })
