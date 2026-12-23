@@ -496,9 +496,9 @@ function onBackgroundClick(e: MouseEvent) {
         <UiIconButton
           v-if="library.isWatching"
           icon="i-carbon-renew"
-          label="Rescan folder"
-          :class="rescanning ? 'animate-spin' : ''"
-          :disabled="rescanning"
+          :label="library.refreshing ? 'Refreshing the library…' : 'Rescan folder'"
+          :class="rescanning || library.refreshing ? 'animate-spin keep-motion' : ''"
+          :disabled="rescanning || library.refreshing"
           @click="rescan"
         />
         <template v-if="compact && library.hasVideos">
@@ -659,7 +659,7 @@ function onBackgroundClick(e: MouseEvent) {
 
     <!-- Thumbnail generation / script analysis / scanning progress -->
     <Transition name="t-collapse">
-      <div v-if="thumbJob.running || scripts.sweeping || (library.scanning && library.hasVideos) || (library.hasVideos && lq.scriptAware && unanalysed > 0)">
+      <div v-if="thumbJob.running || scripts.sweeping || (library.scanning && library.hasVideos) || (library.refreshing && library.hasVideos) || (library.hasVideos && lq.scriptAware && unanalysed > 0)">
         <div class="min-h-0 overflow-hidden">
           <div class="text-[12px] text-fg-muted px-6 pb-3 flex gap-3 items-center">
             <template v-if="thumbJob.running">
@@ -682,6 +682,10 @@ function onBackgroundClick(e: MouseEvent) {
               <UiSpinner :size="13" />
               <span class="num">Rescanning {{ library.totalFiles.toLocaleString() }} files…</span>
               <UiProgress class="flex-1 max-w-[320px]" />
+            </template>
+            <template v-else-if="library.refreshing">
+              <UiSpinner :size="13" />
+              <span class="num">Showing the last listing while the folders are checked…</span>
             </template>
             <template v-else>
               <span class="i-carbon-information text-fg-faint shrink-0" />
