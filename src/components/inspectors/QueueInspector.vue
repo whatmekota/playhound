@@ -21,6 +21,7 @@ import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
 import { useUiStore } from '~/stores/uiStore'
+import { restoreUpcoming } from './queueUndo'
 
 const hotkeys = useHotkeyStore()
 const queue = useQueueStore()
@@ -61,10 +62,54 @@ function jump(item: QueueItem) {
   void playback.jumpTo(item.uid)
 }
 
+// ─── Taking out, with a way back ──────────────────────────────────────────────
+type Removed = Parameters<typeof restoreUpcoming>[1][number]
+const UNDO_MS = 6000
+/** Rows removed one after another while the toast is up: Undo brings them all back. */
+let removedRows: Removed[] = []
+let removedUntil = 0
+
+/** Undo, unless a new queue was started since: its rows do not belong in that one. */
+function undoToast(message: string, icon: string, removed: () => readonly Removed[]) {
+  const source = queue.source
+  toast(message, {
+    icon,
+    key: 'queue-clear',
+    duration: UNDO_MS,
+    action: {
+      label: 'Undo',
+      run: () => {
+        const list = removed()
+        removedRows = []
+        if (queue.source !== source) {
+          toast('The queue has changed since', { icon: 'i-carbon-list', key: 'queue-clear' })
+          return
+        }
+        restoreUpcoming(queue, list)
+      },
+    },
+  })
+}
+
 function clearUpcoming() {
-  const n = queue.upcoming.length
+  // Copies: the store's own items are let go of, and Undo gives a fresh one what each had.
+  const removed = queue.upcoming.map((item, index) => ({ item: { ...item }, index }))
+  if (!removed.length)
+    return
   queue.clearUpcoming()
-  toast(`Cleared ${n} from up next`, { icon: 'i-carbon-list', key: 'queue-clear' })
+  removedRows = []
+  undoToast(`Cleared ${removed.length} from up next`, 'i-carbon-list', () => removed)
+}
+
+/** One row out of Up next. `index` is its slot there. */
+function removeUpcoming(item: QueueItem, index: number) {
+  if (Date.now() > removedUntil)
+    removedRows = []
+  removedRows.push({ item: { ...item }, index })
+  removedUntil = Date.now() + UNDO_MS
+  queue.remove(item.uid)
+  const n = removedRows.length
+  undoToast(n === 1 ? `Removed "${item.entry.basename}" from up next` : `Removed ${n} from up next`, 'i-carbon-subtract-alt', () => removedRows.slice())
 }
 
 function clearHistory() {
@@ -126,7 +171,7 @@ function openItemMenu(e: MouseEvent, item: QueueItem, where: 'current' | 'histor
     items.push({ separator: true })
   items.push({ label: item.entry.starred ? 'Unstar' : 'Star', icon: item.entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star', run: () => library.toggleStar(item.entry) })
   if (where !== 'current')
-    items.push({ label: 'Remove', icon: 'i-carbon-subtract-alt', danger: true, run: () => queue.remove(item.uid) })
+    items.push({ label: 'Remove', icon: 'i-carbon-subtract-alt', danger: true, run: () => (typeof where === 'number' ? removeUpcoming(item, where) : queue.remove(item.uid)) })
   ctx.value = { x: e.clientX, y: e.clientY, items }
 }
 
@@ -316,7 +361,7 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
               label="Remove"
               size="xs"
               class="opacity-0 shrink-0 group-focus-within:opacity-100 group-hover:opacity-100"
-              @click.stop="queue.remove(item.uid)"
+              @click.stop="removeUpcoming(item, i)"
             />
           </div>
         </TransitionGroup>

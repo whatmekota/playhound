@@ -16,6 +16,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useRules } from '~/composables/useRules'
+import { toast } from '~/composables/useToast'
 import { MAX_LINE_DROP } from '~/lib/heartRate'
 import {
   ACTIONS,
@@ -165,9 +166,34 @@ function duplicate(r: Rule) {
 }
 
 function remove(r: Rule) {
+  const idx = config.value.rules.findIndex(x => x.id === r.id)
+  if (idx < 0)
+    return
+  const wasOpen = openId.value === r.id
   config.value.rules = config.value.rules.filter(x => x.id !== r.id)
-  if (openId.value === r.id)
+  if (wasOpen)
     openId.value = null
+  toast(`Deleted "${r.name}"`, {
+    icon: 'i-carbon-trash-can',
+    key: 'rule-delete',
+    duration: 6000,
+    action: {
+      label: 'Undo',
+      // Back where it was, as it was: the same id, so what it fired stays with it.
+      run: () => {
+        const list = config.value.rules
+        if (list.length >= MAX_RULES) {
+          toast.warn(`No room: ${MAX_RULES} rules at most`, { key: 'rule-delete' })
+          return
+        }
+        // A starter added back meanwhile has taken the id: the restored one gets a new one.
+        const back = list.some(x => x.id === r.id) ? { ...r, id: ruleId() } : r
+        list.splice(Math.min(idx, list.length), 0, back)
+        if (wasOpen)
+          openId.value = back.id
+      },
+    },
+  })
 }
 
 function move(r: Rule, d: -1 | 1) {
