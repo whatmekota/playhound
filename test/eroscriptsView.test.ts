@@ -174,6 +174,13 @@ describe('eroScripts view', () => {
     // Downloaded once, the file is not in the open library.
     expect(marks(3)).toContain('Downloaded')
     expect(marks(3)).not.toContain('In library')
+    // The filter hides what you already have, and brings it back.
+    await wrapper.findAll('button').find(b => b.text() === 'Filters')!.trigger('click')
+    const chip = () => wrapper.findAll('button').find(b => b.text().startsWith('Not in library'))!
+    await chip().trigger('click')
+    expect(wrapper.findAll('[data-topic-id]').map(c => c.attributes('data-topic-id'))).toEqual(['3'])
+    await chip().trigger('click')
+    expect(wrapper.findAll('[data-topic-id]')).toHaveLength(3)
     wrapper.unmount()
   })
 

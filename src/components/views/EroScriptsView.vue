@@ -23,7 +23,7 @@ import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useKeptScroll } from '~/composables/useKeptScroll'
-import { inLibrary } from '~/composables/useLibraryTopics'
+import { inLibrary, libraryTopics } from '~/composables/useLibraryTopics'
 import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -925,7 +925,7 @@ const isWished = (id: number) => isSaved(id) || forumBookmarkIds.value.has(id)
 /** Saved lists everything you kept, the rest leaves out the hidden (the wishlisted stay while the Saved chip is on). */
 const unfiltered = computed(() => (onSaved.value || onDownloaded.value ? listed.value : inChosenCategories(wishlistOn.value ? listed.value.filter(t => !isHidden(t) || isWished(t.id)) : visibleTopics(listed.value), categories.choice.value)))
 /** Local filters narrow the list already loaded (no request). */
-const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value || onDownloaded.value)
+const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value || onDownloaded.value, id => libraryTopics.value.has(id))
 /** Why a topic opened before counts as updated, or null. */
 function updatedWhy(id: number) {
   const r = indexRecord(id)
