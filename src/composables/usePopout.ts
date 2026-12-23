@@ -1,6 +1,7 @@
 import type { DesktopDisplay } from '~/lib/browserApi'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, nextTick, ref, shallowRef, watch } from 'vue'
+import { ROOT_ATTR_NAMES } from '~/lib/appearance'
 import { desktop } from '~/lib/browserApi'
 import { setFrameSource } from '~/lib/frames'
 import { KEYS } from '~/lib/persist'
@@ -71,11 +72,15 @@ function kindNow(): PopoutKind {
 
 // ── The new document ─────────────────────────────────────────────────────────
 
-/** Theme, colour scheme and font size live on <html>; carry them over. */
+/**
+ * Theme, the appearance settings (accent, corners, animation, glass), colour
+ * scheme and font size live on <html>; carry them over. Run again on every
+ * change of an attribute there (the observer in openWindow).
+ */
 function mirrorRoot(doc: Document) {
   const from = document.documentElement
   const to = doc.documentElement
-  for (const name of ['class', 'data-theme', 'style', 'lang']) {
+  for (const name of ['class', 'data-theme', ...ROOT_ATTR_NAMES, 'style', 'lang']) {
     const v = from.getAttribute(name)
     if (v === null)
       to.removeAttribute(name)

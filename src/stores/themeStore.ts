@@ -1,10 +1,13 @@
+import type { ThemeId } from '~/lib/appearance'
 import type { LogoId } from '~/lib/logos'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { normaliseTheme } from '~/lib/appearance'
 import { DEFAULT_LOGO, isLogoId, logoUrl } from '~/lib/logos'
 import { KEYS } from '~/lib/persist'
+import { announceAppearance, useAppearanceStore } from './appearanceStore'
 
-export type ThemeId = 'dark' | 'light' | 'catppuccin' | 'dracula'
+export type { ThemeId }
 
 export interface Theme {
   id: ThemeId
@@ -19,9 +22,11 @@ export const THEMES: Theme[] = [
 ]
 
 export const useThemeStore = defineStore('theme', () => {
-  const current = ref<ThemeId>((localStorage.getItem(KEYS.theme.key) as ThemeId) ?? 'dark')
+  // A name this build does not know (a newer build's theme, an edited import) is the dark theme.
+  const current = ref<ThemeId>(normaliseTheme(localStorage.getItem(KEYS.theme.key)))
 
-  function apply(id: ThemeId) {
+  function apply(raw: ThemeId) {
+    const id = normaliseTheme(raw)
     current.value = id
     document.documentElement.setAttribute('data-theme', id)
     localStorage.setItem(KEYS.theme.key, id)
@@ -35,10 +40,14 @@ export const useThemeStore = defineStore('theme', () => {
       }
     }
     catch {}
+    announceAppearance()
   }
 
   // Apply on init
   apply(current.value)
+  // Accent, corners, animation and glass ride along: on the page from the start,
+  // whether or not anything else asks for that store.
+  useAppearanceStore()
 
   watch(current, apply)
 

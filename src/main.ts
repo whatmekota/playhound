@@ -3,6 +3,8 @@ import { runMigrations } from './lib/persist'
 import { noteFirstRun } from './lib/setup'
 
 import './styles/main.css'
+// The class kit plugins style themselves with (docs/plugins.md).
+import './styles/plugin-kit.css'
 // Only under html.ph-android: nothing in it applies in a browser or the desktop app.
 import './styles/android.css'
 import 'uno.css'
