@@ -43,6 +43,11 @@ let base = ''
 const origin = { Origin: 'http://localhost:6969' }
 const listen = (s: http.Server) => new Promise<number>(resolve => s.listen(0, '127.0.0.1', () => resolve((s.address() as AddressInfo).port)))
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+/** Waits for something the app does a moment later; a fixed wait was too short when the whole suite runs. */
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 60 && !ok(); i++)
+    await settle()
+}
 const app = () => import('../desktop/ffmpeg.mjs' as string)
 
 beforeEach(async () => {
@@ -274,7 +279,7 @@ describe('saving an HLS source', () => {
     const [run] = ff.runs
     fs.writeFileSync(run.out, 'half')
     expect((await fetch(save, { method: 'DELETE', headers: origin })).status).toBe(204)
-    await settle()
+    await until(() => run.killed && !fs.existsSync(run.out))
     expect(run.killed).toBe(true)
     expect(fs.existsSync(run.out)).toBe(false)
   })
