@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import StoreMarkdown from '~/components/plugins/StoreMarkdown.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCollapse from '~/components/ui/UiCollapse.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiModal from '~/components/ui/UiModal.vue'
 import { useUpdates } from '~/composables/useUpdates'
@@ -51,9 +52,9 @@ function openRelease() {
 </script>
 
 <template>
-  <Transition name="t-fade">
+  <!-- Opens by height, pushing the page down, in place of popping in. -->
+  <UiCollapse :open="shown" class="shrink-0">
     <div
-      v-if="shown"
       role="status"
       class="update-banner text-[13px] text-fg pl-3 pr-1 border-b border-accent/25 bg-surface-850 flex gap-2 items-center"
     >
@@ -69,7 +70,7 @@ function openRelease() {
       </UiButton>
       <UiIconButton icon="i-carbon-close" label="Not now" size="lg" @click="dismissed = s?.version ?? null" />
     </div>
-  </Transition>
+  </UiCollapse>
 
   <UiModal v-model:open="notesOpen" :title="`playhound ${s?.version ?? ''}`" subtitle="What's new" icon="i-carbon-renew" width="560px">
     <div class="flex flex-col gap-3">

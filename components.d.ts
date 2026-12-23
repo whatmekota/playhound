@@ -16,6 +16,7 @@ declare module 'vue' {
     AddYoutubeModal: typeof import('./src/components/views/AddYoutubeModal.vue')['default']
     AndroidDevices: typeof import('./src/components/shell/AndroidDevices.vue')['default']
     AndroidStatus: typeof import('./src/components/shell/AndroidStatus.vue')['default']
+    AppearanceSettings: typeof import('./src/components/shell/AppearanceSettings.vue')['default']
     AppNav: typeof import('./src/components/shell/AppNav.vue')['default']
     AudioSlideshow: typeof import('./src/components/player/AudioSlideshow.vue')['default']
     AudioStage: typeof import('./src/components/player/AudioStage.vue')['default']

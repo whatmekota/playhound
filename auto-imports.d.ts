@@ -184,6 +184,8 @@ declare global {
   const markRaw: typeof import('vue').markRaw
   const mediaKind: typeof import('./src/composables/useMediaDrop').mediaKind
   const moodDoing: typeof import('./src/composables/useSessionMood').moodDoing
+  const motionLevel: typeof import('./src/composables/useMotionLevel').motionLevel
+  const motionReduced: typeof import('./src/composables/useMotionLevel').motionReduced
   const motorsOf: typeof import('./src/composables/useButtplug').motorsOf
   const netDisconnect: typeof import('./src/composables/useTCodeNet').netDisconnect
   const netIsRestim: typeof import('./src/composables/useTCodeNet').netIsRestim
@@ -500,8 +502,8 @@ declare global {
   const usePresenceContext: typeof import('./src/composables/useDiscordPresence').usePresenceContext
   const usePresenceSettings: typeof import('./src/composables/useDiscordPresence').usePresenceSettings
   const usePrevious: typeof import('@vueuse/core').usePrevious
-  const useProgrammeBans: typeof import('./src/composables/useProgrammeBans').useProgrammeBans
   const usePrivacyLock: typeof import('./src/composables/usePrivacyLock').usePrivacyLock
+  const useProgrammeBans: typeof import('./src/composables/useProgrammeBans').useProgrammeBans
   const useQuickControls: typeof import('./src/composables/useQuickControls').useQuickControls
   const useRafFn: typeof import('@vueuse/core').useRafFn
   const useRailLayout: typeof import('./src/composables/useCompactLayout').useRailLayout
@@ -535,6 +537,7 @@ declare global {
   const useSetupActions: typeof import('./src/composables/useMediaSetups').useSetupActions
   const useShare: typeof import('@vueuse/core').useShare
   const useSlideshowEngine: typeof import('./src/composables/useSlideshowEngine').useSlideshowEngine
+  const useSlidingIndicator: typeof import('./src/composables/useSlidingIndicator').useSlidingIndicator
   const useSlots: typeof import('vue').useSlots
   const useSmoothPlayhead: typeof import('./src/composables/useSmoothPlayhead').useSmoothPlayhead
   const useSorted: typeof import('@vueuse/core').useSorted
@@ -575,6 +578,7 @@ declare global {
   const useToggle: typeof import('@vueuse/core').useToggle
   const useTopicFilters: typeof import('./src/composables/useTopicFilters').useTopicFilters
   const useTransition: typeof import('@vueuse/core').useTransition
+  const useTween: typeof import('./src/composables/useTween').useTween
   const useUiScale: typeof import('./src/composables/useUiScale').useUiScale
   const useUpdates: typeof import('./src/composables/useUpdates').useUpdates
   const useUrlSearchParams: typeof import('@vueuse/core').useUrlSearchParams
@@ -926,6 +930,8 @@ declare module 'vue' {
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly mediaKind: UnwrapRef<typeof import('./src/composables/useMediaDrop')['mediaKind']>
     readonly moodDoing: UnwrapRef<typeof import('./src/composables/useSessionMood')['moodDoing']>
+    readonly motionLevel: UnwrapRef<typeof import('./src/composables/useMotionLevel')['motionLevel']>
+    readonly motionReduced: UnwrapRef<typeof import('./src/composables/useMotionLevel')['motionReduced']>
     readonly motorsOf: UnwrapRef<typeof import('./src/composables/useButtplug')['motorsOf']>
     readonly netDisconnect: UnwrapRef<typeof import('./src/composables/useTCodeNet')['netDisconnect']>
     readonly netIsRestim: UnwrapRef<typeof import('./src/composables/useTCodeNet')['netIsRestim']>
@@ -1242,8 +1248,8 @@ declare module 'vue' {
     readonly usePresenceContext: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['usePresenceContext']>
     readonly usePresenceSettings: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['usePresenceSettings']>
     readonly usePrevious: UnwrapRef<typeof import('@vueuse/core')['usePrevious']>
-    readonly useProgrammeBans: UnwrapRef<typeof import('./src/composables/useProgrammeBans')['useProgrammeBans']>
     readonly usePrivacyLock: UnwrapRef<typeof import('./src/composables/usePrivacyLock')['usePrivacyLock']>
+    readonly useProgrammeBans: UnwrapRef<typeof import('./src/composables/useProgrammeBans')['useProgrammeBans']>
     readonly useQuickControls: UnwrapRef<typeof import('./src/composables/useQuickControls')['useQuickControls']>
     readonly useRafFn: UnwrapRef<typeof import('@vueuse/core')['useRafFn']>
     readonly useRailLayout: UnwrapRef<typeof import('./src/composables/useCompactLayout')['useRailLayout']>
@@ -1277,6 +1283,7 @@ declare module 'vue' {
     readonly useSetupActions: UnwrapRef<typeof import('./src/composables/useMediaSetups')['useSetupActions']>
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
     readonly useSlideshowEngine: UnwrapRef<typeof import('./src/composables/useSlideshowEngine')['useSlideshowEngine']>
+    readonly useSlidingIndicator: UnwrapRef<typeof import('./src/composables/useSlidingIndicator')['useSlidingIndicator']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
     readonly useSmoothPlayhead: UnwrapRef<typeof import('./src/composables/useSmoothPlayhead')['useSmoothPlayhead']>
     readonly useSorted: UnwrapRef<typeof import('@vueuse/core')['useSorted']>
@@ -1317,6 +1324,7 @@ declare module 'vue' {
     readonly useToggle: UnwrapRef<typeof import('@vueuse/core')['useToggle']>
     readonly useTopicFilters: UnwrapRef<typeof import('./src/composables/useTopicFilters')['useTopicFilters']>
     readonly useTransition: UnwrapRef<typeof import('@vueuse/core')['useTransition']>
+    readonly useTween: UnwrapRef<typeof import('./src/composables/useTween')['useTween']>
     readonly useUiScale: UnwrapRef<typeof import('./src/composables/useUiScale')['useUiScale']>
     readonly useUpdates: UnwrapRef<typeof import('./src/composables/useUpdates')['useUpdates']>
     readonly useUrlSearchParams: UnwrapRef<typeof import('@vueuse/core')['useUrlSearchParams']>
