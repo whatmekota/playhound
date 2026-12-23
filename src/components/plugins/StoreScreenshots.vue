@@ -58,7 +58,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 <template>
   <div v-if="shown.length || loading" class="shots px-1 pb-1 flex gap-2 overflow-x-auto snap-x -mx-1">
     <template v-if="!shown.length">
-      <span v-for="n in Math.min(shots.length, 3)" :key="n" class="rounded-[var(--radius-md)] bg-surface-800 shrink-0 h-[132px] w-[210px] animate-pulse" />
+      <span v-for="n in Math.min(shots.length, 3)" :key="n" class="skeleton rounded-[var(--radius-md)] shrink-0 h-[132px] w-[210px]" />
     </template>
     <button
       v-for="(s, i) in shown"

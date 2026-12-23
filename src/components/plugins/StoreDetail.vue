@@ -251,9 +251,12 @@ const TRUST_NOTE = {
       <h5 class="eyebrow m-0">
         About
       </h5>
-      <p v-if="aboutLoading && !about" class="hint m-0">
-        Loading the README…
-      </p>
+      <div v-if="aboutLoading && !about" class="py-1 flex flex-col gap-2.5" role="status" aria-label="Loading the README">
+        <span class="skeleton rounded-full h-3 w-11/12" />
+        <span class="skeleton rounded-full h-3 w-full" />
+        <span class="skeleton rounded-full h-3 w-4/5" />
+        <span class="skeleton rounded-full h-3 w-2/5" />
+      </div>
       <StoreMarkdown v-else-if="about" :source="about" :repo="entry.repo" drop-title />
       <p v-else-if="aboutError" class="hint m-0">
         Couldn't load the README: {{ aboutError }}

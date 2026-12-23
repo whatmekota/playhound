@@ -28,7 +28,8 @@ const error = computed(() => (props.entry.source?.status === 'error' ? props.ent
     <button type="button" class="focusable rounded-[var(--radius-lg)] inset-0 absolute" :aria-label="`About ${entry.name}`" @click="emit('open')" />
 
     <div class="flex gap-3 min-w-0 pointer-events-none items-start relative">
-      <PluginIcon :id="entry.id" :name="entry.name" :image="icon" :official="entry.trust === 'official'" :size="44" />
+      <span v-if="checking" class="skeleton rounded-[var(--radius-md)] shrink-0 h-11 w-11" />
+      <PluginIcon v-else :id="entry.id" :name="entry.name" :image="icon" :official="entry.trust === 'official'" :size="44" />
       <div class="flex flex-1 flex-col gap-0.5 min-w-0">
         <span class="flex gap-1.5 min-w-0 items-center">
           <span class="text-[13.5px] text-fg font-semibold truncate">{{ entry.name }}</span>
@@ -38,9 +39,11 @@ const error = computed(() => (props.entry.source?.status === 'error' ? props.ent
       </div>
     </div>
 
-    <p v-if="checking" class="hint m-0 pointer-events-none relative">
-      Checking…
-    </p>
+    <!-- Still being looked up: the lines its description will take. -->
+    <div v-if="checking" class="py-[3px] flex flex-col gap-1.5 min-h-[2lh] pointer-events-none relative" role="status" aria-label="Checking">
+      <span class="skeleton rounded-full h-2.5 w-full" />
+      <span class="skeleton rounded-full h-2.5 w-3/5" />
+    </div>
     <p v-else-if="error && !entry.release" class="text-[11.5px] text-danger leading-snug m-0 pointer-events-none relative">
       {{ error }}
     </p>
