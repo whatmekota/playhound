@@ -91,6 +91,37 @@ describe('library scan with audio', () => {
     expect(track.scriptCount).toBe(2)
     expect(track.subtitles?.map(s => s.file.name)).toEqual(['Track.en.srt'])
     expect(lib.videos.find(v => v.name === 'clip.mp4')!.kind).toBeUndefined()
+    expect(lib.unlistedAudio).toBe(1)
+  })
+
+  it('lists every audio file once asked to, except a video\'s stim track', async () => {
+    expect(isListed('Other.m4a', new Map())).toBe(false)
+    expect(isListed('Other.m4a', new Map(), true)).toBe(true)
+    expect(isListed('Other.funscript', new Map(), true)).toBe(false)
+    expect(isListed('cover.jpg', new Map(), true)).toBe(false)
+
+    const lib = useLibraryStore()
+    const files = [
+      fileAt('Lib/Whisper.m4a'),
+      fileAt('Lib/music/Song.flac'),
+      fileAt('Lib/clip.mp4'),
+      fileAt('Lib/clip.estim.mp3'),
+    ]
+    await lib.addFiles(files)
+    expect(lib.videos.map(v => v.name)).toEqual(['clip.mp4'])
+    expect(lib.unlistedAudio).toBe(2)
+
+    // The switch lists what was dropped again, without a folder to read.
+    await lib.setAllAudio(true)
+    expect(lib.videos.map(v => v.name)).toEqual(['clip.mp4', 'Song.flac', 'Whisper.m4a'])
+    expect(lib.unlistedAudio).toBe(0)
+    const whisper = lib.videos.find(v => v.name === 'Whisper.m4a')!
+    expect(whisper.kind).toBe('audio')
+    expect(whisper.hasScript).toBe(false)
+    expect(lib.videos[0].stimTracks?.map(t => t.file.name)).toEqual(['clip.estim.mp3'])
+
+    await lib.setAllAudio(false)
+    expect(lib.videos.map(v => v.name)).toEqual(['clip.mp4'])
   })
 })
 
@@ -161,6 +192,17 @@ describe('finding audio in the library', () => {
     expect(filterCounts(vids).audio).toBe(2)
     expect([...toggleFilter(new Set(['audio']), 'unscripted')]).toEqual(['unscripted'])
     expect([...toggleFilter(new Set(['unscripted']), 'audio')]).toEqual(['audio'])
+  })
+
+  it('keeps "audio" with "no script" when every audio file is listed', () => {
+    expect([...toggleFilter(new Set(['audio']), 'unscripted', true)]).toEqual(['audio', 'unscripted'])
+    expect([...toggleFilter(new Set(['unscripted']), 'audio', true)]).toEqual(['unscripted', 'audio'])
+    expect([...toggleFilter(new Set(['unscripted']), 'scripted', true)]).toEqual(['scripted'])
+    // Left out, the saved setting decides.
+    localStorage.setItem('ph:library.allAudio', 'true')
+    expect([...toggleFilter(new Set(['audio']), 'unscripted')]).toEqual(['audio', 'unscripted'])
+    localStorage.setItem('ph:library.allAudio', 'false')
+    expect([...toggleFilter(new Set(['audio']), 'unscripted')]).toEqual(['unscripted'])
   })
 })
 

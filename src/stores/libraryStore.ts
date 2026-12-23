@@ -227,6 +227,38 @@ export const useLibraryStore = defineStore('library', () => {
 
   const hasVideos = computed(() => videos.value.length > 0)
 
+  /** Audio files without a script are listed too (Settings → Library). Change it with setAllAudio. */
+  const allAudio = useLocalStorage<boolean>(KEYS.libraryAllAudio.key, false)
+  /** How many audio files the last scan left out for having no script. */
+  const unlistedAudio = ref(0)
+  /** The files last dropped in, so the switch can list them again without a folder to read. */
+  let loose: File[] = []
+  /** Said once, ever (remembered in IndexedDB `meta`). */
+  const AUDIO_HINT_KEY = 'hint:allAudio'
+  let audioHintTried = false
+
+  /** Audio left out for having no script: say so, once, with the way to list it. */
+  async function offerAllAudio() {
+    const n = unlistedAudio.value
+    if (!n || allAudio.value || audioHintTried)
+      return
+    audioHintTried = true
+    try {
+      if (await metaDb.get(AUDIO_HINT_KEY))
+        return
+      await metaDb.set(AUDIO_HINT_KEY, 1)
+    }
+    catch {
+      return
+    }
+    toast(`${n.toLocaleString()} audio ${n === 1 ? 'file' : 'files'} without a script ${n === 1 ? 'is' : 'are'} not listed`, {
+      detail: 'Settings → Library can list them.',
+      icon: 'i-carbon-music',
+      duration: 12000,
+      action: { label: n === 1 ? 'Show it' : 'Show them', run: () => void setAllAudio(true) },
+    })
+  }
+
   // Persist starred video names across sessions
   // Legacy storage key kept so existing data survives the rename.
   const STARS_KEY = 'ph:library.starred'
@@ -333,17 +365,24 @@ export const useLibraryStore = defineStore('library', () => {
    * replacing it: dropping one clip and its scripts used to swap a whole
    * restored library for that one video. Same-named entries are replaced.
    */
-  async function addFiles(files: File[]) {
-    if (!local.value.length)
-      return setFiles(files)
+  async function addFiles(files: File[], again = false) {
+    loose = files
+    if (!local.value.length) {
+      await setFiles(files)
+      void offerAllAudio()
+      return
+    }
     const kept = local.value
     const keptFolder = folderName.value
     await setFiles(files)
     const added = new Set(local.value.map(v => v.name))
-    local.value = [...kept.filter(v => !added.has(v.name)), ...local.value]
+    // The same files listed again (the audio switch): what they no longer list goes.
+    const mine = again ? new Set(files) : null
+    local.value = [...kept.filter(v => !added.has(v.name) && !mine?.has(toRaw(v).file)), ...local.value]
       .sort((a, b) => a.name.localeCompare(b.name))
     folderName.value = keptFolder
     totalFiles.value = local.value.length
+    void offerAllAudio()
   }
 
   async function setFiles(files: File[]) {
@@ -354,8 +393,9 @@ export const useLibraryStore = defineStore('library', () => {
     // Funscripts by lower-cased name (no content read).
     const scriptMap = scriptMapOf(files)
 
-    // Every video, and audio files that have a script (see mediaFiles.ts).
-    const videoFiles = files.filter(f => isListed(f.name, scriptMap))
+    // Every video, and audio files that have a script (see mediaFiles.ts), or every audio file when asked.
+    const listAudio = allAudio.value
+    const videoFiles = files.filter(f => isListed(f.name, scriptMap, listAudio))
 
     // What the library already knew of each file, so reading a folder again
     // keeps it (length, picture size, saved info, the merged-script check)
@@ -423,6 +463,15 @@ export const useLibraryStore = defineStore('library', () => {
     const tracks = attachStimTracks(entries, files)
     const listed = tracks.size ? entries.filter(e => !tracks.has(e.file)) : entries
     listed.sort((a, b) => a.name.localeCompare(b.name))
+    // Audio left out for having no script (a video's stim track is not left out: it is that video's).
+    let unlisted = 0
+    if (!listAudio) {
+      for (const f of files) {
+        if (isAudioName(f.name) && !tracks.has(f) && !isListed(f.name, scriptMap))
+          unlisted++
+      }
+    }
+    unlistedAudio.value = unlisted
     videos.value = listed
     scanning.value = false
 
@@ -535,6 +584,17 @@ export const useLibraryStore = defineStore('library', () => {
   let syncedRoots: typeof roots | null = null
   let syncedWatching = false
 
+  /** The switch "List audio files without a script": the library is built again from what was already read. */
+  async function setAllAudio(on: boolean) {
+    if (allAudio.value === on)
+      return
+    allAudio.value = on
+    if (rootFiles.some(Boolean))
+      await rebuild()
+    else if (loose.length)
+      await addFiles(loose, true)
+  }
+
   /** "Videos", "Videos (2)": the label each folder's paths start with. */
   function labelsFor(names: string[]) {
     const seen = new Map<string, number>()
@@ -631,6 +691,7 @@ export const useLibraryStore = defineStore('library', () => {
       startWatching()
     else
       stopWatching()
+    void offerAllAudio()
   }
 
   /** Read `handles` afresh and make them the library. */
@@ -1343,6 +1404,9 @@ export const useLibraryStore = defineStore('library', () => {
     folderName,
     totalFiles,
     hasVideos,
+    allAudio,
+    setAllAudio,
+    unlistedAudio,
     restoring,
     needsReconnect,
     savedFolderName,

@@ -785,6 +785,12 @@ function runSetup() {
                   hint="A scripted video's picture is taken where its script moves the most, instead of near the start. Switching it takes them again as they come into view."
                   @update:model-value="setThumbsHot"
                 />
+                <UiSwitch
+                  :model-value="library.allAudio"
+                  label="List audio files without a script"
+                  hint="Audio is normally listed only with a script next to it, so a folder that also holds music does not fill the library. On, every audio file is listed."
+                  @update:model-value="library.setAllAudio($event)"
+                />
               </div>
               <p class="hint m-0">
                 Files never leave this browser. playhound keeps a handle to the folder so it can reopen it, plus
