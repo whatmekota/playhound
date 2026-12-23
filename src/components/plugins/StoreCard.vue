@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { StoreEntry } from '~/plugins/storeEntry'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PluginIcon from '~/components/plugins/PluginIcon.vue'
 import TrustMark from '~/components/plugins/TrustMark.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -19,11 +19,18 @@ const store = usePluginStore()
 const icon = computed(() => iconRef(props.entry, store.pluginFile))
 const category = computed(() => categoryOf(props.entry.category ?? undefined))
 const checking = computed(() => props.entry.source?.status === 'checking' && !props.entry.release)
+// Installed while this card was showing: the card says so once (a ring that
+// fades, the label popping in). Not for a card that arrives installed.
+const justInstalled = ref(false)
+watch(() => !!props.entry.installed, (now, was) => {
+  if (now && !was)
+    justInstalled.value = true
+})
 const error = computed(() => (props.entry.source?.status === 'error' ? props.entry.source.error : ''))
 </script>
 
 <template>
-  <div class="group p-3.5 card flex flex-col gap-2.5 min-w-0 transition-[border-color,box-shadow,transform] duration-200 relative hover:border-edge-strong hover:shadow-[var(--shadow-md)] hover:-translate-y-px">
+  <div class="group p-3.5 card flex flex-col gap-2.5 min-w-0 transition-[border-color,box-shadow,transform] relative duration-200 hover:border-edge-strong hover:shadow-[var(--shadow-md)] hover:-translate-y-px" :class="justInstalled && 'just-installed'">
     <!-- The card's click target, under the button. -->
     <button type="button" class="focusable rounded-[var(--radius-lg)] inset-0 absolute" :aria-label="`About ${entry.name}`" @click="emit('open')" />
 
@@ -78,7 +85,7 @@ const error = computed(() => (props.entry.source?.status === 'error' ? props.ent
       >
         Update
       </UiButton>
-      <span v-else-if="entry.installed" class="text-[11px] text-ok font-medium flex shrink-0 gap-1 items-center">
+      <span v-else-if="entry.installed" class="text-[11px] text-ok font-medium flex shrink-0 gap-1 items-center" :class="justInstalled && 'animate-scale-in'">
         <span class="i-carbon-checkmark text-[13px]" /> Installed
       </span>
       <UiButton
@@ -95,3 +102,25 @@ const error = computed(() => (props.entry.source?.status === 'error' ? props.ent
     </div>
   </div>
 </template>
+
+<style scoped>
+/* One ring in the accent over the card's edge, fading away. */
+.just-installed::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: store-card-installed calc(var(--dur-slow) * 4) var(--ease-out);
+}
+@keyframes store-card-installed {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+</style>
