@@ -329,9 +329,9 @@ const triggerHint = computed(() => (r: Rule) => {
               :aria-expanded="openId === r.id"
               @click="openId = openId === r.id ? null : r.id"
             >
-              <span class="text-[12.5px] font-medium flex gap-1.5 items-center" :class="r.enabled ? 'text-fg' : 'text-fg-muted'">
-                <span :class="TRIGGERS.find(t => t.kind === r.trigger.kind)?.icon" class="text-[13px] text-fg-faint shrink-0" />
-                <span class="truncate">{{ r.name }}</span>
+              <span class="text-[12.5px] leading-snug font-medium flex gap-1.5 items-start" :class="r.enabled ? 'text-fg' : 'text-fg-muted'">
+                <span :class="TRIGGERS.find(t => t.kind === r.trigger.kind)?.icon" class="text-[13px] text-fg-faint mt-0.5 shrink-0" />
+                <span class="min-w-0 break-words">{{ r.name }}</span>
               </span>
               <span class="text-[11px] text-fg-faint leading-snug">{{ describeRule(r, live) }}</span>
               <span v-if="lastFired[r.id]" class="text-[10.5px] text-accent-300 num">fired {{ ago(lastFired[r.id]) }}</span>

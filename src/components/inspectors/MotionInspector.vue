@@ -525,8 +525,8 @@ const PAD_MAP = [
       <div class="flex gap-2.5 items-center">
         <span class="i-carbon-magic-wand text-[16px] text-accent-300 shrink-0" />
         <div class="flex flex-1 flex-col min-w-0">
-          <span class="text-[13px] text-fg font-medium">No script? Let playhound move it</span>
-          <span class="hint truncate" aria-live="polite">{{ moodLine }}</span>
+          <span class="text-[13px] text-fg font-medium text-balance">No script? Let playhound move it</span>
+          <span class="hint" aria-live="polite">{{ moodLine }}</span>
         </div>
         <UiButton
           size="sm"
@@ -612,7 +612,7 @@ const PAD_MAP = [
         <Transition name="t-fade" mode="out-in">
           <p :key="motion.source" class="text-[12px] px-0.5 flex gap-1.5 items-baseline">
             <span class="text-fg font-medium shrink-0">{{ sourceDef.label }}</span>
-            <span class="text-fg-faint truncate">{{ sourceDef.hint }}</span>
+            <span class="text-fg-faint min-w-0">{{ sourceDef.hint }}</span>
           </p>
         </Transition>
       </div>
@@ -664,7 +664,7 @@ const PAD_MAP = [
         >
           {{ rec.recording ? `Stop · ${formatTime(rec.elapsed)}` : 'Record' }}
         </UiButton>
-        <span class="hint truncate">{{ recordHint }}</span>
+        <span class="hint min-w-0">{{ recordHint }}</span>
       </div>
 
       <div v-if="!anyDevice" class="text-[12px] text-fg-muted px-2.5 py-2 rounded-[var(--radius-md)] bg-fg/4 flex gap-2 items-center">
