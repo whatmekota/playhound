@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
-import { RC_PORT, remoteRoom, remoteUrl } from '~/composables/useRemoteLink'
+import { remoteRoom, remoteUrl } from '~/composables/useRemoteLink'
 import { useRemoteStatus } from '~/composables/useRemoteStatus'
 import { toast } from '~/composables/useToast'
 import { desktop } from '~/lib/browserApi'
@@ -16,11 +16,7 @@ const url = computed(() => remoteUrl(remoteRoom.value))
 // A phone cannot reach "localhost": the link has to carry the machine's LAN address. The desktop
 // app puts it in by itself (remoteUrl), so there this only shows while the computer has none.
 const isLocalhost = computed(() => ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && !desktop?.lan[0]?.address)
-/** The developer's way to start the relay is for a dev build only. */
-const DEV = import.meta.env.DEV
-const relayFix = DEV
-  ? `Start it with pnpm dev:proxy (port ${RC_PORT})`
-  : desktop ? 'Restart playhound to bring it back' : 'The phone remote needs the playhound app on your computer'
+const relayFix = desktop ? 'Restart playhound to bring it back' : 'The phone remote needs the playhound app on your computer'
 const phones = computed(() => status.peers.value.remotes)
 
 type Tone = 'off' | 'warn' | 'info' | 'ok'
@@ -28,7 +24,7 @@ const state = computed<{ tone: Tone, label: string, detail: string }>(() => {
   if (!remoteEnabled.value)
     return { tone: 'off', label: 'Off', detail: 'Turn on to pair a phone' }
   if (!status.connected.value)
-    return { tone: 'warn', label: DEV ? 'Relay not reachable' : 'Not connected', detail: relayFix }
+    return { tone: 'warn', label: 'Not connected', detail: relayFix }
   if (!phones.value)
     return { tone: 'info', label: 'Listening', detail: 'Open the link below on your phone' }
   return { tone: 'ok', label: `${phones.value} phone${phones.value === 1 ? '' : 's'} connected`, detail: 'Playback answers to the remote' }
@@ -106,9 +102,9 @@ const CAN_DO = [
       <div v-else key="on" class="flex flex-col gap-2.5">
         <!-- ─── Hero ────────────────────────────────────────────────────── -->
         <section class="p-3 card flex gap-3 items-center">
-          <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors duration-300 relative" :class="TILE[state.tone]">
+          <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors relative duration-300" :class="TILE[state.tone]">
             <span class="i-carbon-mobile text-[21px]" />
-            <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5" :class="DOT[state.tone]" />
+            <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5" :class="DOT[state.tone]" />
           </div>
           <div class="flex-1 min-w-0">
             <Transition name="t-fade" mode="out-in">
@@ -123,27 +119,9 @@ const CAN_DO = [
           <UiSwitch v-model="remoteEnabled" aria-label="Phone remote" />
         </section>
 
-        <!-- Relay missing: the one thing that stops everything else working. The status card
-             already says what to do; only a dev build has more to add. -->
-        <Transition name="t-collapse">
-          <div v-if="DEV && !status.connected.value">
-            <div class="min-h-0 overflow-hidden">
-              <div class="text-[12px] text-warn p-2.5 rounded-[var(--radius-md)] bg-warn/10 flex gap-2 ring-1 ring-warn/20">
-                <span class="i-carbon-warning-alt text-[15px] mt-px shrink-0" />
-                <div class="flex flex-col gap-1 min-w-0">
-                  <span>The relay that links desktop and phone is not running. Start it in a terminal next to the dev server:</span>
-                  <code class="text-[11.5px] text-fg font-mono px-2 py-1 rounded-[var(--radius-sm)] bg-surface-950/60 self-start">pnpm dev:proxy</code>
-                  <span class="text-fg-faint">It listens on port {{ RC_PORT }}; this panel reconnects by itself.</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Transition>
-
         <!-- ─── Pairing ─────────────────────────────────────────────────── -->
         <UiSection title="Pair a phone" icon="i-carbon-link">
-          <div v-if="isLocalhost" class="text-[12px] text-warn flex gap-2">
-            <span class="i-carbon-warning-alt text-[14px] mt-px shrink-0" />
+          <UiCallout v-if="isLocalhost" tone="warn">
             <span v-if="desktop">
               This computer has no network address yet, so a phone cannot reach it. Connect it to your Wi-Fi or
               network, then pair.
@@ -152,7 +130,7 @@ const CAN_DO = [
               This page is open on this computer only, where a phone cannot reach it. The playhound app hands out a
               link a phone can open.
             </span>
-          </div>
+          </UiCallout>
 
           <div class="label">
             On your phone, open

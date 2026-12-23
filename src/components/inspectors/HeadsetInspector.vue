@@ -81,13 +81,9 @@ const STEPS = [
     <!-- Each state is said once: off (or not there) by the empty state, the rest by the status card. -->
     <Transition name="t-fade" mode="out-in">
       <div v-if="!s?.on" key="off" class="flex flex-col gap-2.5">
-        <div v-if="s?.error" class="text-[12px] text-warn p-2.5 rounded-[var(--radius-md)] bg-warn/10 flex gap-2 ring-1 ring-warn/20">
-          <span class="i-carbon-warning-alt text-[15px] mt-px shrink-0" />
-          <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="font-medium">Could not start</span>
-            <span class="break-words">{{ s.error }}</span>
-          </div>
-        </div>
+        <UiCallout v-if="s?.error" tone="warn" title="Could not start">
+          <span class="break-words">{{ s.error }}</span>
+        </UiCallout>
         <UiEmpty
           icon="i-carbon-augmented-reality"
           size="sm"
@@ -105,9 +101,9 @@ const STEPS = [
       <div v-else key="on" class="flex flex-col gap-2.5">
         <!-- ─── Hero ────────────────────────────────────────────────────── -->
         <section class="p-3 card flex gap-3 items-center">
-          <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors duration-300 relative" :class="TILE[state.tone]">
+          <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors relative duration-300" :class="TILE[state.tone]">
             <span class="i-carbon-augmented-reality text-[21px]" />
-            <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5" :class="DOT[state.tone]" />
+            <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5" :class="DOT[state.tone]" />
           </div>
           <div class="flex-1 min-w-0">
             <Transition name="t-fade" mode="out-in">
