@@ -5,7 +5,7 @@ import type { IntensityBand } from '~/lib/scriptIntensity'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { refDebounced, useLocalStorage } from '@vueuse/core'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { bandCounts, creatorCounts, creatorKey, filterCounts, nextSort, queryLibrary, SCRIPT_SORTS, SORT_LABELS, TASTE_SORTS, toggleBand as toggleBandIn, toggleCreator as toggleCreatorIn, toggleFilter as toggleFilterIn, toggleTag as toggleTagIn, usesSummaries } from '~/lib/libraryQuery'
+import { bandCounts, creatorCounts, creatorKey, filterCounts, HISTORY_SORTS, nextSort, playMarks, queryLibrary, SCRIPT_SORTS, SORT_LABELS, TASTE_SORTS, toggleBand as toggleBandIn, toggleCreator as toggleCreatorIn, toggleFilter as toggleFilterIn, toggleTag as toggleTagIn, usesSummaries } from '~/lib/libraryQuery'
 import { KEYS } from '~/lib/persist'
 import { autoTagDef, summaryFor } from '~/lib/tags'
 import { TASTE_MIN, tasteFeatures, tasteProfile, tasteScore } from '~/lib/yourType'
@@ -35,6 +35,14 @@ export const FILTER_CHIPS: { key: FilterKey, label: string, icon: string }[] = [
   // Shown only once the library has an audio file (FilterChips).
   { key: 'audio', label: 'Audio', icon: 'i-carbon-music' },
 ]
+
+const newSeed = () => Math.floor(Math.random() * 0x100000000)
+/**
+ * The Random order's seed: one for the session, so the order holds while you
+ * search, filter and come back, in the view and the drawer alike. Picking
+ * Random again deals a new one.
+ */
+const randomSeed = ref(newSeed())
 
 /**
  * Search, chips and sort over the library, plus playing the result.
@@ -133,13 +141,21 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
   })
   const tasteReady = computed(() => !!taste.value)
 
+  /** Played and finished marks by name, built only when something reads them. */
+  const marks = computed(() => playMarks(stats.stats))
+  const playsOf = (name: string) => marks.value.get(name)
+
   const results = computed(() => {
     const q = { query: query.value, filters: filters.value, bands: bands.value, tags: tags.value, creators: creators.value, sort: sort.value, folder: folder.value }
     // Only a script-aware query re-runs as analyses land, and then calmly.
     if (usesSummaries(q))
       void scripts.settledCount.value
     const scores = taste.value
-    return queryLibrary(videos(), q, scripts.peek, scores ? v => scores.get(v.name) : undefined)
+    // The stats and the seed only when the order goes by them, so a play counted doesn't re-sort a list by name.
+    const extras = HISTORY_SORTS.includes(q.sort.key)
+      ? { playsOf }
+      : q.sort.key === 'random' ? { seed: randomSeed.value } : undefined
+    return queryLibrary(videos(), q, scripts.peek, scores ? v => scores.get(v.name) : undefined, extras)
   })
 
   const counts = computed(() => filterCounts(videos()))
@@ -184,11 +200,24 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
 
   // ─── Menus ────────────────────────────────────────────────────────────────
   const sortMenu = computed<MenuItem[]>(() => {
-    const plain = (Object.keys(SORT_LABELS) as SortKey[]).filter(k => !SCRIPT_SORTS.includes(k) && !TASTE_SORTS.includes(k))
+    const plain = (Object.keys(SORT_LABELS) as SortKey[]).filter(k => !SCRIPT_SORTS.includes(k) && !TASTE_SORTS.includes(k) && !HISTORY_SORTS.includes(k) && k !== 'random')
     const item = (k: SortKey): MenuItem => ({ label: SORT_LABELS[k], checked: sort.value.key === k, run: () => setSort(k, k === sort.value.key ? sort.value.asc : nextSort(sort.value, k).asc) })
     return [
       { heading: true, label: 'Sort by' },
       ...plain.map(item),
+      {
+        label: SORT_LABELS.random,
+        checked: sort.value.key === 'random',
+        hint: sort.value.key === 'random' ? 'Pick again to reshuffle' : undefined,
+        run: () => {
+          if (sort.value.key === 'random')
+            randomSeed.value = newSeed()
+          else
+            setSort('random')
+        },
+      },
+      { heading: true, label: 'Played' },
+      ...HISTORY_SORTS.map(item),
       { heading: true, label: 'Script' },
       ...SCRIPT_SORTS.map(item),
       { heading: true, label: 'For you' },
@@ -224,6 +253,7 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
     filtering,
     scriptAware,
     results,
+    playsOf,
     total,
     sorted,
     counts,
