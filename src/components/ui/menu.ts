@@ -11,6 +11,11 @@ export interface MenuItem {
   separator?: boolean
   /** Render a small section heading instead of an item. */
   heading?: boolean
+  /**
+   * The item opens another menu: an arrow at the row's right edge. A label
+   * that ends in " ▸" is read the same way (and loses the character).
+   */
+  submenu?: boolean
   /** A tooltip saying more than the label. */
   hint?: string
 }

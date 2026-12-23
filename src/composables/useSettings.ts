@@ -1,5 +1,7 @@
+import { isThemeId, normaliseAppearance } from '~/lib/appearance'
 import { onAndroid, storage } from '~/lib/browserApi'
 import { saveFile } from '~/lib/saveFile'
+import { useAppearanceStore } from '~/stores/appearanceStore'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useThemeStore } from '~/stores/themeStore'
@@ -34,6 +36,7 @@ export function useSettings() {
         playbackSpeed: playerStore.playbackSpeed,
       },
       theme: themeStore.current,
+      appearance: { ...useAppearanceStore().state },
     }
   }
 
@@ -81,10 +84,11 @@ export function useSettings() {
             if (typeof data.player.playbackSpeed === 'number')
               playerStore.playbackSpeed = data.player.playbackSpeed
           }
-          if (data.theme) {
-            const themeStore = useThemeStore()
-            themeStore.apply(data.theme)
-          }
+          // A theme this build does not have is left out, not put on the page.
+          if (isThemeId(data.theme))
+            useThemeStore().apply(data.theme)
+          if (data.appearance && typeof data.appearance === 'object')
+            useAppearanceStore().set(normaliseAppearance(data.appearance))
 
           save()
           resolve()
