@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { refreshSessionStatus, sessionStatus } from '~/composables/useAndroidSession'
 import { toast } from '~/composables/useToast'
 import { buildCrashReport, clearCrashReports, pageErrors } from '~/lib/android/crashReport'
 import { ANDROID_LATER } from '~/lib/android/features'
 import { getMediaBase } from '~/lib/android/nativeFile'
 import { PhSession } from '~/lib/android/session'
+import { useLibraryStore } from '~/stores/libraryStore'
 
 /**
  * Settings → Android app: what this phone's WebView can do, checked live,
@@ -20,6 +22,7 @@ interface Check {
   ok: boolean | null
 }
 
+const library = useLibraryStore()
 const checks = ref<Check[]>([])
 const running = ref(true)
 
@@ -240,6 +243,22 @@ async function copy() {
           <span class="text-fg text-right max-w-[60%] break-words">{{ c.value }}</span>
         </div>
       </div>
+    </section>
+
+    <section class="flex flex-col gap-2">
+      <span class="eyebrow">Library</span>
+      <div class="px-3 py-2.5 card">
+        <UiSwitch
+          :model-value="library.snapshotOn"
+          label="Open with the last library listing"
+          hint="The library shows at once as it was last time, and the folders are read again behind it: new files appear and deleted ones go a little later. Off, every start waits for the folders to be read."
+          @update:model-value="library.setSnapshot($event)"
+        />
+      </div>
+      <p class="hint">
+        "Copy report" above also says how long the library took to load and where the time went: counts and times
+        only, no file or folder names.
+      </p>
     </section>
 
     <section class="flex flex-col gap-2">

@@ -290,6 +290,14 @@ export interface VideoMeta {
 export const BACKUP_STORES = ['meta', 'playlists', 'vidmeta', 'summaries', 'topics', 'traces'] as const
 export type BackupStore = typeof BACKUP_STORES[number]
 
+/**
+ * Keys in `meta` that stay on this device: the Android app's saved library
+ * listings (lib/android/snapshot), which are addresses of files on this
+ * phone and mean nothing anywhere else. Not counted, exported or restored.
+ */
+const LOCAL_META = 'libsnap:'
+const isLocal = (name: BackupStore, key: unknown) => name === 'meta' && String(key).startsWith(LOCAL_META)
+
 export async function exportStore(name: BackupStore): Promise<[string, unknown][]> {
   await openDB()
   return new Promise((resolve, reject) => {
@@ -299,7 +307,8 @@ export async function exportStore(name: BackupStore): Promise<[string, unknown][
     valsReq.onsuccess = () => {
       const keys = keysReq.result ?? []
       const vals = valsReq.result ?? []
-      resolve(keys.map((k, i) => [String(k), vals[i]]))
+      const all: [string, unknown][] = keys.map((k, i) => [String(k), vals[i]])
+      resolve(name === 'meta' ? all.filter(([k]) => !isLocal(name, k)) : all)
     }
     valsReq.onerror = () => reject(new Error(`IndexedDB read failed: ${name}`))
   })
@@ -308,8 +317,16 @@ export async function exportStore(name: BackupStore): Promise<[string, unknown][
 export async function countStore(name: BackupStore): Promise<number> {
   await openDB()
   return new Promise((resolve, reject) => {
-    const req = db!.transaction(name, 'readonly').objectStore(name).count()
-    req.onsuccess = () => resolve(req.result)
+    const store = db!.transaction(name, 'readonly').objectStore(name)
+    const req = store.count()
+    // Counted in the same transaction, so the two belong together.
+    const localReq = name === 'meta' ? store.count(IDBKeyRange.bound(LOCAL_META, `${LOCAL_META}\uFFFF`)) : null
+    req.onsuccess = () => {
+      if (!localReq)
+        resolve(req.result)
+    }
+    if (localReq)
+      localReq.onsuccess = () => resolve(Math.max(0, req.result - localReq.result))
     req.onerror = () => reject(new Error(`IndexedDB count failed: ${name}`))
   })
 }
@@ -355,6 +372,8 @@ export async function importStore(name: BackupStore, records: [string, unknown][
     const tr = db!.transaction(name, 'readwrite')
     const store = tr.objectStore(name)
     for (const [k, v] of records) {
+      if (isLocal(name, k))
+        continue
       if (name !== 'topics') {
         store.put(v, k)
         continue

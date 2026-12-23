@@ -5,6 +5,7 @@ import { rememberPath } from '../browserApi'
 import { AUDIO_EXTS, VIDEO_EXTS } from '../mediaFiles'
 import { noteScan, stopwatch, storageKind } from './loadLog'
 import { getMediaBase, installObjectUrls, NativeBlob, NativeFile, setMediaBase } from './nativeFile'
+import { noteScanOutcome } from './snapshot'
 
 /**
  * Library folders in the Android app, through the Folders plugin
@@ -399,8 +400,11 @@ export async function scanTree(tree: AndroidTree, label: string): Promise<File[]
       files.push(nf)
     }
   })
+  // Until it comes back whole, this folder's listing is not one to keep (snapshot.ts).
+  noteScanOutcome(tree.uri, false)
   try {
     const r = await PhFolders.scan({ uri: tree.uri, id, label, extensions: [...LIBRARY_EXTS] })
+    noteScanOutcome(tree.uri, files.length === r.count && !(r.count === 0 && r.failedDirs > 0))
     // Seen in chrome://inspect, for judging a slow share.
     console.warn(`[folders] ${tree.name}: ${r.count} files in ${r.ms} ms${r.failedDirs ? `, ${r.failedDirs} folder(s) unreadable` : ''}`)
     // And where a user can copy it: Settings → Android app → Copy report (loadLog.ts).
