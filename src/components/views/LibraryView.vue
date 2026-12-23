@@ -74,6 +74,17 @@ const cardMin = computed(() => compact.value ? PHONE_CARD : cardSize.value)
 // ─── Search, filters, sort (the same machinery as the drawer panel) ───────────
 const lq = useLibraryQueryState(() => library.videos)
 
+/** False while the shell's KeepAlive has the view cached and out of the page. */
+const active = ref(true)
+/**
+ * What the view shows of the query. A cached view is still rendered behind
+ * the others, and its list was filtered and sorted again on every change (each
+ * script analysed, while sorted by intensity) with nobody looking: hidden, it
+ * keeps the list it had, and catches up on return.
+ */
+let heldResults: VideoEntry[] = []
+const results = computed(() => active.value ? (heldResults = lq.results) : heldResults)
+
 /** The folder switcher: '' is every folder. */
 const folderPick = computed({
   get: () => lq.folder ?? '',
@@ -123,7 +134,7 @@ const justEnded = () => performance.now() - selectionEndedAt < 500
 const selectedEntries = computed(() => {
   if (!selected.value.size)
     return []
-  const shown = lq.results.filter(v => selected.value.has(v.name))
+  const shown = results.value.filter(v => selected.value.has(v.name))
   const shownSet = new Set(shown)
   return shown.concat(library.videos.filter(v => selected.value.has(v.name) && !shownSet.has(v)))
 })
@@ -279,7 +290,7 @@ const infoH = (cardW: number) => cardW < NARROW_CARD ? INFO_H + TAG_LINE_H : INF
 
 const win = useWindowedRows({
   scroller,
-  items: () => lq.results,
+  items: results,
   cols: w => viewMode.value === 'list' ? 1 : Math.max(1, Math.floor((w + gap.value) / (cardMin.value + gap.value))),
   rowH: (w, n) => {
     if (viewMode.value === 'list')
@@ -295,7 +306,7 @@ const narrowCards = computed(() => cardW.value < NARROW_CARD)
 // A new search or sort starts at the top.
 watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
 
-const currentIndex = computed(() => currentName.value ? lq.results.findIndex(v => v.name === currentName.value) : -1)
+const currentIndex = computed(() => currentName.value ? results.value.findIndex(v => v.name === currentName.value) : -1)
 
 // "Show in library" from a clip: that video, picked and scrolled to, with
 // nothing filtering it out. After the search settles (it is debounced), and
@@ -316,11 +327,11 @@ watch(revealRequest, (name) => {
 }, { immediate: true })
 
 // ─── Background work ──────────────────────────────────────────────────────────
-const active = ref(true)
+const NOTHING: VideoEntry[] = []
 
-watchDebounced([win.visible, active, () => lq.scriptAware], () => {
-  // While the view is cached but hidden, drop its pending on-screen requests.
-  const on = active.value ? win.visible.value : []
+// While the view is cached but hidden, drop its pending on-screen requests
+// (and don't ask what is in view: that would run the query).
+watchDebounced([() => active.value ? win.visible.value : NOTHING, () => lq.scriptAware], ([on]) => {
   thumbsFor(on, 'library')
   // Analyse the scripts of cards in view, except while the order depends on
   // it: cards would move under the pointer as their numbers arrived.
@@ -408,7 +419,7 @@ function onBackgroundClick(e: MouseEvent) {
             <span class="num">{{ plural(library.videos.length, 'video') }}</span>
             <span class="text-fg-faint">·</span>
             <span class="num">{{ lq.counts.scripted.toLocaleString() }} scripted</span>
-            <span v-if="lq.filtering" class="text-accent-300 num">· {{ lq.results.length.toLocaleString() }} shown</span>
+            <span v-if="lq.filtering" class="text-accent-300 num">· {{ results.length.toLocaleString() }} shown</span>
             <UiBadge
               v-if="library.isWatching"
               v-tip="library.watchNative ? 'New videos show up as they arrive' : 'Checking for new videos every minute, while nothing plays'"
@@ -514,8 +525,8 @@ function onBackgroundClick(e: MouseEvent) {
             { value: 'list', icon: 'i-carbon-list', title: 'List' },
           ]"
         />
-        <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" :disabled="!lq.results.length" @click="lq.shuffleAll()" />
-        <UiButton variant="primary" size="sm" icon="i-carbon-play-filled-alt" :disabled="!lq.results.length" @click="lq.playAll()">
+        <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" :disabled="!results.length" @click="lq.shuffleAll()" />
+        <UiButton variant="primary" size="sm" icon="i-carbon-play-filled-alt" :disabled="!results.length" @click="lq.playAll()">
           Play all
         </UiButton>
       </div>
@@ -579,10 +590,10 @@ function onBackgroundClick(e: MouseEvent) {
 
       <div class="mx-1 divider-x" />
 
-      <UiButton variant="primary" icon="i-carbon-play-filled-alt" :disabled="!lq.results.length" @click="lq.playAll()">
+      <UiButton variant="primary" icon="i-carbon-play-filled-alt" :disabled="!results.length" @click="lq.playAll()">
         Play all
       </UiButton>
-      <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" variant="solid" :disabled="!lq.results.length" @click="lq.shuffleAll()" />
+      <UiIconButton icon="i-carbon-shuffle" label="Shuffle all" variant="solid" :disabled="!results.length" @click="lq.shuffleAll()" />
     </div>
 
     <!-- Thumbnail generation / script analysis / scanning progress -->
@@ -684,7 +695,7 @@ function onBackgroundClick(e: MouseEvent) {
       </div>
 
       <!-- Nothing matches -->
-      <div v-else-if="!lq.results.length" class="center flex-1 min-h-0">
+      <div v-else-if="!results.length" class="center flex-1 min-h-0">
         <UiEmpty
           icon="i-carbon-search"
           title="Nothing matches"

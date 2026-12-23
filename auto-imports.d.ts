@@ -7,10 +7,18 @@
 export {}
 declare global {
   const AUDIO_VISUALS: typeof import('./src/composables/useAudioVisual').AUDIO_VISUALS
+  const AUTOBLOW_DEFAULTS: typeof import('./src/composables/useAutoblow').AUTOBLOW_DEFAULTS
+  const COYOTE_DEFAULTS: typeof import('./src/composables/useCoyote').COYOTE_DEFAULTS
+  const COYOTE_DEFAULT_MAX: typeof import('./src/composables/useCoyote').COYOTE_DEFAULT_MAX
   const ESTIM_DEFAULTS: typeof import('./src/composables/useEstim').ESTIM_DEFAULTS
   const EffectScope: typeof import('vue').EffectScope
   const FACE_CHANNEL: typeof import('./src/composables/useFaceScreen').FACE_CHANNEL
+  const FACE_LINE_MS: typeof import('./src/composables/useFaceScreen').FACE_LINE_MS
+  const FORUM_BASE: typeof import('./src/composables/useForumSession').FORUM_BASE
+  const FORUM_PROXY: typeof import('./src/composables/useForumSession').FORUM_PROXY
+  const GAP: typeof import('./src/composables/wallGeometry').GAP
   const KNOB_STEP: typeof import('./src/composables/useSessionActions').KNOB_STEP
+  const LIVE_LEAD_MS: typeof import('./src/composables/useOfsServer').LIVE_LEAD_MS
   const MIN_H: typeof import('./src/composables/wallGeometry').MIN_H
   const MIN_OPACITY: typeof import('./src/composables/usePopout').MIN_OPACITY
   const MIN_W: typeof import('./src/composables/wallGeometry').MIN_W
@@ -25,23 +33,32 @@ declare global {
   const TONE_TILE: typeof import('./src/composables/useDeviceConnect').TONE_TILE
   const TransitionName: typeof import('./src/composables/useSlideshowEngine').TransitionName
   const UI_SCALES: typeof import('./src/composables/useUiScale').UI_SCALES
+  const VIDEO_PICTURES: typeof import('./src/composables/useVideoPicture').VIDEO_PICTURES
   const achievementCounts: typeof import('./src/composables/achievementEvents').achievementCounts
   const addAxisListener: typeof import('./src/composables/useTCode').addAxisListener
   const addHideRule: typeof import('./src/composables/useHiddenTopics').addHideRule
   const addSaved: typeof import('./src/composables/useSavedPosts').addSaved
+  const allMoods: typeof import('./src/composables/useSessionMood').allMoods
   const analyseActions: typeof import('./src/composables/useScriptAnalysis').analyseActions
   const analyseSoundtrack: typeof import('./src/composables/useSoundtrack').analyseSoundtrack
   const analysisKey: typeof import('./src/composables/useScriptAnalysis').analysisKey
+  const appSignedIn: typeof import('./src/composables/useForumSession').appSignedIn
   const arrangeGrid: typeof import('./src/composables/wallGeometry').arrangeGrid
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const autoResetRef: typeof import('@vueuse/core').autoResetRef
+  const autoblowPanic: typeof import('./src/composables/useAutoblow').autoblowPanic
+  const autoblowStop: typeof import('./src/composables/useAutoblow').autoblowStop
   const avatarFor: typeof import('./src/composables/useAvatars').avatarFor
   const axisOutput: typeof import('./src/composables/useTCode').axisOutput
   const axisOutputAt: typeof import('./src/composables/useTCode').axisOutputAt
   const axisPosition: typeof import('./src/composables/useTCode').axisPosition
+  const barStyle: typeof import('./src/composables/useSystemBars').barStyle
   const bestMoment: typeof import('./src/composables/achievementEvents').bestMoment
+  const bindStageTransport: typeof import('./src/composables/useStageTransport').bindStageTransport
+  const cascadeOnWall: typeof import('./src/composables/wallGeometry').cascadeOnWall
   const chapterNameAt: typeof import('./src/composables/useClips').chapterNameAt
   const checkSummary: typeof import('./src/composables/useStreamCheck').checkSummary
+  const clampToWall: typeof import('./src/composables/wallGeometry').clampToWall
   const clearFinishedDownloads: typeof import('./src/composables/usePostDownload').clearFinishedDownloads
   const clearTapTempo: typeof import('./src/composables/useVideoBeat').clearTapTempo
   const closeFaceWindow: typeof import('./src/composables/useFaceScreen').closeFaceWindow
@@ -54,6 +71,8 @@ declare global {
   const controlledRef: typeof import('@vueuse/core').controlledRef
   const copyText: typeof import('./src/composables/useNoPicture').copyText
   const countMoment: typeof import('./src/composables/achievementEvents').countMoment
+  const coyotePanic: typeof import('./src/composables/useCoyote').coyotePanic
+  const coyoteStop: typeof import('./src/composables/useCoyote').coyoteStop
   const createApp: typeof import('vue').createApp
   const createEventHook: typeof import('@vueuse/core').createEventHook
   const createGlobalState: typeof import('@vueuse/core').createGlobalState
@@ -65,6 +84,7 @@ declare global {
   const createTemplatePromise: typeof import('@vueuse/core').createTemplatePromise
   const createUnrefFn: typeof import('@vueuse/core').createUnrefFn
   const currentAchievementFacts: typeof import('./src/composables/useAchievements').currentAchievementFacts
+  const customMoods: typeof import('./src/composables/useSessionMood').customMoods
   const customRef: typeof import('vue').customRef
   const debouncedRef: typeof import('@vueuse/core').debouncedRef
   const debouncedWatch: typeof import('@vueuse/core').debouncedWatch
@@ -73,6 +93,7 @@ declare global {
   const definePage: typeof import('vue-router/experimental').definePage
   const defineStore: typeof import('pinia').defineStore
   const deleteClip: typeof import('./src/composables/useClips').deleteClip
+  const deviceLeadMs: typeof import('./src/composables/useVideoSync').deviceLeadMs
   const dismissDownload: typeof import('./src/composables/usePostDownload').dismissDownload
   const dismissToast: typeof import('./src/composables/useToast').dismissToast
   const downloadPost: typeof import('./src/composables/usePostDownload').downloadPost
@@ -81,14 +102,29 @@ declare global {
   const downloads: typeof import('./src/composables/usePostDownload').downloads
   const eagerComputed: typeof import('@vueuse/core').eagerComputed
   const effectScope: typeof import('vue').effectScope
+  const eroScriptsBrowserHere: typeof import('./src/composables/useEroScriptsLink').eroScriptsBrowserHere
+  const eroScriptsCreatorRequest: typeof import('./src/composables/useEroScriptsLink').eroScriptsCreatorRequest
+  const eroScriptsTopicRequest: typeof import('./src/composables/useEroScriptsLink').eroScriptsTopicRequest
+  const esApp: typeof import('./src/composables/useForumSession').esApp
   const estimPanic: typeof import('./src/composables/useEstim').estimPanic
   const estimStop: typeof import('./src/composables/useEstim').estimStop
+  const estimTrack: typeof import('./src/composables/useEstim').estimTrack
   const expectsPicture: typeof import('./src/composables/useNoPicture').expectsPicture
   const explainLoadedNoPicture: typeof import('./src/composables/useNoPicture').explainLoadedNoPicture
   const explainSerialError: typeof import('./src/composables/useDeviceConnect').explainSerialError
   const extendRef: typeof import('@vueuse/core').extendRef
   const faceScreenOpen: typeof import('./src/composables/useFaceScreen').faceScreenOpen
   const faceScreenSettings: typeof import('./src/composables/useFaceScreen').faceScreenSettings
+  const faceWindowOpen: typeof import('./src/composables/useFaceScreen').faceWindowOpen
+  const fillLibraryUrls: typeof import('./src/composables/useLibraryMedia').fillLibraryUrls
+  const fitToWall: typeof import('./src/composables/wallGeometry').fitToWall
+  const forumCookieHeader: typeof import('./src/composables/useForumSession').forumCookieHeader
+  const forumLikes: typeof import('./src/composables/useForumSession').forumLikes
+  const forumRead: typeof import('./src/composables/useForumSession').forumRead
+  const forumSend: typeof import('./src/composables/useForumSession').forumSend
+  const forumSessionReady: typeof import('./src/composables/useForumSession').forumSessionReady
+  const forumSignedIn: typeof import('./src/composables/useForumSession').forumSignedIn
+  const forumViaProxy: typeof import('./src/composables/useForumSession').forumViaProxy
   const generatorStroke: typeof import('./src/composables/useMotionEngine').generatorStroke
   const getAnalysedGrid: typeof import('./src/composables/useSoundtrack').getAnalysedGrid
   const getBeatClock: typeof import('./src/composables/useVideoBeat').getBeatClock
@@ -98,6 +134,7 @@ declare global {
   const getCurrentWatcher: typeof import('vue').getCurrentWatcher
   const h: typeof import('vue').h
   const hasFreeTapTempo: typeof import('./src/composables/useVideoBeat').hasFreeTapTempo
+  const headphoneDelayMs: typeof import('./src/composables/useVideoSync').headphoneDelayMs
   const heartRate: typeof import('./src/composables/useHeartRate').heartRate
   const heartReading: typeof import('./src/composables/useHeartRate').heartReading
   const heartSparkline: typeof import('./src/composables/useHeartRate').heartSparkline
@@ -129,15 +166,24 @@ declare global {
   const isSaved: typeof import('./src/composables/useSavedPosts').isSaved
   const isShallow: typeof import('vue').isShallow
   const isStrengthToy: typeof import('./src/composables/useButtplug').isStrengthToy
+  const lastStimBreak: typeof import('./src/composables/stimQuiet').lastStimBreak
+  const libraryOpen: typeof import('./src/composables/useLibraryMedia').libraryOpen
+  const libraryUrl: typeof import('./src/composables/useLibraryMedia').libraryUrl
+  const likeThread: typeof import('./src/composables/useThreadThanks').likeThread
   const listeningToPage: typeof import('./src/composables/useVideoBeat').listeningToPage
+  const liveAction: typeof import('./src/composables/useOfsServer').liveAction
+  const liveTrace: typeof import('./src/composables/useSessionHistory').liveTrace
   const loadFilterIndex: typeof import('./src/composables/useTopicFilters').loadFilterIndex
   const loadHidden: typeof import('./src/composables/useHiddenTopics').loadHidden
+  const loadThread: typeof import('./src/composables/useThreadThanks').loadThread
   const loadedVideoName: typeof import('./src/composables/useClips').loadedVideoName
+  const loopSpanNow: typeof import('./src/composables/useVideoSync').loopSpanNow
   const makeDestructurable: typeof import('@vueuse/core').makeDestructurable
   const markMoment: typeof import('./src/composables/achievementEvents').markMoment
   const markOpened: typeof import('./src/composables/useTopicFilters').markOpened
   const markRaw: typeof import('vue').markRaw
   const mediaKind: typeof import('./src/composables/useMediaDrop').mediaKind
+  const moodDoing: typeof import('./src/composables/useSessionMood').moodDoing
   const motorsOf: typeof import('./src/composables/useButtplug').motorsOf
   const netDisconnect: typeof import('./src/composables/useTCodeNet').netDisconnect
   const netIsRestim: typeof import('./src/composables/useTCodeNet').netIsRestim
@@ -148,6 +194,7 @@ declare global {
   const netWrite: typeof import('./src/composables/useTCodeNet').netWrite
   const nextTick: typeof import('vue').nextTick
   const number: typeof import('./src/composables/useTCode').number
+  const ofsScriptName: typeof import('./src/composables/useOfsServer').ofsScriptName
   const onActivated: typeof import('vue').onActivated
   const onBeforeMount: typeof import('vue').onBeforeMount
   const onBeforeRouteLeave: typeof import('vue-router').onBeforeRouteLeave
@@ -158,12 +205,16 @@ declare global {
   const onDeactivated: typeof import('vue').onDeactivated
   const onElementRemoval: typeof import('@vueuse/core').onElementRemoval
   const onErrorCaptured: typeof import('vue').onErrorCaptured
+  const onForumSignIn: typeof import('./src/composables/useForumSession').onForumSignIn
   const onHeartReading: typeof import('./src/composables/useHeartRate').onHeartReading
   const onKeyStroke: typeof import('@vueuse/core').onKeyStroke
+  const onLibraryRead: typeof import('./src/composables/useLibraryMedia').onLibraryRead
   const onLongPress: typeof import('@vueuse/core').onLongPress
   const onMounted: typeof import('vue').onMounted
+  const onPageHit: typeof import('./src/composables/useVideoBeat').onPageHit
   const onRenderTracked: typeof import('vue').onRenderTracked
   const onRenderTriggered: typeof import('vue').onRenderTriggered
+  const onRuleFired: typeof import('./src/composables/useRules').onRuleFired
   const onScopeDispose: typeof import('vue').onScopeDispose
   const onServerPrefetch: typeof import('vue').onServerPrefetch
   const onStartTyping: typeof import('@vueuse/core').onStartTyping
@@ -171,10 +222,14 @@ declare global {
   const onUpdated: typeof import('vue').onUpdated
   const onWatcherCleanup: typeof import('vue').onWatcherCleanup
   const openClips: typeof import('./src/composables/useClips').openClips
+  const openCreatorInEroScripts: typeof import('./src/composables/useEroScriptsLink').openCreatorInEroScripts
   const openFaceWindow: typeof import('./src/composables/useFaceScreen').openFaceWindow
+  const openInEroScripts: typeof import('./src/composables/useEroScriptsLink').openInEroScripts
   const outputsOf: typeof import('./src/composables/useButtplug').outputsOf
+  const pageBeingHeard: typeof import('./src/composables/useVideoBeat').pageBeingHeard
   const pausableWatch: typeof import('@vueuse/core').pausableWatch
   const pickMediaFiles: typeof import('./src/composables/useMediaDrop').pickMediaFiles
+  const pickable: typeof import('./src/composables/useLibraryMedia').pickable
   const playSource: typeof import('./src/composables/useStreams').playSource
   const playerChrome: typeof import('./src/composables/playerChrome').playerChrome
   const popoutFocused: typeof import('./src/composables/usePopout').popoutFocused
@@ -183,6 +238,7 @@ declare global {
   const provideLocal: typeof import('@vueuse/core').provideLocal
   const proxiedStream: typeof import('./src/composables/useStreams').proxiedStream
   const publishFaceFrame: typeof import('./src/composables/useFaceScreen').publishFaceFrame
+  const quietStim: typeof import('./src/composables/stimQuiet').quietStim
   const reactify: typeof import('@vueuse/core').reactify
   const reactifyObject: typeof import('@vueuse/core').reactifyObject
   const reactive: typeof import('vue').reactive
@@ -196,6 +252,7 @@ declare global {
   const refDebounced: typeof import('@vueuse/core').refDebounced
   const refDefault: typeof import('@vueuse/core').refDefault
   const refManualReset: typeof import('@vueuse/core').refManualReset
+  const refOf: typeof import('./src/composables/useLibraryMedia').refOf
   const refThrottled: typeof import('@vueuse/core').refThrottled
   const refWithControl: typeof import('@vueuse/core').refWithControl
   const refreshNetProxy: typeof import('./src/composables/useNetProxy').refreshNetProxy
@@ -207,36 +264,54 @@ declare global {
   const remoteRoom: typeof import('./src/composables/useRemoteLink').remoteRoom
   const remoteUrl: typeof import('./src/composables/useRemoteLink').remoteUrl
   const removeHideRule: typeof import('./src/composables/useHiddenTopics').removeHideRule
+  const renameBoost: typeof import('./src/composables/useVideoSound').renameBoost
+  const resetThreads: typeof import('./src/composables/useThreadThanks').resetThreads
   const resizeRect: typeof import('./src/composables/wallGeometry').resizeRect
   const resolveComponent: typeof import('vue').resolveComponent
+  const resolveLibraryRef: typeof import('./src/composables/useLibraryMedia').resolveLibraryRef
   const resolveRef: typeof import('@vueuse/core').resolveRef
   const resolveStream: typeof import('./src/composables/useStreams').resolveStream
   const retryDownload: typeof import('./src/composables/usePostDownload').retryDownload
   const routesAudio: typeof import('./src/composables/useVideoBeat').routesAudio
+  const ruleMovingKnob: typeof import('./src/composables/useRules').ruleMovingKnob
   const saveLoopAsClip: typeof import('./src/composables/useClips').saveLoopAsClip
   const saveScriptBeside: typeof import('./src/composables/useScriptSave').saveScriptBeside
+  const saveSubtitlesBeside: typeof import('./src/composables/usePostDownload').saveSubtitlesBeside
   const savedPosts: typeof import('./src/composables/useSavedPosts').savedPosts
   const sayOnFaceScreen: typeof import('./src/composables/useFaceScreen').sayOnFaceScreen
+  const sayThanks: typeof import('./src/composables/useThreadThanks').sayThanks
   const scaleTapTempo: typeof import('./src/composables/useVideoBeat').scaleTapTempo
   const scriptAnalysisKey: typeof import('./src/composables/useScriptAnalysis').scriptAnalysisKey
+  const sessionCookie: typeof import('./src/composables/useForumSession').sessionCookie
+  const sessionMood: typeof import('./src/composables/useSessionMood').sessionMood
   const sessionNotice: typeof import('./src/composables/useSessionActions').sessionNotice
   const sessionStatus: typeof import('./src/composables/useAndroidSession').sessionStatus
+  const sessionStyle: typeof import('./src/composables/useSessionMood').sessionStyle
   const setAxisTap: typeof import('./src/composables/useTCode').setAxisTap
   const setEmuInstance: typeof import('./src/composables/useTCode').setEmuInstance
   const setEmuRef: typeof import('./src/composables/useTCode').setEmuRef
   const setSync: typeof import('./src/composables/useSavedPosts').setSync
+  const setTraceContext: typeof import('./src/composables/useSessionHistory').setTraceContext
   const shallowReactive: typeof import('vue').shallowReactive
   const shallowReadonly: typeof import('vue').shallowReadonly
   const shallowRef: typeof import('vue').shallowRef
+  const signInToForum: typeof import('./src/composables/useForumSession').signInToForum
   const sinkSupported: typeof import('./src/composables/useEstim').sinkSupported
   const snapRect: typeof import('./src/composables/wallGeometry').snapRect
   const soundtrackProgress: typeof import('./src/composables/useSoundtrack').soundtrackProgress
+  const speedText: typeof import('./src/composables/useQuickControls').speedText
   const startAchievements: typeof import('./src/composables/useAchievements').startAchievements
   const startNetProxySync: typeof import('./src/composables/useNetProxy').startNetProxySync
+  const startOfsServer: typeof import('./src/composables/useOfsServer').startOfsServer
   const startPrivacyLock: typeof import('./src/composables/usePrivacyLock').startPrivacyLock
+  const startSessionContext: typeof import('./src/composables/useSessionContext').startSessionContext
+  const startSessionHistory: typeof import('./src/composables/useSessionHistory').startSessionHistory
+  const startSystemBars: typeof import('./src/composables/useSystemBars').startSystemBars
   const startUiScale: typeof import('./src/composables/useUiScale').startUiScale
   const startUpdates: typeof import('./src/composables/useUpdates').startUpdates
   const stepUiScale: typeof import('./src/composables/useUiScale').stepUiScale
+  const stimClock: typeof import('./src/composables/stimQuiet').stimClock
+  const stimVideo: typeof import('./src/composables/stimQuiet').stimVideo
   const storeToRefs: typeof import('pinia').storeToRefs
   const string: typeof import('./src/composables/useDeviceConnect').string
   const supplyHeartRate: typeof import('./src/composables/useHeartRate').supplyHeartRate
@@ -246,6 +321,9 @@ declare global {
   const tapState: typeof import('./src/composables/useVideoBeat').tapState
   const tapTempo: typeof import('./src/composables/useVideoBeat').tapTempo
   const templateRef: typeof import('@vueuse/core').templateRef
+  const threadInfo: typeof import('./src/composables/useThreadThanks').threadInfo
+  const threadLike: typeof import('./src/composables/useThreadThanks').threadLike
+  const threadState: typeof import('./src/composables/useThreadThanks').threadState
   const throttledRef: typeof import('@vueuse/core').throttledRef
   const throttledWatch: typeof import('@vueuse/core').throttledWatch
   const toRaw: typeof import('vue').toRaw
@@ -257,6 +335,7 @@ declare global {
   const toggleDark: typeof import('./src/composables/dark').toggleDark
   const toggleSaved: typeof import('./src/composables/useSavedPosts').toggleSaved
   const toyName: typeof import('./src/composables/useButtplug').toyName
+  const traceRuleFired: typeof import('./src/composables/useSessionHistory').traceRuleFired
   const triggerRef: typeof import('vue').triggerRef
   const tryOnBeforeMount: typeof import('@vueuse/core').tryOnBeforeMount
   const tryOnBeforeUnmount: typeof import('@vueuse/core').tryOnBeforeUnmount
@@ -291,6 +370,7 @@ declare global {
   const useAttrs: typeof import('vue').useAttrs
   const useAudioVisual: typeof import('./src/composables/useAudioVisual').useAudioVisual
   const useAutoDirector: typeof import('./src/composables/useAutoDirector').useAutoDirector
+  const useAutoblow: typeof import('./src/composables/useAutoblow').useAutoblow
   const useBase64: typeof import('@vueuse/core').useBase64
   const useBattery: typeof import('@vueuse/core').useBattery
   const useBinauralBeats: typeof import('./src/composables/useBinauralBeats').useBinauralBeats
@@ -308,6 +388,7 @@ declare global {
   const useConfirmDialog: typeof import('@vueuse/core').useConfirmDialog
   const useCountdown: typeof import('@vueuse/core').useCountdown
   const useCounter: typeof import('@vueuse/core').useCounter
+  const useCoyote: typeof import('./src/composables/useCoyote').useCoyote
   const useCssModule: typeof import('vue').useCssModule
   const useCssSupports: typeof import('@vueuse/core').useCssSupports
   const useCssVar: typeof import('@vueuse/core').useCssVar
@@ -342,6 +423,7 @@ declare global {
   const useEventListener: typeof import('@vueuse/core').useEventListener
   const useEventSource: typeof import('@vueuse/core').useEventSource
   const useEyeDropper: typeof import('@vueuse/core').useEyeDropper
+  const useFaceFeed: typeof import('./src/composables/useFaceScreen').useFaceFeed
   const useFaceLink: typeof import('./src/composables/useFaceLink').useFaceLink
   const useFavicon: typeof import('@vueuse/core').useFavicon
   const useFetch: typeof import('@vueuse/core').useFetch
@@ -356,7 +438,10 @@ declare global {
   const useGamepadStatus: typeof import('./src/composables/useGamepadStatus').useGamepadStatus
   const useGeolocation: typeof import('@vueuse/core').useGeolocation
   const useHandy: typeof import('./src/composables/useHandy').useHandy
+  const useHeadphoneDelay: typeof import('./src/composables/useVideoSync').useHeadphoneDelay
   const useHeartRate: typeof import('./src/composables/useHeartRate').useHeartRate
+  const useHeartSteer: typeof import('./src/composables/useHeartSteer').useHeartSteer
+  const useHideSystemBars: typeof import('./src/composables/useSystemBars').useHideSystemBars
   const useId: typeof import('vue').useId
   const useIdle: typeof import('@vueuse/core').useIdle
   const useIdleChrome: typeof import('./src/composables/useIdleChrome').useIdleChrome
@@ -366,6 +451,7 @@ declare global {
   const useIntersectionObserver: typeof import('@vueuse/core').useIntersectionObserver
   const useInterval: typeof import('@vueuse/core').useInterval
   const useIntervalFn: typeof import('@vueuse/core').useIntervalFn
+  const useKeptScroll: typeof import('./src/composables/useKeptScroll').useKeptScroll
   const useKeyModifier: typeof import('@vueuse/core').useKeyModifier
   const useLFO: typeof import('./src/composables/useLFO').useLFO
   const useLastChanged: typeof import('@vueuse/core').useLastChanged
@@ -392,6 +478,7 @@ declare global {
   const useNow: typeof import('@vueuse/core').useNow
   const useObjectUrl: typeof import('@vueuse/core').useObjectUrl
   const useOffsetPagination: typeof import('@vueuse/core').useOffsetPagination
+  const useOfsServer: typeof import('./src/composables/useOfsServer').useOfsServer
   const useOnline: typeof import('@vueuse/core').useOnline
   const usePageLeave: typeof import('@vueuse/core').usePageLeave
   const useParallax: typeof import('@vueuse/core').useParallax
@@ -399,6 +486,7 @@ declare global {
   const usePerformanceObserver: typeof import('@vueuse/core').usePerformanceObserver
   const usePermission: typeof import('@vueuse/core').usePermission
   const usePhonePanel: typeof import('./src/composables/usePhonePanel').usePhonePanel
+  const usePlayerControls: typeof import('./src/composables/usePlayerControls').usePlayerControls
   const usePointer: typeof import('@vueuse/core').usePointer
   const usePointerLock: typeof import('@vueuse/core').usePointerLock
   const usePointerSwipe: typeof import('@vueuse/core').usePointerSwipe
@@ -413,6 +501,7 @@ declare global {
   const usePresenceSettings: typeof import('./src/composables/useDiscordPresence').usePresenceSettings
   const usePrevious: typeof import('@vueuse/core').usePrevious
   const usePrivacyLock: typeof import('./src/composables/usePrivacyLock').usePrivacyLock
+  const useQuickControls: typeof import('./src/composables/useQuickControls').useQuickControls
   const useRafFn: typeof import('@vueuse/core').useRafFn
   const useRailLayout: typeof import('./src/composables/useCompactLayout').useRailLayout
   const useRefHistory: typeof import('@vueuse/core').useRefHistory
@@ -439,8 +528,10 @@ declare global {
   const useSessionActions: typeof import('./src/composables/useSessionActions').useSessionActions
   const useSessionAudio: typeof import('./src/composables/useSessionAudio').useSessionAudio
   const useSessionEngine: typeof import('./src/composables/useSessionEngine').useSessionEngine
+  const useSessionMood: typeof import('./src/composables/useSessionMood').useSessionMood
   const useSessionStorage: typeof import('@vueuse/core').useSessionStorage
   const useSettings: typeof import('./src/composables/useSettings').useSettings
+  const useSetupActions: typeof import('./src/composables/useMediaSetups').useSetupActions
   const useShare: typeof import('@vueuse/core').useShare
   const useSlideshowEngine: typeof import('./src/composables/useSlideshowEngine').useSlideshowEngine
   const useSlots: typeof import('vue').useSlots
@@ -449,6 +540,7 @@ declare global {
   const useSoundtrack: typeof import('./src/composables/useSoundtrack').useSoundtrack
   const useSpeechRecognition: typeof import('@vueuse/core').useSpeechRecognition
   const useSpeechSynthesis: typeof import('@vueuse/core').useSpeechSynthesis
+  const useStageTransport: typeof import('./src/composables/useStageTransport').useStageTransport
   const useStepper: typeof import('@vueuse/core').useStepper
   const useStorage: typeof import('@vueuse/core').useStorage
   const useStorageAsync: typeof import('@vueuse/core').useStorageAsync
@@ -464,6 +556,8 @@ declare global {
   const useTextDirection: typeof import('@vueuse/core').useTextDirection
   const useTextSelection: typeof import('@vueuse/core').useTextSelection
   const useTextareaAutosize: typeof import('@vueuse/core').useTextareaAutosize
+  const useThanksNudges: typeof import('./src/composables/useThanksNudges').useThanksNudges
+  const useThanksNudgesOn: typeof import('./src/composables/useThanksNudges').useThanksNudgesOn
   const useThrottle: typeof import('@vueuse/core').useThrottle
   const useThrottleFn: typeof import('@vueuse/core').useThrottleFn
   const useThrottledRefHistory: typeof import('@vueuse/core').useThrottledRefHistory
@@ -489,6 +583,8 @@ declare global {
   const useVibeSync: typeof import('./src/composables/useVibeSync').useVibeSync
   const useVibrate: typeof import('@vueuse/core').useVibrate
   const useVideoBeat: typeof import('./src/composables/useVideoBeat').useVideoBeat
+  const useVideoPicture: typeof import('./src/composables/useVideoPicture').useVideoPicture
+  const useVideoSound: typeof import('./src/composables/useVideoSound').useVideoSound
   const useVideoSync: typeof import('./src/composables/useVideoSync').useVideoSync
   const useVirtualList: typeof import('@vueuse/core').useVirtualList
   const useWakeLock: typeof import('@vueuse/core').useWakeLock
@@ -502,6 +598,7 @@ declare global {
   const useWishlist: typeof import('./src/composables/useWishlist').useWishlist
   const useXrHost: typeof import('./src/composables/useXrHost').useXrHost
   const useXrServer: typeof import('./src/composables/useXrHost').useXrServer
+  const videoFolder: typeof import('./src/composables/useScriptSave').videoFolder
   const viewportContent: typeof import('./src/composables/useUiScale').viewportContent
   const visibleTopics: typeof import('./src/composables/useHiddenTopics').visibleTopics
   const watch: typeof import('vue').watch
@@ -533,11 +630,17 @@ declare global {
   export type { AudioVisual } from './src/composables/useAudioVisual'
   import('./src/composables/useAudioVisual')
   // @ts-ignore
+  export type { AutoblowSettings, AutoblowStatus, AutoblowStopReason } from './src/composables/useAutoblow'
+  import('./src/composables/useAutoblow')
+  // @ts-ignore
   export type { BeatMode } from './src/composables/useBinauralBeats'
   import('./src/composables/useBinauralBeats')
   // @ts-ignore
   export type { ToyOutputs, MotorKind, ToyMotor } from './src/composables/useButtplug'
   import('./src/composables/useButtplug')
+  // @ts-ignore
+  export type { CoyoteSettings, CoyoteStatus, CoyoteStopReason } from './src/composables/useCoyote'
+  import('./src/composables/useCoyote')
   // @ts-ignore
   export type { Transport, Tone } from './src/composables/useDeviceConnect'
   import('./src/composables/useDeviceConnect')
@@ -566,8 +669,17 @@ declare global {
   export type { MediaKind } from './src/composables/useMediaDrop'
   import('./src/composables/useMediaDrop')
   // @ts-ignore
+  export type { SetupKind, SetupRow, SetupActions } from './src/composables/useMediaSetups'
+  import('./src/composables/useMediaSetups')
+  // @ts-ignore
   export type { NetProxyInfo } from './src/composables/useNetProxy'
   import('./src/composables/useNetProxy')
+  // @ts-ignore
+  export type { OfsSettings } from './src/composables/useOfsServer'
+  import('./src/composables/useOfsServer')
+  // @ts-ignore
+  export type { PluginButton } from './src/composables/usePlayerControls'
+  import('./src/composables/usePlayerControls')
   // @ts-ignore
   export type { PopoutKind } from './src/composables/usePopout'
   import('./src/composables/usePopout')
@@ -599,14 +711,29 @@ declare global {
   export type { StreamError } from './src/composables/useStreams'
   import('./src/composables/useStreams')
   // @ts-ignore
-  export type { AxisTap } from './src/composables/useTCode'
+  export type { BarStyle } from './src/composables/useSystemBars'
+  import('./src/composables/useSystemBars')
+  // @ts-ignore
+  export type { AxisTap, PositionAhead } from './src/composables/useTCode'
   import('./src/composables/useTCode')
   // @ts-ignore
   export type { TcodeLink, TcodeNetSettings, NetStatus } from './src/composables/useTCodeNet'
   import('./src/composables/useTCodeNet')
   // @ts-ignore
+  export type { ThreadState, LikeOutcome } from './src/composables/useThreadThanks'
+  import('./src/composables/useThreadThanks')
+  // @ts-ignore
   export type { ToastKind, Toast, ToastOptions } from './src/composables/useToast'
   import('./src/composables/useToast')
+  // @ts-ignore
+  export type { PageHit } from './src/composables/useVideoBeat'
+  import('./src/composables/useVideoBeat')
+  // @ts-ignore
+  export type { VideoPicture } from './src/composables/useVideoPicture'
+  import('./src/composables/useVideoPicture')
+  // @ts-ignore
+  export type { SoundBlocked } from './src/composables/useVideoSound'
+  import('./src/composables/useVideoSound')
   // @ts-ignore
   export type { WishlistDeps } from './src/composables/useWishlist'
   import('./src/composables/useWishlist')
@@ -621,10 +748,18 @@ declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
     readonly AUDIO_VISUALS: UnwrapRef<typeof import('./src/composables/useAudioVisual')['AUDIO_VISUALS']>
+    readonly AUTOBLOW_DEFAULTS: UnwrapRef<typeof import('./src/composables/useAutoblow')['AUTOBLOW_DEFAULTS']>
+    readonly COYOTE_DEFAULTS: UnwrapRef<typeof import('./src/composables/useCoyote')['COYOTE_DEFAULTS']>
+    readonly COYOTE_DEFAULT_MAX: UnwrapRef<typeof import('./src/composables/useCoyote')['COYOTE_DEFAULT_MAX']>
     readonly ESTIM_DEFAULTS: UnwrapRef<typeof import('./src/composables/useEstim')['ESTIM_DEFAULTS']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FACE_CHANNEL: UnwrapRef<typeof import('./src/composables/useFaceScreen')['FACE_CHANNEL']>
+    readonly FACE_LINE_MS: UnwrapRef<typeof import('./src/composables/useFaceScreen')['FACE_LINE_MS']>
+    readonly FORUM_BASE: UnwrapRef<typeof import('./src/composables/useForumSession')['FORUM_BASE']>
+    readonly FORUM_PROXY: UnwrapRef<typeof import('./src/composables/useForumSession')['FORUM_PROXY']>
+    readonly GAP: UnwrapRef<typeof import('./src/composables/wallGeometry')['GAP']>
     readonly KNOB_STEP: UnwrapRef<typeof import('./src/composables/useSessionActions')['KNOB_STEP']>
+    readonly LIVE_LEAD_MS: UnwrapRef<typeof import('./src/composables/useOfsServer')['LIVE_LEAD_MS']>
     readonly MIN_H: UnwrapRef<typeof import('./src/composables/wallGeometry')['MIN_H']>
     readonly MIN_OPACITY: UnwrapRef<typeof import('./src/composables/usePopout')['MIN_OPACITY']>
     readonly MIN_W: UnwrapRef<typeof import('./src/composables/wallGeometry')['MIN_W']>
@@ -639,23 +774,32 @@ declare module 'vue' {
     readonly TONE_TILE: UnwrapRef<typeof import('./src/composables/useDeviceConnect')['TONE_TILE']>
     readonly TransitionName: UnwrapRef<typeof import('./src/composables/useSlideshowEngine')['TransitionName']>
     readonly UI_SCALES: UnwrapRef<typeof import('./src/composables/useUiScale')['UI_SCALES']>
+    readonly VIDEO_PICTURES: UnwrapRef<typeof import('./src/composables/useVideoPicture')['VIDEO_PICTURES']>
     readonly achievementCounts: UnwrapRef<typeof import('./src/composables/achievementEvents')['achievementCounts']>
     readonly addAxisListener: UnwrapRef<typeof import('./src/composables/useTCode')['addAxisListener']>
     readonly addHideRule: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['addHideRule']>
     readonly addSaved: UnwrapRef<typeof import('./src/composables/useSavedPosts')['addSaved']>
+    readonly allMoods: UnwrapRef<typeof import('./src/composables/useSessionMood')['allMoods']>
     readonly analyseActions: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['analyseActions']>
     readonly analyseSoundtrack: UnwrapRef<typeof import('./src/composables/useSoundtrack')['analyseSoundtrack']>
     readonly analysisKey: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['analysisKey']>
+    readonly appSignedIn: UnwrapRef<typeof import('./src/composables/useForumSession')['appSignedIn']>
     readonly arrangeGrid: UnwrapRef<typeof import('./src/composables/wallGeometry')['arrangeGrid']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
+    readonly autoblowPanic: UnwrapRef<typeof import('./src/composables/useAutoblow')['autoblowPanic']>
+    readonly autoblowStop: UnwrapRef<typeof import('./src/composables/useAutoblow')['autoblowStop']>
     readonly avatarFor: UnwrapRef<typeof import('./src/composables/useAvatars')['avatarFor']>
     readonly axisOutput: UnwrapRef<typeof import('./src/composables/useTCode')['axisOutput']>
     readonly axisOutputAt: UnwrapRef<typeof import('./src/composables/useTCode')['axisOutputAt']>
     readonly axisPosition: UnwrapRef<typeof import('./src/composables/useTCode')['axisPosition']>
+    readonly barStyle: UnwrapRef<typeof import('./src/composables/useSystemBars')['barStyle']>
     readonly bestMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['bestMoment']>
+    readonly bindStageTransport: UnwrapRef<typeof import('./src/composables/useStageTransport')['bindStageTransport']>
+    readonly cascadeOnWall: UnwrapRef<typeof import('./src/composables/wallGeometry')['cascadeOnWall']>
     readonly chapterNameAt: UnwrapRef<typeof import('./src/composables/useClips')['chapterNameAt']>
     readonly checkSummary: UnwrapRef<typeof import('./src/composables/useStreamCheck')['checkSummary']>
+    readonly clampToWall: UnwrapRef<typeof import('./src/composables/wallGeometry')['clampToWall']>
     readonly clearFinishedDownloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['clearFinishedDownloads']>
     readonly clearTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['clearTapTempo']>
     readonly closeFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['closeFaceWindow']>
@@ -668,6 +812,8 @@ declare module 'vue' {
     readonly controlledRef: UnwrapRef<typeof import('@vueuse/core')['controlledRef']>
     readonly copyText: UnwrapRef<typeof import('./src/composables/useNoPicture')['copyText']>
     readonly countMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['countMoment']>
+    readonly coyotePanic: UnwrapRef<typeof import('./src/composables/useCoyote')['coyotePanic']>
+    readonly coyoteStop: UnwrapRef<typeof import('./src/composables/useCoyote')['coyoteStop']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
     readonly createEventHook: UnwrapRef<typeof import('@vueuse/core')['createEventHook']>
     readonly createGlobalState: UnwrapRef<typeof import('@vueuse/core')['createGlobalState']>
@@ -679,6 +825,7 @@ declare module 'vue' {
     readonly createTemplatePromise: UnwrapRef<typeof import('@vueuse/core')['createTemplatePromise']>
     readonly createUnrefFn: UnwrapRef<typeof import('@vueuse/core')['createUnrefFn']>
     readonly currentAchievementFacts: UnwrapRef<typeof import('./src/composables/useAchievements')['currentAchievementFacts']>
+    readonly customMoods: UnwrapRef<typeof import('./src/composables/useSessionMood')['customMoods']>
     readonly customRef: UnwrapRef<typeof import('vue')['customRef']>
     readonly debouncedRef: UnwrapRef<typeof import('@vueuse/core')['debouncedRef']>
     readonly debouncedWatch: UnwrapRef<typeof import('@vueuse/core')['debouncedWatch']>
@@ -687,6 +834,7 @@ declare module 'vue' {
     readonly definePage: UnwrapRef<typeof import('vue-router/experimental')['definePage']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly deleteClip: UnwrapRef<typeof import('./src/composables/useClips')['deleteClip']>
+    readonly deviceLeadMs: UnwrapRef<typeof import('./src/composables/useVideoSync')['deviceLeadMs']>
     readonly dismissDownload: UnwrapRef<typeof import('./src/composables/usePostDownload')['dismissDownload']>
     readonly dismissToast: UnwrapRef<typeof import('./src/composables/useToast')['dismissToast']>
     readonly downloadPost: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloadPost']>
@@ -695,14 +843,29 @@ declare module 'vue' {
     readonly downloads: UnwrapRef<typeof import('./src/composables/usePostDownload')['downloads']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
+    readonly eroScriptsBrowserHere: UnwrapRef<typeof import('./src/composables/useEroScriptsLink')['eroScriptsBrowserHere']>
+    readonly eroScriptsCreatorRequest: UnwrapRef<typeof import('./src/composables/useEroScriptsLink')['eroScriptsCreatorRequest']>
+    readonly eroScriptsTopicRequest: UnwrapRef<typeof import('./src/composables/useEroScriptsLink')['eroScriptsTopicRequest']>
+    readonly esApp: UnwrapRef<typeof import('./src/composables/useForumSession')['esApp']>
     readonly estimPanic: UnwrapRef<typeof import('./src/composables/useEstim')['estimPanic']>
     readonly estimStop: UnwrapRef<typeof import('./src/composables/useEstim')['estimStop']>
+    readonly estimTrack: UnwrapRef<typeof import('./src/composables/useEstim')['estimTrack']>
     readonly expectsPicture: UnwrapRef<typeof import('./src/composables/useNoPicture')['expectsPicture']>
     readonly explainLoadedNoPicture: UnwrapRef<typeof import('./src/composables/useNoPicture')['explainLoadedNoPicture']>
     readonly explainSerialError: UnwrapRef<typeof import('./src/composables/useDeviceConnect')['explainSerialError']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly faceScreenOpen: UnwrapRef<typeof import('./src/composables/useFaceScreen')['faceScreenOpen']>
     readonly faceScreenSettings: UnwrapRef<typeof import('./src/composables/useFaceScreen')['faceScreenSettings']>
+    readonly faceWindowOpen: UnwrapRef<typeof import('./src/composables/useFaceScreen')['faceWindowOpen']>
+    readonly fillLibraryUrls: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['fillLibraryUrls']>
+    readonly fitToWall: UnwrapRef<typeof import('./src/composables/wallGeometry')['fitToWall']>
+    readonly forumCookieHeader: UnwrapRef<typeof import('./src/composables/useForumSession')['forumCookieHeader']>
+    readonly forumLikes: UnwrapRef<typeof import('./src/composables/useForumSession')['forumLikes']>
+    readonly forumRead: UnwrapRef<typeof import('./src/composables/useForumSession')['forumRead']>
+    readonly forumSend: UnwrapRef<typeof import('./src/composables/useForumSession')['forumSend']>
+    readonly forumSessionReady: UnwrapRef<typeof import('./src/composables/useForumSession')['forumSessionReady']>
+    readonly forumSignedIn: UnwrapRef<typeof import('./src/composables/useForumSession')['forumSignedIn']>
+    readonly forumViaProxy: UnwrapRef<typeof import('./src/composables/useForumSession')['forumViaProxy']>
     readonly generatorStroke: UnwrapRef<typeof import('./src/composables/useMotionEngine')['generatorStroke']>
     readonly getAnalysedGrid: UnwrapRef<typeof import('./src/composables/useSoundtrack')['getAnalysedGrid']>
     readonly getBeatClock: UnwrapRef<typeof import('./src/composables/useVideoBeat')['getBeatClock']>
@@ -712,6 +875,7 @@ declare module 'vue' {
     readonly getCurrentWatcher: UnwrapRef<typeof import('vue')['getCurrentWatcher']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hasFreeTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['hasFreeTapTempo']>
+    readonly headphoneDelayMs: UnwrapRef<typeof import('./src/composables/useVideoSync')['headphoneDelayMs']>
     readonly heartRate: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartRate']>
     readonly heartReading: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartReading']>
     readonly heartSparkline: UnwrapRef<typeof import('./src/composables/useHeartRate')['heartSparkline']>
@@ -743,15 +907,24 @@ declare module 'vue' {
     readonly isSaved: UnwrapRef<typeof import('./src/composables/useSavedPosts')['isSaved']>
     readonly isShallow: UnwrapRef<typeof import('vue')['isShallow']>
     readonly isStrengthToy: UnwrapRef<typeof import('./src/composables/useButtplug')['isStrengthToy']>
+    readonly lastStimBreak: UnwrapRef<typeof import('./src/composables/stimQuiet')['lastStimBreak']>
+    readonly libraryOpen: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['libraryOpen']>
+    readonly libraryUrl: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['libraryUrl']>
+    readonly likeThread: UnwrapRef<typeof import('./src/composables/useThreadThanks')['likeThread']>
     readonly listeningToPage: UnwrapRef<typeof import('./src/composables/useVideoBeat')['listeningToPage']>
+    readonly liveAction: UnwrapRef<typeof import('./src/composables/useOfsServer')['liveAction']>
+    readonly liveTrace: UnwrapRef<typeof import('./src/composables/useSessionHistory')['liveTrace']>
     readonly loadFilterIndex: UnwrapRef<typeof import('./src/composables/useTopicFilters')['loadFilterIndex']>
     readonly loadHidden: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['loadHidden']>
+    readonly loadThread: UnwrapRef<typeof import('./src/composables/useThreadThanks')['loadThread']>
     readonly loadedVideoName: UnwrapRef<typeof import('./src/composables/useClips')['loadedVideoName']>
+    readonly loopSpanNow: UnwrapRef<typeof import('./src/composables/useVideoSync')['loopSpanNow']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly markMoment: UnwrapRef<typeof import('./src/composables/achievementEvents')['markMoment']>
     readonly markOpened: UnwrapRef<typeof import('./src/composables/useTopicFilters')['markOpened']>
     readonly markRaw: UnwrapRef<typeof import('vue')['markRaw']>
     readonly mediaKind: UnwrapRef<typeof import('./src/composables/useMediaDrop')['mediaKind']>
+    readonly moodDoing: UnwrapRef<typeof import('./src/composables/useSessionMood')['moodDoing']>
     readonly motorsOf: UnwrapRef<typeof import('./src/composables/useButtplug')['motorsOf']>
     readonly netDisconnect: UnwrapRef<typeof import('./src/composables/useTCodeNet')['netDisconnect']>
     readonly netIsRestim: UnwrapRef<typeof import('./src/composables/useTCodeNet')['netIsRestim']>
@@ -762,6 +935,7 @@ declare module 'vue' {
     readonly netWrite: UnwrapRef<typeof import('./src/composables/useTCodeNet')['netWrite']>
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
     readonly number: UnwrapRef<typeof import('./src/composables/useTCode')['number']>
+    readonly ofsScriptName: UnwrapRef<typeof import('./src/composables/useOfsServer')['ofsScriptName']>
     readonly onActivated: UnwrapRef<typeof import('vue')['onActivated']>
     readonly onBeforeMount: UnwrapRef<typeof import('vue')['onBeforeMount']>
     readonly onBeforeRouteLeave: UnwrapRef<typeof import('vue-router')['onBeforeRouteLeave']>
@@ -772,12 +946,16 @@ declare module 'vue' {
     readonly onDeactivated: UnwrapRef<typeof import('vue')['onDeactivated']>
     readonly onElementRemoval: UnwrapRef<typeof import('@vueuse/core')['onElementRemoval']>
     readonly onErrorCaptured: UnwrapRef<typeof import('vue')['onErrorCaptured']>
+    readonly onForumSignIn: UnwrapRef<typeof import('./src/composables/useForumSession')['onForumSignIn']>
     readonly onHeartReading: UnwrapRef<typeof import('./src/composables/useHeartRate')['onHeartReading']>
     readonly onKeyStroke: UnwrapRef<typeof import('@vueuse/core')['onKeyStroke']>
+    readonly onLibraryRead: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['onLibraryRead']>
     readonly onLongPress: UnwrapRef<typeof import('@vueuse/core')['onLongPress']>
     readonly onMounted: UnwrapRef<typeof import('vue')['onMounted']>
+    readonly onPageHit: UnwrapRef<typeof import('./src/composables/useVideoBeat')['onPageHit']>
     readonly onRenderTracked: UnwrapRef<typeof import('vue')['onRenderTracked']>
     readonly onRenderTriggered: UnwrapRef<typeof import('vue')['onRenderTriggered']>
+    readonly onRuleFired: UnwrapRef<typeof import('./src/composables/useRules')['onRuleFired']>
     readonly onScopeDispose: UnwrapRef<typeof import('vue')['onScopeDispose']>
     readonly onServerPrefetch: UnwrapRef<typeof import('vue')['onServerPrefetch']>
     readonly onStartTyping: UnwrapRef<typeof import('@vueuse/core')['onStartTyping']>
@@ -785,10 +963,14 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly openClips: UnwrapRef<typeof import('./src/composables/useClips')['openClips']>
+    readonly openCreatorInEroScripts: UnwrapRef<typeof import('./src/composables/useEroScriptsLink')['openCreatorInEroScripts']>
     readonly openFaceWindow: UnwrapRef<typeof import('./src/composables/useFaceScreen')['openFaceWindow']>
+    readonly openInEroScripts: UnwrapRef<typeof import('./src/composables/useEroScriptsLink')['openInEroScripts']>
     readonly outputsOf: UnwrapRef<typeof import('./src/composables/useButtplug')['outputsOf']>
+    readonly pageBeingHeard: UnwrapRef<typeof import('./src/composables/useVideoBeat')['pageBeingHeard']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly pickMediaFiles: UnwrapRef<typeof import('./src/composables/useMediaDrop')['pickMediaFiles']>
+    readonly pickable: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['pickable']>
     readonly playSource: UnwrapRef<typeof import('./src/composables/useStreams')['playSource']>
     readonly playerChrome: UnwrapRef<typeof import('./src/composables/playerChrome')['playerChrome']>
     readonly popoutFocused: UnwrapRef<typeof import('./src/composables/usePopout')['popoutFocused']>
@@ -797,6 +979,7 @@ declare module 'vue' {
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxiedStream: UnwrapRef<typeof import('./src/composables/useStreams')['proxiedStream']>
     readonly publishFaceFrame: UnwrapRef<typeof import('./src/composables/useFaceScreen')['publishFaceFrame']>
+    readonly quietStim: UnwrapRef<typeof import('./src/composables/stimQuiet')['quietStim']>
     readonly reactify: UnwrapRef<typeof import('@vueuse/core')['reactify']>
     readonly reactifyObject: UnwrapRef<typeof import('@vueuse/core')['reactifyObject']>
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
@@ -810,6 +993,7 @@ declare module 'vue' {
     readonly refDebounced: UnwrapRef<typeof import('@vueuse/core')['refDebounced']>
     readonly refDefault: UnwrapRef<typeof import('@vueuse/core')['refDefault']>
     readonly refManualReset: UnwrapRef<typeof import('@vueuse/core')['refManualReset']>
+    readonly refOf: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['refOf']>
     readonly refThrottled: UnwrapRef<typeof import('@vueuse/core')['refThrottled']>
     readonly refWithControl: UnwrapRef<typeof import('@vueuse/core')['refWithControl']>
     readonly refreshNetProxy: UnwrapRef<typeof import('./src/composables/useNetProxy')['refreshNetProxy']>
@@ -821,36 +1005,54 @@ declare module 'vue' {
     readonly remoteRoom: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteRoom']>
     readonly remoteUrl: UnwrapRef<typeof import('./src/composables/useRemoteLink')['remoteUrl']>
     readonly removeHideRule: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['removeHideRule']>
+    readonly renameBoost: UnwrapRef<typeof import('./src/composables/useVideoSound')['renameBoost']>
+    readonly resetThreads: UnwrapRef<typeof import('./src/composables/useThreadThanks')['resetThreads']>
     readonly resizeRect: UnwrapRef<typeof import('./src/composables/wallGeometry')['resizeRect']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
+    readonly resolveLibraryRef: UnwrapRef<typeof import('./src/composables/useLibraryMedia')['resolveLibraryRef']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveStream: UnwrapRef<typeof import('./src/composables/useStreams')['resolveStream']>
     readonly retryDownload: UnwrapRef<typeof import('./src/composables/usePostDownload')['retryDownload']>
     readonly routesAudio: UnwrapRef<typeof import('./src/composables/useVideoBeat')['routesAudio']>
+    readonly ruleMovingKnob: UnwrapRef<typeof import('./src/composables/useRules')['ruleMovingKnob']>
     readonly saveLoopAsClip: UnwrapRef<typeof import('./src/composables/useClips')['saveLoopAsClip']>
     readonly saveScriptBeside: UnwrapRef<typeof import('./src/composables/useScriptSave')['saveScriptBeside']>
+    readonly saveSubtitlesBeside: UnwrapRef<typeof import('./src/composables/usePostDownload')['saveSubtitlesBeside']>
     readonly savedPosts: UnwrapRef<typeof import('./src/composables/useSavedPosts')['savedPosts']>
     readonly sayOnFaceScreen: UnwrapRef<typeof import('./src/composables/useFaceScreen')['sayOnFaceScreen']>
+    readonly sayThanks: UnwrapRef<typeof import('./src/composables/useThreadThanks')['sayThanks']>
     readonly scaleTapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['scaleTapTempo']>
     readonly scriptAnalysisKey: UnwrapRef<typeof import('./src/composables/useScriptAnalysis')['scriptAnalysisKey']>
+    readonly sessionCookie: UnwrapRef<typeof import('./src/composables/useForumSession')['sessionCookie']>
+    readonly sessionMood: UnwrapRef<typeof import('./src/composables/useSessionMood')['sessionMood']>
     readonly sessionNotice: UnwrapRef<typeof import('./src/composables/useSessionActions')['sessionNotice']>
     readonly sessionStatus: UnwrapRef<typeof import('./src/composables/useAndroidSession')['sessionStatus']>
+    readonly sessionStyle: UnwrapRef<typeof import('./src/composables/useSessionMood')['sessionStyle']>
     readonly setAxisTap: UnwrapRef<typeof import('./src/composables/useTCode')['setAxisTap']>
     readonly setEmuInstance: UnwrapRef<typeof import('./src/composables/useTCode')['setEmuInstance']>
     readonly setEmuRef: UnwrapRef<typeof import('./src/composables/useTCode')['setEmuRef']>
     readonly setSync: UnwrapRef<typeof import('./src/composables/useSavedPosts')['setSync']>
+    readonly setTraceContext: UnwrapRef<typeof import('./src/composables/useSessionHistory')['setTraceContext']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
+    readonly signInToForum: UnwrapRef<typeof import('./src/composables/useForumSession')['signInToForum']>
     readonly sinkSupported: UnwrapRef<typeof import('./src/composables/useEstim')['sinkSupported']>
     readonly snapRect: UnwrapRef<typeof import('./src/composables/wallGeometry')['snapRect']>
     readonly soundtrackProgress: UnwrapRef<typeof import('./src/composables/useSoundtrack')['soundtrackProgress']>
+    readonly speedText: UnwrapRef<typeof import('./src/composables/useQuickControls')['speedText']>
     readonly startAchievements: UnwrapRef<typeof import('./src/composables/useAchievements')['startAchievements']>
     readonly startNetProxySync: UnwrapRef<typeof import('./src/composables/useNetProxy')['startNetProxySync']>
+    readonly startOfsServer: UnwrapRef<typeof import('./src/composables/useOfsServer')['startOfsServer']>
     readonly startPrivacyLock: UnwrapRef<typeof import('./src/composables/usePrivacyLock')['startPrivacyLock']>
+    readonly startSessionContext: UnwrapRef<typeof import('./src/composables/useSessionContext')['startSessionContext']>
+    readonly startSessionHistory: UnwrapRef<typeof import('./src/composables/useSessionHistory')['startSessionHistory']>
+    readonly startSystemBars: UnwrapRef<typeof import('./src/composables/useSystemBars')['startSystemBars']>
     readonly startUiScale: UnwrapRef<typeof import('./src/composables/useUiScale')['startUiScale']>
     readonly startUpdates: UnwrapRef<typeof import('./src/composables/useUpdates')['startUpdates']>
     readonly stepUiScale: UnwrapRef<typeof import('./src/composables/useUiScale')['stepUiScale']>
+    readonly stimClock: UnwrapRef<typeof import('./src/composables/stimQuiet')['stimClock']>
+    readonly stimVideo: UnwrapRef<typeof import('./src/composables/stimQuiet')['stimVideo']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly string: UnwrapRef<typeof import('./src/composables/useDeviceConnect')['string']>
     readonly supplyHeartRate: UnwrapRef<typeof import('./src/composables/useHeartRate')['supplyHeartRate']>
@@ -860,6 +1062,9 @@ declare module 'vue' {
     readonly tapState: UnwrapRef<typeof import('./src/composables/useVideoBeat')['tapState']>
     readonly tapTempo: UnwrapRef<typeof import('./src/composables/useVideoBeat')['tapTempo']>
     readonly templateRef: UnwrapRef<typeof import('@vueuse/core')['templateRef']>
+    readonly threadInfo: UnwrapRef<typeof import('./src/composables/useThreadThanks')['threadInfo']>
+    readonly threadLike: UnwrapRef<typeof import('./src/composables/useThreadThanks')['threadLike']>
+    readonly threadState: UnwrapRef<typeof import('./src/composables/useThreadThanks')['threadState']>
     readonly throttledRef: UnwrapRef<typeof import('@vueuse/core')['throttledRef']>
     readonly throttledWatch: UnwrapRef<typeof import('@vueuse/core')['throttledWatch']>
     readonly toRaw: UnwrapRef<typeof import('vue')['toRaw']>
@@ -871,6 +1076,7 @@ declare module 'vue' {
     readonly toggleDark: UnwrapRef<typeof import('./src/composables/dark')['toggleDark']>
     readonly toggleSaved: UnwrapRef<typeof import('./src/composables/useSavedPosts')['toggleSaved']>
     readonly toyName: UnwrapRef<typeof import('./src/composables/useButtplug')['toyName']>
+    readonly traceRuleFired: UnwrapRef<typeof import('./src/composables/useSessionHistory')['traceRuleFired']>
     readonly triggerRef: UnwrapRef<typeof import('vue')['triggerRef']>
     readonly tryOnBeforeMount: UnwrapRef<typeof import('@vueuse/core')['tryOnBeforeMount']>
     readonly tryOnBeforeUnmount: UnwrapRef<typeof import('@vueuse/core')['tryOnBeforeUnmount']>
@@ -905,6 +1111,7 @@ declare module 'vue' {
     readonly useAttrs: UnwrapRef<typeof import('vue')['useAttrs']>
     readonly useAudioVisual: UnwrapRef<typeof import('./src/composables/useAudioVisual')['useAudioVisual']>
     readonly useAutoDirector: UnwrapRef<typeof import('./src/composables/useAutoDirector')['useAutoDirector']>
+    readonly useAutoblow: UnwrapRef<typeof import('./src/composables/useAutoblow')['useAutoblow']>
     readonly useBase64: UnwrapRef<typeof import('@vueuse/core')['useBase64']>
     readonly useBattery: UnwrapRef<typeof import('@vueuse/core')['useBattery']>
     readonly useBinauralBeats: UnwrapRef<typeof import('./src/composables/useBinauralBeats')['useBinauralBeats']>
@@ -922,6 +1129,7 @@ declare module 'vue' {
     readonly useConfirmDialog: UnwrapRef<typeof import('@vueuse/core')['useConfirmDialog']>
     readonly useCountdown: UnwrapRef<typeof import('@vueuse/core')['useCountdown']>
     readonly useCounter: UnwrapRef<typeof import('@vueuse/core')['useCounter']>
+    readonly useCoyote: UnwrapRef<typeof import('./src/composables/useCoyote')['useCoyote']>
     readonly useCssModule: UnwrapRef<typeof import('vue')['useCssModule']>
     readonly useCssSupports: UnwrapRef<typeof import('@vueuse/core')['useCssSupports']>
     readonly useCssVar: UnwrapRef<typeof import('@vueuse/core')['useCssVar']>
@@ -956,6 +1164,7 @@ declare module 'vue' {
     readonly useEventListener: UnwrapRef<typeof import('@vueuse/core')['useEventListener']>
     readonly useEventSource: UnwrapRef<typeof import('@vueuse/core')['useEventSource']>
     readonly useEyeDropper: UnwrapRef<typeof import('@vueuse/core')['useEyeDropper']>
+    readonly useFaceFeed: UnwrapRef<typeof import('./src/composables/useFaceScreen')['useFaceFeed']>
     readonly useFaceLink: UnwrapRef<typeof import('./src/composables/useFaceLink')['useFaceLink']>
     readonly useFavicon: UnwrapRef<typeof import('@vueuse/core')['useFavicon']>
     readonly useFetch: UnwrapRef<typeof import('@vueuse/core')['useFetch']>
@@ -970,7 +1179,10 @@ declare module 'vue' {
     readonly useGamepadStatus: UnwrapRef<typeof import('./src/composables/useGamepadStatus')['useGamepadStatus']>
     readonly useGeolocation: UnwrapRef<typeof import('@vueuse/core')['useGeolocation']>
     readonly useHandy: UnwrapRef<typeof import('./src/composables/useHandy')['useHandy']>
+    readonly useHeadphoneDelay: UnwrapRef<typeof import('./src/composables/useVideoSync')['useHeadphoneDelay']>
     readonly useHeartRate: UnwrapRef<typeof import('./src/composables/useHeartRate')['useHeartRate']>
+    readonly useHeartSteer: UnwrapRef<typeof import('./src/composables/useHeartSteer')['useHeartSteer']>
+    readonly useHideSystemBars: UnwrapRef<typeof import('./src/composables/useSystemBars')['useHideSystemBars']>
     readonly useId: UnwrapRef<typeof import('vue')['useId']>
     readonly useIdle: UnwrapRef<typeof import('@vueuse/core')['useIdle']>
     readonly useIdleChrome: UnwrapRef<typeof import('./src/composables/useIdleChrome')['useIdleChrome']>
@@ -980,6 +1192,7 @@ declare module 'vue' {
     readonly useIntersectionObserver: UnwrapRef<typeof import('@vueuse/core')['useIntersectionObserver']>
     readonly useInterval: UnwrapRef<typeof import('@vueuse/core')['useInterval']>
     readonly useIntervalFn: UnwrapRef<typeof import('@vueuse/core')['useIntervalFn']>
+    readonly useKeptScroll: UnwrapRef<typeof import('./src/composables/useKeptScroll')['useKeptScroll']>
     readonly useKeyModifier: UnwrapRef<typeof import('@vueuse/core')['useKeyModifier']>
     readonly useLFO: UnwrapRef<typeof import('./src/composables/useLFO')['useLFO']>
     readonly useLastChanged: UnwrapRef<typeof import('@vueuse/core')['useLastChanged']>
@@ -1006,6 +1219,7 @@ declare module 'vue' {
     readonly useNow: UnwrapRef<typeof import('@vueuse/core')['useNow']>
     readonly useObjectUrl: UnwrapRef<typeof import('@vueuse/core')['useObjectUrl']>
     readonly useOffsetPagination: UnwrapRef<typeof import('@vueuse/core')['useOffsetPagination']>
+    readonly useOfsServer: UnwrapRef<typeof import('./src/composables/useOfsServer')['useOfsServer']>
     readonly useOnline: UnwrapRef<typeof import('@vueuse/core')['useOnline']>
     readonly usePageLeave: UnwrapRef<typeof import('@vueuse/core')['usePageLeave']>
     readonly useParallax: UnwrapRef<typeof import('@vueuse/core')['useParallax']>
@@ -1013,6 +1227,7 @@ declare module 'vue' {
     readonly usePerformanceObserver: UnwrapRef<typeof import('@vueuse/core')['usePerformanceObserver']>
     readonly usePermission: UnwrapRef<typeof import('@vueuse/core')['usePermission']>
     readonly usePhonePanel: UnwrapRef<typeof import('./src/composables/usePhonePanel')['usePhonePanel']>
+    readonly usePlayerControls: UnwrapRef<typeof import('./src/composables/usePlayerControls')['usePlayerControls']>
     readonly usePointer: UnwrapRef<typeof import('@vueuse/core')['usePointer']>
     readonly usePointerLock: UnwrapRef<typeof import('@vueuse/core')['usePointerLock']>
     readonly usePointerSwipe: UnwrapRef<typeof import('@vueuse/core')['usePointerSwipe']>
@@ -1027,6 +1242,7 @@ declare module 'vue' {
     readonly usePresenceSettings: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['usePresenceSettings']>
     readonly usePrevious: UnwrapRef<typeof import('@vueuse/core')['usePrevious']>
     readonly usePrivacyLock: UnwrapRef<typeof import('./src/composables/usePrivacyLock')['usePrivacyLock']>
+    readonly useQuickControls: UnwrapRef<typeof import('./src/composables/useQuickControls')['useQuickControls']>
     readonly useRafFn: UnwrapRef<typeof import('@vueuse/core')['useRafFn']>
     readonly useRailLayout: UnwrapRef<typeof import('./src/composables/useCompactLayout')['useRailLayout']>
     readonly useRefHistory: UnwrapRef<typeof import('@vueuse/core')['useRefHistory']>
@@ -1053,8 +1269,10 @@ declare module 'vue' {
     readonly useSessionActions: UnwrapRef<typeof import('./src/composables/useSessionActions')['useSessionActions']>
     readonly useSessionAudio: UnwrapRef<typeof import('./src/composables/useSessionAudio')['useSessionAudio']>
     readonly useSessionEngine: UnwrapRef<typeof import('./src/composables/useSessionEngine')['useSessionEngine']>
+    readonly useSessionMood: UnwrapRef<typeof import('./src/composables/useSessionMood')['useSessionMood']>
     readonly useSessionStorage: UnwrapRef<typeof import('@vueuse/core')['useSessionStorage']>
     readonly useSettings: UnwrapRef<typeof import('./src/composables/useSettings')['useSettings']>
+    readonly useSetupActions: UnwrapRef<typeof import('./src/composables/useMediaSetups')['useSetupActions']>
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
     readonly useSlideshowEngine: UnwrapRef<typeof import('./src/composables/useSlideshowEngine')['useSlideshowEngine']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
@@ -1063,6 +1281,7 @@ declare module 'vue' {
     readonly useSoundtrack: UnwrapRef<typeof import('./src/composables/useSoundtrack')['useSoundtrack']>
     readonly useSpeechRecognition: UnwrapRef<typeof import('@vueuse/core')['useSpeechRecognition']>
     readonly useSpeechSynthesis: UnwrapRef<typeof import('@vueuse/core')['useSpeechSynthesis']>
+    readonly useStageTransport: UnwrapRef<typeof import('./src/composables/useStageTransport')['useStageTransport']>
     readonly useStepper: UnwrapRef<typeof import('@vueuse/core')['useStepper']>
     readonly useStorage: UnwrapRef<typeof import('@vueuse/core')['useStorage']>
     readonly useStorageAsync: UnwrapRef<typeof import('@vueuse/core')['useStorageAsync']>
@@ -1078,6 +1297,8 @@ declare module 'vue' {
     readonly useTextDirection: UnwrapRef<typeof import('@vueuse/core')['useTextDirection']>
     readonly useTextSelection: UnwrapRef<typeof import('@vueuse/core')['useTextSelection']>
     readonly useTextareaAutosize: UnwrapRef<typeof import('@vueuse/core')['useTextareaAutosize']>
+    readonly useThanksNudges: UnwrapRef<typeof import('./src/composables/useThanksNudges')['useThanksNudges']>
+    readonly useThanksNudgesOn: UnwrapRef<typeof import('./src/composables/useThanksNudges')['useThanksNudgesOn']>
     readonly useThrottle: UnwrapRef<typeof import('@vueuse/core')['useThrottle']>
     readonly useThrottleFn: UnwrapRef<typeof import('@vueuse/core')['useThrottleFn']>
     readonly useThrottledRefHistory: UnwrapRef<typeof import('@vueuse/core')['useThrottledRefHistory']>
@@ -1103,6 +1324,8 @@ declare module 'vue' {
     readonly useVibeSync: UnwrapRef<typeof import('./src/composables/useVibeSync')['useVibeSync']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVideoBeat: UnwrapRef<typeof import('./src/composables/useVideoBeat')['useVideoBeat']>
+    readonly useVideoPicture: UnwrapRef<typeof import('./src/composables/useVideoPicture')['useVideoPicture']>
+    readonly useVideoSound: UnwrapRef<typeof import('./src/composables/useVideoSound')['useVideoSound']>
     readonly useVideoSync: UnwrapRef<typeof import('./src/composables/useVideoSync')['useVideoSync']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
@@ -1116,6 +1339,7 @@ declare module 'vue' {
     readonly useWishlist: UnwrapRef<typeof import('./src/composables/useWishlist')['useWishlist']>
     readonly useXrHost: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrHost']>
     readonly useXrServer: UnwrapRef<typeof import('./src/composables/useXrHost')['useXrServer']>
+    readonly videoFolder: UnwrapRef<typeof import('./src/composables/useScriptSave')['videoFolder']>
     readonly viewportContent: UnwrapRef<typeof import('./src/composables/useUiScale')['viewportContent']>
     readonly visibleTopics: UnwrapRef<typeof import('./src/composables/useHiddenTopics')['visibleTopics']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
