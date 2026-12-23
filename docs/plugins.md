@@ -1502,7 +1502,7 @@ ctx.ui.status({ text: ctx.music.pageState() === 'hearing' ? 'Listening' : 'Waiti
 
 ## API 18
 
-API 18 (the playhound release after 2.4.9) is about a plugin looking and
+API 18 (playhound 2.5.0) is about a plugin looking and
 behaving like part of the app.
 
 - **The class kit**: `.ph-btn`, `.ph-input`, `.ph-card`, `.ph-pill` and the
