@@ -31,6 +31,7 @@ import { toast } from '~/composables/useToast'
 import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
+import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, FORUM_READ_BUDGET, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
 import { firstPostLike } from '~/lib/likes'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
@@ -78,6 +79,8 @@ interface ESTopic {
   subtitleUrls?: { url: string, filename: string }[]
   videoLinks?: VideoLink[]
   loading?: boolean
+  /** Why the post could not be loaded, when it could not: the open post says so and offers to try again. */
+  failed?: string
   /** Opened from a link (a video's source URL): only its id and slug are known until the post loads. */
   stub?: boolean
 }
@@ -368,6 +371,12 @@ async function proxyFetch(url: string) {
   await esReady
   return viaProxy(url, url.startsWith(PROXY) ? cookieHeader.value : {})
 }
+
+/** Why the forum cannot be reached at all, for whoever is looking: in the app its own helper is down, a web page has none. */
+const proxyDownHelp = desktop
+  ? { title: 'playhound could not reach EroScripts', text: 'The part of the app that fetches the forum is not answering. Close playhound, open it again and try once more.' }
+  : { title: 'EroScripts needs the playhound app', text: 'A web page is not allowed to read the forum itself. Install the playhound app (Windows, macOS, Linux or Android) and browse EroScripts there.' }
+const isDev = import.meta.env.DEV
 
 const copied = ref(false)
 async function copyCommand() {
@@ -1210,6 +1219,7 @@ async function loadDetail(topic: ESTopic) {
   if (topic.funscriptUrls !== undefined || topic.loading)
     return
   topic.loading = true
+  topic.failed = undefined
   try {
     const data = await apiFetch(topic.slug ? `/t/${topic.slug}/${topic.id}.json` : `/t/${topic.id}.json`)
     // A post opened from a link knows only its id and slug until now.
@@ -1299,6 +1309,8 @@ async function loadDetail(topic: ESTopic) {
   catch (e) {
     fail(e, 'Could not load the post')
     topic.funscriptUrls = undefined
+    // Said in the post itself too: on a phone the list's banner is under it.
+    topic.failed = e instanceof TypeError ? 'EroScripts could not be reached.' : ((e as Error | null)?.message || 'The forum did not send the post.')
   }
   finally {
     topic.loading = false
@@ -1927,13 +1939,17 @@ onBeforeUnmount(() => {
         <div ref="listScroll" :class="compact ? '' : 'es-scroll scroll-y flex-1 min-w-0'">
           <!-- Proxy not running -->
           <div v-if="proxyDown && !onAll" class="center h-full">
-            <UiEmpty size="lg" icon="i-carbon-plug" title="The proxy is not running">
+            <UiEmpty size="lg" icon="i-carbon-plug" :title="isDev ? 'The proxy is not running' : proxyDownHelp.title">
               <template #description>
-                <p class="text-[12.5px] text-fg-muted leading-relaxed">
+                <p v-if="!isDev" class="text-[12.5px] text-fg-muted leading-relaxed">
+                  {{ proxyDownHelp.text }}
+                </p>
+                <p v-if="isDev" class="text-[12.5px] text-fg-muted leading-relaxed">
                   EroScripts does not allow the browser to call it directly, so a small local proxy does it on
                   port 7071. Start it next to the dev server:
                 </p>
                 <button
+                  v-if="isDev"
                   v-tip="copied ? 'Copied' : 'Copy'"
                   type="button"
                   class="group text-[13px] text-fg font-mono mx-auto mt-3 px-3 focusable border border-edge-strong rounded-[var(--radius-md)] bg-surface-900 flex gap-3 h-9 items-center"
@@ -2360,12 +2376,22 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- Loading the post -->
-              <div v-if="openTopic.loading || openTopic.funscriptUrls === undefined" class="flex flex-col gap-2">
+              <div v-if="openTopic.loading || (openTopic.funscriptUrls === undefined && !openTopic.failed)" class="flex flex-col gap-2">
                 <div class="skeleton rounded-[var(--radius-md)] h-10" />
                 <div class="skeleton rounded-[var(--radius-md)] h-20" />
                 <div class="skeleton rounded-[var(--radius-md)] h-9" />
                 <div class="skeleton rounded-[var(--radius-md)] h-9" />
               </div>
+
+              <!-- The post did not load -->
+              <UiEmpty v-else-if="openTopic.funscriptUrls === undefined" size="sm" icon="i-carbon-warning-alt" title="Could not load this post" :description="openTopic.failed">
+                <UiButton size="sm" icon="i-carbon-renew" @click="loadDetail(openTopic)">
+                  Retry
+                </UiButton>
+                <UiButton size="sm" variant="ghost" icon-right="i-carbon-launch" @click="openExternal(postUrl(openTopic))">
+                  Open the post
+                </UiButton>
+              </UiEmpty>
 
               <template v-else>
                 <!-- Primary action -->
