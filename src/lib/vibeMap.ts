@@ -54,6 +54,14 @@ export interface VibeSettings {
    * the toy's own source.
    */
   motors?: Record<string, VibeSource>
+  /**
+   * Harmony per motor, by Buttplug feature index: that motor runs this much
+   * above (+) or below (−) what it would be sent, −0.3…0.3 (HARMONY_STEPS),
+   * so two vibrators sit a little apart and beat against each other.
+   * Vibration motors other than the toy's first only. Absent or 0: off,
+   * which settings saved before it are.
+   */
+  harmony?: Record<string, number>
 }
 
 /** The most a toy's timing can lead by. */
@@ -83,6 +91,31 @@ export function axisOfSource(source: VibeSource): string | null {
 /** A saved source that is still one there is (a later version may have added more). */
 export function knownSource(source: unknown): VibeSource | null {
   return VIBE_SOURCES.some(s => s.value === source) ? source as VibeSource : null
+}
+
+/** How far a motor can be set apart from the toy's first vibrator: 10, 20 or 30% above or below, or not at all. */
+export const HARMONY_STEPS = [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3] as const
+
+/** A saved harmony that is one of the steps; anything else (a later version's, a typo, nothing) is off. */
+export function knownHarmony(v: unknown): number {
+  return typeof v === 'number' && (HARMONY_STEPS as readonly number[]).includes(v) ? v : 0
+}
+
+/**
+ * A mapped strength with a motor's harmony: `v × (1 + h)`, never past `top`
+ * (the toy's ceiling × the session's intensity) and never below 0. Nothing
+ * stays nothing, so a stopped, paused or panicked toy stays stopped. With no
+ * harmony the strength comes back exactly as it went in.
+ */
+export function harmonyLevel(v: number, h: number, top = 1): number {
+  if (!h || !Number.isFinite(h))
+    return v
+  if (!(v > 0))
+    return 0
+  const by = Math.max(-0.3, Math.min(0.3, h))
+  // A ceiling that makes no sense allows nothing above what the motor was going to get.
+  const cap = Number.isFinite(top) ? Math.max(0, Math.min(1, top)) : Math.min(1, v)
+  return Math.max(0, Math.min(cap, v * (1 + by)))
 }
 
 /** The sources that read the script, and so follow a video's own vibe script when it has one. */
@@ -130,6 +163,8 @@ export interface MotorPlan {
   feature: number
   source: VibeSource
   vibe: VibeChannel
+  /** How far above or below what it would be sent this motor runs (harmonyLevel); 0 for most. */
+  harmony: number
 }
 
 /**
@@ -145,20 +180,27 @@ export interface MotorPlan {
  * second vibrator. With one vibe script, or a toy with one vibrator, every
  * motor follows the first, as before.
  *
+ * Harmony (`harmony`) is for a toy's second and later vibrators only: the
+ * first is what they are set apart from, and a rotation against a vibration
+ * is not two close buzzes. Nor for a motor playing its own vibe script: the
+ * author wrote each motor. A harmony set splits the toy by itself.
+ *
  * `motors` in feature order (motorsOf), with their kind.
  */
-export function planMotors(motors: readonly { feature: number, kind: string }[], cfg: Pick<VibeSettings, 'source' | 'motors'>, twoScripts: boolean): MotorPlan[] {
+export function planMotors(motors: readonly { feature: number, kind: string }[], cfg: Pick<VibeSettings, 'source' | 'motors' | 'harmony'>, twoScripts: boolean): MotorPlan[] {
   if (motors.length < 2)
     return []
   let vibrators = 0
-  const plan = motors.map((m) => {
+  const plan = motors.map((m): MotorPlan => {
     const source = knownSource(cfg.motors?.[String(m.feature)]) ?? cfg.source
-    const second = m.kind === 'vibrate' && ++vibrators === 2
-    const vibe: VibeChannel = twoScripts && second ? 'V1' : 'V0'
-    return { feature: m.feature, source, vibe }
+    const nth = m.kind === 'vibrate' ? ++vibrators : 0
+    const vibe: VibeChannel = twoScripts && nth === 2 ? 'V1' : 'V0'
+    const ownScript = vibe === 'V1' && isScriptSource(source)
+    const harmony = nth >= 2 && !ownScript ? knownHarmony(cfg.harmony?.[String(m.feature)]) : 0
+    return { feature: m.feature, source, vibe, harmony }
   })
   // The second script only splits the toy for a motor that reads the script.
-  return plan.some(p => p.source !== cfg.source || (p.vibe === 'V1' && isScriptSource(p.source))) ? plan : []
+  return plan.some(p => p.source !== cfg.source || (p.vibe === 'V1' && isScriptSource(p.source)) || p.harmony !== 0) ? plan : []
 }
 
 /** Below this the source is "nothing happening" and the toy goes fully quiet, not to `min`. */

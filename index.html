@@ -26,6 +26,29 @@
           root.style.backgroundColor = BG[t]
           document.querySelector('meta[name="theme-color"]').setAttribute('content', BG[t])
         } catch (e) {}
+        // Accent, corners, animation level and frosted glass (src/lib/appearance.ts,
+        // rootAttrs: keep the two in step), so nothing changes shape or colour
+        // once the app has loaded.
+        try {
+          var a = JSON.parse(localStorage.getItem('ph:ui.appearance') || 'null') || {}
+          var el = document.documentElement
+          if (typeof a.accent === 'string' && /^#[0-9a-f]{6}$/i.test(a.accent)) {
+            var lin = function (i) {
+              var c = parseInt(a.accent.slice(i, i + 2), 16) / 255
+              return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+            }
+            var l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5)
+            el.setAttribute('data-accent', 'user')
+            el.style.setProperty('--accent-user', a.accent.toLowerCase())
+            el.style.setProperty(
+              '--accent-user-contrast',
+              1.05 / (l + 0.05) >= (l + 0.05) / 0.0582 ? '#ffffff' : '#16161b',
+            )
+          }
+          if (a.radius === 'sharp' || a.radius === 'round') el.setAttribute('data-radius', a.radius)
+          el.setAttribute('data-motion', /^(full|subtle|off)$/.test(a.motion) ? a.motion : 'system')
+          if (a.glass === false) el.setAttribute('data-glass', 'off')
+        } catch (e) {}
       })()
     </script>
   </head>

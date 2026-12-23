@@ -5,7 +5,7 @@ import type { SendGate, VibeChannel, VibeSettings, VibeSource } from '~/lib/vibe
 import { computed, effectScope, ref, watch } from 'vue'
 import { interpolatePosition } from '~/lib/funscriptParser'
 import { loopAt, loopedView, shiftSpan } from '~/lib/loopWrap'
-import { axisOfSource, DEFAULT_VIBE, localSpeed, mapVibe, musicLevel, orientLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
+import { axisOfSource, DEFAULT_VIBE, harmonyLevel, localSpeed, mapVibe, musicLevel, orientLevel, pickVibeScript, planMotors, quantize, scriptFastSpeed, scriptSpeedLevel, shouldSend, smoothLevel, strokePulse, VIBE_LEAD_MAX } from '~/lib/vibeMap'
 import { motionFilters } from '~/plugins/filters'
 import { useAudioStore } from '~/stores/audio'
 import { useMotionStore } from '~/stores/motionStore'
@@ -208,12 +208,12 @@ function setup() {
   }
 
   /** A toy's motors with what each follows (planMotors), or none when the whole toy takes one strength. */
-  function ownMotors(d: ButtplugClientDevice, cfg: VibeSettings): { motor: ToyMotor, source: VibeSource, vibe: VibeChannel }[] {
+  function ownMotors(d: ButtplugClientDevice, cfg: VibeSettings): { motor: ToyMotor, source: VibeSource, vibe: VibeChannel, harmony: number }[] {
     // Nothing that could split it: not worth reading its motors every tick.
-    if (!twoVibScripts.value && !Object.keys(cfg.motors ?? {}).length)
+    if (!twoVibScripts.value && !Object.keys(cfg.motors ?? {}).length && !Object.values(cfg.harmony ?? {}).some(Boolean))
       return []
     const motors = bp.motorsOf(d)
-    return planMotors(motors, cfg, twoVibScripts.value).map((p, i) => ({ motor: motors[i], source: p.source, vibe: p.vibe }))
+    return planMotors(motors, cfg, twoVibScripts.value).map((p, i) => ({ motor: motors[i], source: p.source, vibe: p.vibe, harmony: p.harmony }))
   }
 
   /**
@@ -247,8 +247,12 @@ function setup() {
       return cache.get(key) ?? null
     }
 
-    /** One source through the toy's lead, way up, stroke pulse, range and smoothing: what to send. */
-    const level = (key: number | string, source: VibeSource, cfg: VibeSettings, vibe: VibeChannel = 'V0') => {
+    /**
+     * One source through the toy's lead, way up, stroke pulse, range and smoothing: what to send.
+     * `harmony` sets a second vibrator a little above or below that (planMotors), after the range
+     * and the session's intensity and never past the toy's ceiling; 0 leaves the level as it is.
+     */
+    const level = (key: number | string, source: VibeSource, cfg: VibeSettings, vibe: VibeChannel = 'V0', harmony = 0) => {
       const st = stateOf(key)
       const lead = Math.max(0, Math.min(VIBE_LEAD_MAX, cfg.leadMs ?? 0))
       let v: number | null = safety.panicked ? null : sampled(source, lead, vibe)
@@ -268,7 +272,8 @@ function setup() {
         st.smooth = 0
       }
       else {
-        const target = mapVibe(v, cfg, intensity)
+        const mapped = mapVibe(v, cfg, intensity)
+        const target = harmony ? harmonyLevel(mapped, harmony, Math.max(cfg.min, cfg.max) * Math.max(0, Math.min(1, intensity))) : mapped
         st.smooth = pulse > 0 ? smoothLevel(st.smooth, target, dt, 30, 60) : smoothLevel(st.smooth, target, dt)
       }
       const out = quantize(st.smooth)
@@ -289,8 +294,8 @@ function setup() {
       }
       // Each motor its own source (or vibe script); the toy's meter shows the strongest.
       let top = 0
-      for (const { motor, source, vibe } of motors) {
-        const { st, out } = level(`${d.index}:${motor.feature}`, source, cfg, vibe)
+      for (const { motor, source, vibe, harmony } of motors) {
+        const { st, out } = level(`${d.index}:${motor.feature}`, source, cfg, vibe, harmony)
         top = Math.max(top, out)
         if (shouldSend(st.gate, out, now)) {
           st.gate = { value: out, at: now }

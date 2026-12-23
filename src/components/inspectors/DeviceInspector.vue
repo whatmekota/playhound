@@ -284,6 +284,41 @@ const hasVibScript = computed(() => vibChannels.value.size > 0)
 /** Two vibe scripts and a toy with two vibrators: each vibrator plays one (planMotors). */
 const playsBothVibes = (d: ButtplugClientDevice) => vibChannels.value.size > 1 && bp.motorsOf(d).filter(m => m.kind === 'vibrate').length > 1
 /**
+ * Harmony: a toy's second (third…) vibrator run a little above or below the
+ * first, so the two buzz at close strengths and beat against each other.
+ * Off unless picked; the values are vibeMap's HARMONY_STEPS.
+ */
+const HARMONY_OPTIONS = [
+  { value: 0, label: 'Off' },
+  { value: 0.1, label: '10% above' },
+  { value: 0.2, label: '20% above' },
+  { value: 0.3, label: '30% above' },
+  { value: -0.1, label: '10% below' },
+  { value: -0.2, label: '20% below' },
+  { value: -0.3, label: '30% below' },
+]
+const vibrators = (d: ButtplugClientDevice) => bp.motorsOf(d).filter(m => m.kind === 'vibrate')
+/** Offered on vibrators after the toy's first: that one is what the others are set apart from. */
+const canHarmony = (d: ButtplugClientDevice, m: { feature: number, kind: string }) => m.kind === 'vibrate' && vibrators(d)[0]?.feature !== m.feature
+function harmonyOf(d: ButtplugClientDevice, feature: number): number {
+  const v = bp.vibeFor(d).harmony?.[String(feature)]
+  return HARMONY_OPTIONS.some(o => o.value === v) ? v as number : 0
+}
+function setHarmony(d: ButtplugClientDevice, feature: number, v: number) {
+  const harmony = { ...bp.vibeFor(d).harmony }
+  if (v)
+    harmony[String(feature)] = v
+  else
+    delete harmony[String(feature)]
+  setVibe(d, { harmony })
+}
+/** The second vibrator while it plays the video's second vibe script: written for that motor, so no harmony on top. */
+function ownScript(d: ButtplugClientDevice, m: { feature: number }) {
+  const cfg = bp.vibeFor(d)
+  return vibChannels.value.size > 1 && vibrators(d)[1]?.feature === m.feature
+    && isScriptSource(knownSource(cfg.motors?.[String(m.feature)]) ?? cfg.source)
+}
+/**
  * Strongest at the bottom: offered while the toy, or one of its motors,
  * follows a position it would turn over (canInvert), and not Script
  * position when a vibe script stands in for it.
@@ -1002,19 +1037,34 @@ const logOpen = ref(false)
                           </div>
                           <div v-if="bp.motorsOf(d).length > 1" class="flex flex-col gap-1.5">
                             <span class="label">Motors</span>
-                            <div v-for="m in bp.motorsOf(d)" :key="m.feature" class="flex gap-2 items-center">
-                              <span class="text-[12px] text-fg-muted shrink-0 w-20 truncate">{{ m.label }}</span>
-                              <UiSelect
-                                class="flex-1 min-w-0"
-                                :model-value="motorSource(d, m.feature)"
-                                :options="motorOptions(d)"
-                                @update:model-value="v => setMotorSource(d, m.feature, v)"
-                              />
-                              <span class="rounded-full bg-surface-700 shrink-0 h-1.5 w-8 relative overflow-hidden">
-                                <span class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute" :style="{ width: pct(motorLevel(d, m.feature)) }" />
-                              </span>
+                            <div v-for="m in bp.motorsOf(d)" :key="m.feature" class="flex flex-col gap-1">
+                              <div class="flex gap-2 items-center">
+                                <span class="text-[12px] text-fg-muted shrink-0 w-20 truncate">{{ m.label }}</span>
+                                <UiSelect
+                                  class="flex-1 min-w-0"
+                                  :model-value="motorSource(d, m.feature)"
+                                  :options="motorOptions(d)"
+                                  @update:model-value="v => setMotorSource(d, m.feature, v)"
+                                />
+                                <span class="rounded-full bg-surface-700 shrink-0 h-1.5 w-8 relative overflow-hidden">
+                                  <span class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute" :style="{ width: pct(motorLevel(d, m.feature)) }" />
+                                </span>
+                              </div>
+                              <div v-if="canHarmony(d, m)" class="pr-10 flex gap-2 items-center">
+                                <span class="text-[12px] text-fg-faint text-right shrink-0 w-20">Harmony</span>
+                                <UiSelect
+                                  class="flex-1 min-w-0"
+                                  :model-value="harmonyOf(d, m.feature)"
+                                  :options="HARMONY_OPTIONS"
+                                  :disabled="ownScript(d, m)"
+                                  :aria-label="`Harmony for ${m.label}`"
+                                  @update:model-value="v => setHarmony(d, m.feature, v)"
+                                />
+                              </div>
+                              <span v-if="canHarmony(d, m) && ownScript(d, m)" class="hint pl-22">This video has a script for each motor.</span>
                             </div>
                             <span class="hint">Say a rotation follows the twist script while the vibration follows the stroke.</span>
+                            <span v-if="vibrators(d).length > 1" class="hint">Harmony runs this motor a little above or below the first, so the two beat against each other; on most toys that feels wavy. Above stops at the toy’s ceiling, so the gap closes at full strength; below keeps it.</span>
                           </div>
                           <div class="flex flex-col gap-1">
                             <span class="label">Curve</span>
