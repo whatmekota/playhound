@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SelectOption, SettingField } from '~/plugins/types'
 import type { PluginInfo } from '~/stores/pluginStore'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiField from '~/components/ui/UiField.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -10,6 +10,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSignedInput from '~/components/ui/UiSignedInput.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
+import { headingKeys, typedNumber } from '~/plugins/settingsForm'
 import { usePluginStore } from '~/stores/pluginStore'
 
 /** A plugin's settings, drawn from the fields it declared with ctx.ui.settings(). */
@@ -41,6 +42,24 @@ function set(key: string, v: unknown) {
 const str = (key: string) => String(values.value[key] ?? '')
 const num = (key: string, fallback = 0) => Number(values.value[key] ?? fallback)
 
+// ─── Numbers ────────────────────────────────────────────────────────────────
+// What was typed is kept inside the field's min and max; nothing that isn't a
+// number is kept at all. The field then shows what was kept. Only typing does
+// this: a stored value outside the range is shown as it is and left alone.
+type NumberField = Extract<SettingField, { type: 'number' }>
+/** Bumped to redraw a signed field whose typed value wasn't the one kept. */
+const redraw = reactive<Record<string, number>>({})
+function typed(f: NumberField, raw: unknown, input?: HTMLInputElement) {
+  const v = typedNumber(raw, f)
+  if (v !== null && v !== values.value[f.key])
+    set(f.key, v)
+  const kept = v ?? num(f.key)
+  if (input)
+    input.value = String(kept)
+  else if (kept !== raw)
+    redraw[f.key] = (redraw[f.key] ?? 0) + 1
+}
+
 // ─── Selects whose options come from the plugin (fetched) ───────────────────
 const options = reactive<Record<string, SelectOption[]>>({})
 const loading = reactive<Record<string, boolean>>({})
@@ -62,12 +81,18 @@ async function loadOptions(f: Extract<SettingField, { type: 'select' }>) {
     loading[f.key] = false
   }
 }
-onMounted(() => {
-  for (const f of fields.value) {
-    if (f.type === 'select')
+// Now, and again when the plugin declares its fields anew (ui.settings() called
+// again): a fixed list is taken as it is, a fetched one is fetched for a select
+// that wasn't there before. One already fetched waits for its Refresh button, so
+// a plugin that re-declares often doesn't fetch each time.
+watch(fields, (list) => {
+  for (const f of list) {
+    if (f.type !== 'select')
+      continue
+    if (Array.isArray(f.options) || (!(f.key in options) && !loading[f.key]))
       void loadOptions(f)
   }
-})
+}, { immediate: true })
 function selectOptions(f: Extract<SettingField, { type: 'select' }>) {
   const list = options[f.key] ?? (Array.isArray(f.options) ? f.options : [])
   const cur = str(f.key)
@@ -128,13 +153,14 @@ const BUTTON_VARIANT = { primary: 'primary', secondary: 'secondary', danger: 'da
 type Heading = Extract<SettingField, { type: 'heading' }>
 interface Group { key: string, heading: Heading | null, items: Exclude<SettingField, Heading>[] }
 const groups = computed<Group[]>(() => {
+  const keys = headingKeys(fields.value)
   const out: Group[] = []
   let cur: Group = { key: '', heading: null, items: [] }
   for (const f of visible.value) {
     if (f.type === 'heading') {
       if (cur.heading || cur.items.length)
         out.push(cur)
-      cur = { key: f.label, heading: f, items: [] }
+      cur = { key: keys.get(f) ?? f.label, heading: f, items: [] }
     }
     else {
       cur.items.push(f)
@@ -197,6 +223,7 @@ const typing = reactive<Record<string, boolean>>({})
               :max="f.max"
               :step="f.step ?? 1"
               :unit="f.unit"
+              :reset="typeof f.default === 'number' ? f.default : undefined"
               @update:model-value="set(f.key, $event)"
             />
           </UiField>
@@ -274,7 +301,7 @@ const typing = reactive<Record<string, boolean>>({})
 
           <UiField v-else-if="f.type === 'number'" :label="f.label" :hint="f.hint">
             <!-- A field that goes below zero gets a sign button: phone number pads often have no minus. -->
-            <UiSignedInput v-if="(f.min ?? 0) < 0" :model-value="num(f.key)" lazy class="w-24" @update:model-value="set(f.key, $event)" />
+            <UiSignedInput v-if="(f.min ?? 0) < 0" :key="redraw[f.key] ?? 0" :model-value="num(f.key)" lazy class="w-24" @update:model-value="typed(f, $event)" />
             <input
               v-else
               type="number"
@@ -283,7 +310,7 @@ const typing = reactive<Record<string, boolean>>({})
               :max="f.max"
               :step="f.step ?? 1"
               class="text-[12.5px] text-fg px-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7 w-24 focus:border-accent/70"
-              @change="set(f.key, Number(($event.target as HTMLInputElement).value))"
+              @change="typed(f, ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)"
             >
           </UiField>
 
