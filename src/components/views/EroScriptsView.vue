@@ -3,12 +3,15 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 </script>
 
 <script setup lang="ts">
+import type { Ref } from 'vue'
 import type { AllSort } from '~/lib/allTopics'
 import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
-import { useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import type { VideoEntry } from '~/stores/libraryStore'
+import { refDebounced, useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import { showInLibrary } from '~/components/library/useLibraryTags'
 import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
@@ -21,6 +24,8 @@ import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumSend, forumSess
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
+import { useKeptScroll } from '~/composables/useKeptScroll'
+import { inLibrary, libraryTopics } from '~/composables/useLibraryTopics'
 import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -29,6 +34,7 @@ import { toast } from '~/composables/useToast'
 import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
+import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, FORUM_READ_BUDGET, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
 import { firstPostLike } from '~/lib/likes'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
@@ -42,9 +48,12 @@ import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
 import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts'
 import { SUBTITLE_EXT } from '~/lib/subtitles'
+import { loadUserMeta } from '~/lib/thumbs'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
+import { useLibraryStore } from '~/stores/libraryStore'
+import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -74,6 +83,8 @@ interface ESTopic {
   subtitleUrls?: { url: string, filename: string }[]
   videoLinks?: VideoLink[]
   loading?: boolean
+  /** Why the post could not be loaded, when it could not: the open post says so and offers to try again. */
+  failed?: string
   /** Opened from a link (a video's source URL): only its id and slug are known until the post loads. */
   stub?: boolean
 }
@@ -149,11 +160,113 @@ const CREATOR_ORDERS = SEARCH_ORDERS.filter(o => o.value !== 'relevance')
 /** The lists' scroll boxes: the outer one on a phone, the inner one elsewhere. */
 const outerScroll = ref<HTMLElement | null>(null)
 const listScroll = ref<HTMLElement | null>(null)
+/** The open post's own scroll box; a new one for each post. */
+const postScroll = ref<HTMLElement | null>(null)
+// Behind another view the shell takes this one out of the page, and the browser
+// forgets where every box in it was scrolled to: each is put back on return.
+const keptOuter = useKeptScroll(outerScroll)
+const keptList = useKeptScroll(listScroll)
+const keptPost = useKeptScroll(postScroll)
+/**
+ * The same place is not the same topic on return: past the first page the cards are skipped by
+ * content-visibility, and out of the page the browser forgets the heights it measured for them
+ * (seen in the built app: the list came back five cards off). So the topic at the top of the box
+ * is kept too, with how far it sat from the top, and is put back there once the box is restored.
+ */
+function useKeptTopic(box: Ref<HTMLElement | null>) {
+  let anchor: { id: string, offset: number } | null = null
+  let queued = false
+  let restoring = false
+  function read() {
+    queued = false
+    const el = box.value
+    if (!el || restoring || !el.isConnected || typeof document.elementFromPoint !== 'function')
+      return
+    if (!el.scrollTop) {
+      anchor = null
+      return
+    }
+    const r = el.getBoundingClientRect()
+    // A few points down the left edge: one may fall in the gap between two rows.
+    for (const dy of [12, 48, 96]) {
+      const card = document.elementFromPoint(r.left + 40, Math.max(r.top, 0) + dy)?.closest<HTMLElement>('[data-topic-id]')
+      if (card && el.contains(card)) {
+        anchor = { id: card.dataset.topicId!, offset: card.getBoundingClientRect().top - r.top }
+        return
+      }
+    }
+  }
+  useEventListener(box, 'scroll', () => {
+    if (!queued) {
+      queued = true
+      requestAnimationFrame(read)
+    }
+  }, { passive: true })
+  /** Puts the kept topic back where it sat; false when it already is there (or cannot be found). */
+  function restore(): boolean {
+    const el = box.value
+    const card = anchor && el?.querySelector<HTMLElement>(`[data-topic-id="${anchor.id}"]`)
+    if (!el || !anchor || !card)
+      return false
+    const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
+    if (Math.abs(off) < 1)
+      return false
+    el.scrollTop += off
+    return true
+  }
+  /** Frames the topic has to stay put before the return counts as settled, and the most it is watched for. */
+  const SETTLED = 4
+  const WATCHED = 40
+  // After useKeptScroll's own return (set up first, so run first). The cards near the screen are
+  // measured again over the next frames, a few more each time, and each round moves the list
+  // (seen in the built app, most on a phone's long list): it is put back until it stays, or the
+  // user takes over.
+  onActivated(() => {
+    const el = box.value
+    if (!anchor || !el)
+      return
+    restoring = true
+    let still = 0
+    let frames = 0
+    const stop = () => {
+      still = SETTLED
+    }
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+    events.forEach(e => el.addEventListener(e, stop, { passive: true, once: true }))
+    const step = () => {
+      if (still < SETTLED && frames++ < WATCHED && onScreen.value) {
+        still = restore() ? 0 : still + 1
+        requestAnimationFrame(step)
+        return
+      }
+      events.forEach(e => el.removeEventListener(e, stop))
+      restoring = false
+    }
+    step()
+  })
+  return { reset: () => (anchor = null) }
+}
+const keptOuterTopic = useKeptTopic(outerScroll)
+const keptListTopic = useKeptTopic(listScroll)
+/** Where the list in use is scrolled to, also while the view is out of the page (the element then says 0). */
+const listTop = () => (compact.value ? keptOuter : keptList).top()
 /** A list started over starts at its top, not where the last one was scrolled to (which would fetch its second page at once). */
 function toListTop() {
+  // Out of the page nothing scrolls, so say it too: the next return must not put the old place back.
+  keptOuter.reset()
+  keptList.reset()
+  keptOuterTopic.reset()
+  keptListTopic.reset()
   for (const el of [outerScroll.value, listScroll.value])
     el?.scrollTo({ top: 0 })
 }
+// The phone layout scrolls another box than the wide one: a place kept for one says nothing in the other.
+watch(compact, () => {
+  keptOuter.reset()
+  keptList.reset()
+  keptOuterTopic.reset()
+  keptListTopic.reset()
+})
 
 // On a phone a post covers the list: the phone's Back button closes it, while
 // this view is on screen (kept alive behind another view, Back is not its).
@@ -169,6 +282,19 @@ const categories = useScriptCategories()
 const { loadScriptFiles } = useFunscript()
 const player = usePlayerStore()
 const ui = useUiStore()
+const library = useLibraryStore()
+const playback = usePlaybackStore()
+
+// ─── In the library ───────────────────────────────────────────────────────────
+// A topic is marked when a library video's saved link points at it (useLibraryTopics.ts).
+// The links are read from storage here, as the Library view does: without it they are
+// only known once that view was opened. Videos already looked up are skipped.
+watch(() => library.loadedAt, () => void loadUserMeta(library.videos), { immediate: true })
+/** Play a library video from the post it came from. */
+function playFromLibrary(v: VideoEntry) {
+  ui.openView('player')
+  void playback.play(v)
+}
 
 function lsGet(key: string) {
   try {
@@ -340,6 +466,12 @@ async function proxyFetch(url: string) {
   await esReady
   return viaProxy(url, url.startsWith(PROXY) ? cookieHeader.value : {})
 }
+
+/** Why the forum cannot be reached at all, for whoever is looking: in the app its own helper is down, a web page has none. */
+const proxyDownHelp = desktop
+  ? { title: 'playhound could not reach EroScripts', text: 'The part of the app that fetches the forum is not answering. Close playhound, open it again and try once more.' }
+  : { title: 'EroScripts needs the playhound app', text: 'A web page is not allowed to read the forum itself. Install the playhound app (Windows, macOS, Linux or Android) and browse EroScripts there.' }
+const isDev = import.meta.env.DEV
 
 const copied = ref(false)
 async function copyCommand() {
@@ -670,7 +802,7 @@ function showCreator(name: string | null | undefined) {
   if (compact.value)
     closeAllTopics()
   if (!creator.value)
-    scrollBeforeCreator = (compact.value ? outerScroll.value : listScroll.value)?.scrollTop ?? 0
+    scrollBeforeCreator = listTop()
   creator.value = name
   void byCreator.load(true)
   toListTop()
@@ -792,7 +924,9 @@ const onDownloaded = computed(() => sort.value === 'downloaded' && !searching.va
 
 /** All topics is showing: every topic of the index, searched by the box and ordered by `allSort`. No request. */
 const onAll = computed(() => sort.value === 'all' && !creator.value)
-const allItems = useAllTopics<ESTopic>({ active: () => onAll.value, query: () => query.value, sort: () => allSort.value })
+// The words are taken a moment after typing stops: each change filters and sorts the whole index.
+const allQuery = refDebounced(query, 150)
+const allItems = useAllTopics<ESTopic>({ active: () => onAll.value, query: () => allQuery.value, sort: () => allSort.value })
 /** How many of All topics are drawn; scrolling to the end draws more. */
 const ALL_PAGE = 60
 const allLimit = ref(ALL_PAGE)
@@ -820,7 +954,7 @@ const isWished = (id: number) => isSaved(id) || forumBookmarkIds.value.has(id)
 /** Saved lists everything you kept, the rest leaves out the hidden (the wishlisted stay while the Saved chip is on). */
 const unfiltered = computed(() => (onSaved.value || onDownloaded.value ? listed.value : inChosenCategories(wishlistOn.value ? listed.value.filter(t => !isHidden(t) || isWished(t.id)) : visibleTopics(listed.value), categories.choice.value)))
 /** Local filters narrow the list already loaded (no request). */
-const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value || onDownloaded.value)
+const topicFilters = useTopicFilters(() => unfiltered.value, lastVisit, isWished, () => onSaved.value || onDownloaded.value, id => libraryTopics.value.has(id))
 /** Why a topic opened before counts as updated, or null. */
 function updatedWhy(id: number) {
   const r = indexRecord(id)
@@ -1182,6 +1316,7 @@ async function loadDetail(topic: ESTopic) {
   if (topic.funscriptUrls !== undefined || topic.loading)
     return
   topic.loading = true
+  topic.failed = undefined
   try {
     const data = await apiFetch(topic.slug ? `/t/${topic.slug}/${topic.id}.json` : `/t/${topic.id}.json`)
     // A post opened from a link knows only its id and slug until now.
@@ -1271,6 +1406,8 @@ async function loadDetail(topic: ESTopic) {
   catch (e) {
     fail(e, 'Could not load the post')
     topic.funscriptUrls = undefined
+    // Said in the post itself too: on a phone the list's banner is under it.
+    topic.failed = e instanceof TypeError ? 'EroScripts could not be reached.' : ((e as Error | null)?.message || 'The forum did not send the post.')
   }
   finally {
     topic.loading = false
@@ -1322,12 +1459,21 @@ async function addReplyLinks(topic: ESTopic, data: any) {
 
 /** Posts left for one of their More like this, newest last: Back goes through them. */
 const trail = ref<ESTopic[]>([])
+/** How far each post on the trail was scrolled when it was left, by topic id: Back returns there. */
+const trailTops = new Map<number, number>()
 
 function openDetail(topic: ESTopic, { fromPost = false } = {}) {
-  if (fromPost && openTopic.value)
+  if (fromPost && openTopic.value) {
+    trailTops.set(openTopic.value.id, keptPost.top())
     trail.value.push(openTopic.value)
-  else
+  }
+  else {
     trail.value = []
+    trailTops.clear()
+  }
+  // Another post starts at its top (its box is a new element, which tells the kept place nothing).
+  if (openTopic.value?.id !== topic.id)
+    keptPost.reset()
   // Through the reactive proxy, so what loadDetail fills in shows up.
   const t = reactive(topic) as ESTopic
   openTopic.value = t
@@ -1361,10 +1507,26 @@ watch(eroScriptsTopicRequest, (req) => {
 
 /** Back to the post this one was opened from, or closed. */
 function closeTopic() {
-  openTopic.value = trail.value.pop() ?? null
+  const back = trail.value.pop() ?? null
+  openTopic.value = back
+  keptPost.reset()
+  const top = back ? trailTops.get(back.id) : 0
+  if (back)
+    trailTops.delete(back.id)
+  else
+    trailTops.clear()
+  // The post's box is drawn anew: once it is there, scroll it to where the post was left.
+  if (top) {
+    void nextTick(() => {
+      if (postScroll.value && openTopic.value?.id === back?.id)
+        postScroll.value.scrollTop = top
+    })
+  }
 }
 function closeAllTopics() {
   trail.value = []
+  trailTops.clear()
+  keptPost.reset()
   openTopic.value = null
 }
 
@@ -1677,6 +1839,9 @@ const brokenCovers = reactive(new Set<number>())
 // Captured on the document so Esc closes the sheet instead of reaching the
 // shell, where a bare Esc is the panic key.
 function onKey(e: KeyboardEvent) {
+  // Kept alive behind another view, no key is this view's: a bare Esc there is the panic key.
+  if (!onScreen.value)
+    return
   // `w` stars the post the key was pressed on, else the open one; never while typing.
   const starId = onScreen.value && !cookieOpen.value ? starTargetId(e, openTopic.value?.id ?? null) : null
   if (starId !== null) {
@@ -1692,7 +1857,10 @@ function onKey(e: KeyboardEvent) {
   e.stopPropagation()
   closeTopic()
 }
+// Listening only while on screen (adding the same listener twice is one listener).
 onMounted(() => document.addEventListener('keydown', onKey, true))
+onActivated(() => document.addEventListener('keydown', onKey, true))
+onDeactivated(() => document.removeEventListener('keydown', onKey, true))
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
   clearTimeout(searchTimer)
@@ -1795,7 +1963,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="query.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
+        <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="allQuery.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
 
         <div v-if="showTagPicker && favorites.length" class="flex flex-wrap gap-1.5 items-center">
           <span class="text-[12px] text-fg-muted font-medium mr-1">Favorite tags</span>
@@ -1868,13 +2036,17 @@ onBeforeUnmount(() => {
         <div ref="listScroll" :class="compact ? '' : 'es-scroll scroll-y flex-1 min-w-0'">
           <!-- Proxy not running -->
           <div v-if="proxyDown && !onAll" class="center h-full">
-            <UiEmpty size="lg" icon="i-carbon-plug" title="The proxy is not running">
+            <UiEmpty size="lg" icon="i-carbon-plug" :title="isDev ? 'The proxy is not running' : proxyDownHelp.title">
               <template #description>
-                <p class="text-[12.5px] text-fg-muted leading-relaxed">
+                <p v-if="!isDev" class="text-[12.5px] text-fg-muted leading-relaxed">
+                  {{ proxyDownHelp.text }}
+                </p>
+                <p v-if="isDev" class="text-[12.5px] text-fg-muted leading-relaxed">
                   EroScripts does not allow the browser to call it directly, so a small local proxy does it on
                   port 7071. Start it next to the dev server:
                 </p>
                 <button
+                  v-if="isDev"
                   v-tip="copied ? 'Copied' : 'Copy'"
                   type="button"
                   class="group text-[13px] text-fg font-mono mx-auto mt-3 px-3 focusable border border-edge-strong rounded-[var(--radius-md)] bg-surface-900 flex gap-3 h-9 items-center"
@@ -2035,6 +2207,7 @@ onBeforeUnmount(() => {
                     :saved="isWished(t.id)"
                     :forum="onSaved && forumBookmarkIds.has(t.id)"
                     :downloaded="isDownloaded(t.id)"
+                    :in-library="!!inLibrary(t.id)"
                     solid
                     class="max-w-[calc(100%-3.5rem)] left-1.5 top-1.5 absolute"
                   />
@@ -2122,6 +2295,7 @@ onBeforeUnmount(() => {
                       :saved="isWished(t.id)"
                       :forum="onSaved && forumBookmarkIds.has(t.id)"
                       :downloaded="isDownloaded(t.id)"
+                      :in-library="!!inLibrary(t.id)"
                       class="shrink-0"
                     />
                     <span class="truncate">{{ t.title }}</span>
@@ -2254,7 +2428,7 @@ onBeforeUnmount(() => {
               <UiIconButton v-if="!compact" icon="i-carbon-close" label="Close" kbd="Esc" size="sm" @click="closeAllTopics" />
             </div>
 
-            <div :key="openTopic.id" class="p-4 scroll-y flex flex-1 flex-col gap-5 animate-fade-in" :class="compact ? 'pb-8' : 'pb-[240px]'">
+            <div :key="openTopic.id" ref="postScroll" class="p-4 scroll-y flex flex-1 flex-col gap-5 animate-fade-in" :class="compact ? 'pb-8' : 'pb-[240px]'">
               <!-- Cover and title -->
               <div class="flex flex-col gap-3">
                 <div v-if="openTopic.image_url && !brokenCovers.has(openTopic.id)" class="rounded-[var(--radius-lg)] bg-surface-800 aspect-video ring-1 ring-edge overflow-hidden">
@@ -2264,7 +2438,10 @@ onBeforeUnmount(() => {
                   {{ openTopic.title }}
                 </h2>
                 <div class="text-[12px] text-fg-muted flex flex-wrap gap-x-4 gap-y-1 items-center">
-                  <UiBadge v-if="isDownloaded(openTopic.id)" v-tip="'You downloaded this post'" size="xs" icon="i-carbon-checkmark-filled">
+                  <UiBadge v-if="inLibrary(openTopic.id)" v-tip="'In your library'" tone="ok" size="xs" icon="i-carbon-video-chat">
+                    In library
+                  </UiBadge>
+                  <UiBadge v-else-if="isDownloaded(openTopic.id)" v-tip="'You downloaded this post'" size="xs" icon="i-carbon-checkmark-filled">
                     Downloaded
                   </UiBadge>
                   <button
@@ -2295,13 +2472,38 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
+              <!-- The videos of the library that came from this post -->
+              <section v-if="inLibrary(openTopic.id)" class="flex flex-col gap-2">
+                <h3 class="eyebrow">
+                  In your library
+                </h3>
+                <div class="flex flex-col gap-1">
+                  <div v-for="v in inLibrary(openTopic.id)" :key="v.path || v.name" class="pl-2 pr-1 well flex gap-2 h-10 items-center">
+                    <span class="i-carbon-video-chat text-ok shrink-0" />
+                    <span v-tip="v.name" class="text-[12px] text-fg flex-1 truncate">{{ v.basename }}</span>
+                    <UiIconButton icon="i-carbon-play-filled-alt" label="Play" size="sm" @click="playFromLibrary(v)" />
+                    <UiIconButton icon="i-carbon-search-locate" label="Show in library" size="sm" @click="showInLibrary(v.name)" />
+                  </div>
+                </div>
+              </section>
+
               <!-- Loading the post -->
-              <div v-if="openTopic.loading || openTopic.funscriptUrls === undefined" class="flex flex-col gap-2">
+              <div v-if="openTopic.loading || (openTopic.funscriptUrls === undefined && !openTopic.failed)" class="flex flex-col gap-2">
                 <div class="skeleton rounded-[var(--radius-md)] h-10" />
                 <div class="skeleton rounded-[var(--radius-md)] h-20" />
                 <div class="skeleton rounded-[var(--radius-md)] h-9" />
                 <div class="skeleton rounded-[var(--radius-md)] h-9" />
               </div>
+
+              <!-- The post did not load -->
+              <UiEmpty v-else-if="openTopic.funscriptUrls === undefined" size="sm" icon="i-carbon-warning-alt" title="Could not load this post" :description="openTopic.failed">
+                <UiButton size="sm" icon="i-carbon-renew" @click="loadDetail(openTopic)">
+                  Retry
+                </UiButton>
+                <UiButton size="sm" variant="ghost" icon-right="i-carbon-launch" @click="openExternal(postUrl(openTopic))">
+                  Open the post
+                </UiButton>
+              </UiEmpty>
 
               <template v-else>
                 <!-- Primary action -->
@@ -2571,9 +2773,17 @@ onBeforeUnmount(() => {
                         <div v-else class="text-fg-faint center h-full w-full">
                           <span class="i-carbon-chart-line text-[18px]" />
                         </div>
-                        <UiBadge v-if="isNew(s)" tone="accent" size="xs" solid class="left-1 top-1 absolute">
-                          New
-                        </UiBadge>
+                        <EroScriptsBadges
+                          :is-new="isNew(s)"
+                          :updated="null"
+                          :hidden="false"
+                          :saved="false"
+                          :forum="false"
+                          :downloaded="false"
+                          :in-library="!!inLibrary(s.id)"
+                          solid
+                          class="left-1 top-1 absolute"
+                        />
                       </div>
                       <p class="text-[12px] text-fg leading-snug font-medium line-clamp-2 group-hover:text-accent-300">
                         {{ s.title }}

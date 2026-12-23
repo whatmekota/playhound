@@ -81,13 +81,17 @@ export async function markOpened(topic: { id: number }) {
  * `wished` says which topics are on the wishlist (default: the starred ones). `keepHidden` is for
  * lists made of what the user kept (Saved, Downloaded): their topics stay in the list when filtered
  * even if hidden. `since` does not change while the view is open, so it is a plain value.
+ * `inLibrary` says which topics have a video in the open library, for the Library filter (the
+ * view passes useLibraryTopics; without it nothing counts as in the library).
  */
-export function useTopicFilters<T extends { id: number }>(items: () => readonly T[], since: number | null = null, wished: (id: number) => boolean = isSaved, keepHidden: () => boolean = () => false) {
+export function useTopicFilters<T extends { id: number }>(items: () => readonly T[], since: number | null = null, wished: (id: number) => boolean = isSaved, keepHidden: () => boolean = () => false, inLibrary: (id: number) => boolean = () => false) {
+  /** Records with the library mark laid on. */
+  const withLibrary = <R extends TopicRecord>(list: R[]): R[] => list.map(r => ({ ...r, inLibrary: inLibrary(r.id) }))
   /** The index record of each item, or one made from the item when it is not indexed yet. */
-  const records = computed(() => withDownloaded(items().flatMap((t) => {
+  const records = computed(() => withLibrary(withDownloaded(items().flatMap((t) => {
     const r = index.value.get(t.id) ?? topicRecord(t)
     return r ? [{ ...present(r), wishlisted: wished(t.id), ...(keepHidden() && { hidden: false }) }] : []
-  }), downloadedMarks.value))
+  }), downloadedMarks.value)))
   const active = computed(() => activeFields(filters.value))
   /** How many topics the list holds before filtering. */
   const total = computed(() => items().length)
@@ -111,7 +115,7 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
    * author picker, which offers everyone the app has seen. Worked out on each call.
    */
   function facetsEverywhere(field: PickField): Facet[] {
-    const all = withDownloaded(Array.from(index.value.values(), r => ({ ...present(r), wishlisted: wished(r.id) })), downloadedMarks.value)
+    const all = withLibrary(withDownloaded(Array.from(index.value.values(), r => ({ ...present(r), wishlisted: wished(r.id) })), downloadedMarks.value))
     const out = new Map(facetCounts(all, filters.value, field, since).map(x => [x.value, x]))
     for (const x of facets[field].value) {
       if ((out.get(x.value)?.count ?? -1) < x.count)

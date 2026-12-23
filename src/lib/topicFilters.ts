@@ -7,8 +7,10 @@ import { isUpdated } from './wishlistView'
  * Pure: the match, the per-value counts and the empty-state reason. Hidden topics are not in the
  * result (see `visible`). Server-side tag/category filtering stays where the forum does it.
  */
-export type PickField = 'tags' | 'categories' | 'creators' | 'axes' | 'formats' | 'status' | 'downloaded'
-export const PICK_FIELDS: readonly PickField[] = ['tags', 'categories', 'creators', 'axes', 'formats', 'status', 'downloaded']
+export type PickField = 'tags' | 'categories' | 'creators' | 'axes' | 'formats' | 'status' | 'downloaded' | 'library'
+export const PICK_FIELDS: readonly PickField[] = ['tags', 'categories', 'creators', 'axes', 'formats', 'status', 'downloaded', 'library']
+/** A record with the library mark laid on by the view (useTopicFilters.ts) before filtering; never stored. */
+export interface InLibraryMark { inLibrary?: boolean }
 export type FilterField = PickField | 'duration' | 'streamable' | 'new'
 export const STATUSES = ['unseen', 'seen', 'wishlist', 'updated'] as const
 export type Status = (typeof STATUSES)[number]
@@ -24,6 +26,8 @@ export interface TopicFilters {
   status: Status[]
   /** 'downloaded' and/or 'not downloaded'. */
   downloaded: string[]
+  /** 'in library' and/or 'not in library': whether a video of the open library came from the topic. */
+  library: string[]
   /** Seconds; null is an open end. */
   minDuration: number | null
   maxDuration: number | null
@@ -42,7 +46,7 @@ export interface TopicFilters {
 }
 
 export function noFilters(): TopicFilters {
-  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], downloaded: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, streamableOnly: false, includeUnchecked: true, onlyNew: false }
+  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], downloaded: [], library: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, streamableOnly: false, includeUnchecked: true, onlyNew: false }
 }
 
 export const FIELD_LABELS: Record<FilterField, string> = {
@@ -53,6 +57,7 @@ export const FIELD_LABELS: Record<FilterField, string> = {
   formats: 'Format',
   status: 'Status',
   downloaded: 'Downloaded',
+  library: 'Library',
   duration: 'Duration',
   streamable: 'Streamable',
   new: 'New',
@@ -80,6 +85,7 @@ const VALUES: Record<PickField, (r: TopicRecord) => string[]> = {
   formats: r => asList(prop(r, 'format')),
   status: r => [r.seenAt === null ? 'unseen' : 'seen', ...(r.wishlisted ? ['wishlist'] : []), ...(isUpdated(r) ? ['updated'] : [])],
   downloaded: r => [r.downloaded ? 'downloaded' : 'not downloaded'],
+  library: r => [(r as TopicRecord & InLibraryMark).inLibrary ? 'in library' : 'not in library'],
 }
 /** Whether the first post has a streamable link: null until that post was opened. */
 export function streamableOf(r: TopicRecord): boolean | null {
@@ -239,6 +245,7 @@ export function parseFilters(raw: unknown): TopicFilters {
     formats: list(o.formats),
     status: list(o.status).filter((x): x is Status => (STATUSES as readonly string[]).includes(x)),
     downloaded: list(o.downloaded).filter(x => x === 'downloaded' || x === 'not downloaded'),
+    library: list(o.library).filter(x => x === 'in library' || x === 'not in library'),
     minDuration: secs(o.minDuration),
     maxDuration: secs(o.maxDuration),
     includeUnknown: { axes: u.axes !== false, formats: u.formats !== false, duration: u.duration !== false },

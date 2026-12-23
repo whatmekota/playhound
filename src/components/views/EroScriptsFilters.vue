@@ -22,6 +22,7 @@ const emit = defineEmits<{ applyMode: [mode: ViewMode] }>()
 const SECTIONS: { field: PickField, label: string, unknown?: 'axes' | 'formats' }[] = [
   { field: 'status', label: 'Status' },
   { field: 'downloaded', label: 'Downloaded' },
+  { field: 'library', label: 'Library' },
   { field: 'axes', label: 'Axes', unknown: 'axes' },
   { field: 'formats', label: 'Format', unknown: 'formats' },
   { field: 'categories', label: 'Category' },
@@ -29,7 +30,7 @@ const SECTIONS: { field: PickField, label: string, unknown?: 'axes' | 'formats' 
 ]
 const SHOWN = 10
 const all = ref(new Set<PickField>())
-const label = (field: PickField, x: { label: string }) => (field === 'categories' ? categoryLabel(x.label) : field === 'downloaded' ? x.label.charAt(0).toUpperCase() + x.label.slice(1) : x.label)
+const label = (field: PickField, x: { label: string }) => (field === 'categories' ? categoryLabel(x.label) : field === 'downloaded' || field === 'library' ? x.label.charAt(0).toUpperCase() + x.label.slice(1) : x.label)
 /** Each section with its counts, read once per change (the template reads them several times). */
 const STATUS_ORDER: readonly string[] = STATUSES
 const sections = computed(() => SECTIONS.map(s => ({ ...s, facets: s.field === 'status' ? [...props.f.facets(s.field)].sort((a, b) => STATUS_ORDER.indexOf(a.value) - STATUS_ORDER.indexOf(b.value)) : props.f.facets(s.field) })))
