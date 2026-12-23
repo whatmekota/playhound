@@ -9,7 +9,9 @@ import {
   matchesQuery,
   nextSort,
   parseCreatorSearch,
+  playMarks,
   queryLibrary,
+  shuffleKey,
   sortEntries,
   toggleBand,
   toggleCreator,
@@ -243,5 +245,51 @@ describe('creators', () => {
     expect(run({ query: '-creator:half' })).toEqual(['c', 'd', 'f'])
     expect(run({ query: 'creator:night d' })).toEqual(['d'])
     expect(parseCreatorSearch('x creator: y')).toEqual({ rest: 'x y', include: [], exclude: [] })
+  })
+})
+
+describe('sorts by what was played, and the random order', () => {
+  const list = () => [entry('b'), entry('d'), entry('a'), entry('c')]
+  const marks = playMarks({
+    'a.mp4': { totalPlays: 3, finishEvents: [{}], lastPlayedAt: 100 },
+    'b.mp4': { totalPlays: 3, finishEvents: [], lastPlayedAt: 300 },
+    'c.mp4': { totalPlays: 1, finishEvents: [], lastPlayedAt: 200 },
+    'never.mp4': { totalPlays: 0, finishEvents: [], lastPlayedAt: 0 },
+  })
+  const playsOf = (n: string) => marks.get(n)
+  const peek = () => undefined
+
+  it('keeps only videos with something to say in the marks', () => {
+    expect(marks.has('never.mp4')).toBe(false)
+    expect(marks.get('a.mp4')).toEqual({ plays: 3, finishes: 1, lastPlayedAt: 100 })
+  })
+
+  it('most played first, equal counts by name, the same on every re-sort', () => {
+    const once = names(sortEntries(list(), { key: 'plays', asc: false }, peek, undefined, { playsOf }))
+    expect(once).toEqual(['a', 'b', 'c', 'd'])
+    expect(names(sortEntries(list().reverse(), { key: 'plays', asc: false }, peek, undefined, { playsOf }))).toEqual(once)
+    expect(names(sortEntries(list(), { key: 'plays', asc: true }, peek, undefined, { playsOf }))).toEqual(['d', 'c', 'a', 'b'])
+  })
+
+  it('last played first, and never played last whichever way round', () => {
+    expect(names(sortEntries(list(), { key: 'lastPlayed', asc: false }, peek, undefined, { playsOf }))).toEqual(['b', 'c', 'a', 'd'])
+    expect(names(sortEntries(list(), { key: 'lastPlayed', asc: true }, peek, undefined, { playsOf }))).toEqual(['a', 'c', 'b', 'd'])
+  })
+
+  it('starts the new sorts latest and most first', () => {
+    expect(nextSort({ key: 'name', asc: true }, 'lastPlayed').asc).toBe(false)
+    expect(nextSort({ key: 'name', asc: true }, 'plays').asc).toBe(false)
+  })
+
+  it('random: one seed is one order, kept when the list is filtered; another seed is another', () => {
+    const many = () => Array.from({ length: 40 }, (_, i) => entry(`v${i}`))
+    const a = names(sortEntries(many(), { key: 'random', asc: true }, peek, undefined, { seed: 7 }))
+    expect(names(sortEntries(many().reverse(), { key: 'random', asc: true }, peek, undefined, { seed: 7 }))).toEqual(a)
+    expect(a).not.toEqual(names(many()))
+    expect(names(sortEntries(many(), { key: 'random', asc: true }, peek, undefined, { seed: 8 }))).not.toEqual(a)
+    const some = many().filter((_, i) => i % 3 === 0)
+    const kept = new Set(names(some))
+    expect(names(sortEntries(some, { key: 'random', asc: true }, peek, undefined, { seed: 7 }))).toEqual(a.filter(n => kept.has(n)))
+    expect(shuffleKey('x', 1)).toBe(shuffleKey('x', 1))
   })
 })

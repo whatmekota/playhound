@@ -69,17 +69,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .hair {
   height: 100%;
-  background: var(--accent-light);
+  background: var(--accent-on-video, #f0abfc);
   transform-origin: left;
-  box-shadow: 0 0 6px var(--accent);
+  box-shadow: 0 0 6px #d946ef;
 }
 .stamp {
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.72);
   pointer-events: none;
 }
 /* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
-.ph-android .stamp {
+:is(.ph-android, [data-glass='off']) .stamp {
   background: rgba(0, 0, 0, 0.85);
 }
 </style>

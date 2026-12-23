@@ -10,6 +10,7 @@ import CodecNote from './CodecNote.vue'
 import Equaliser from './Equaliser.vue'
 import IntensityMeter from './IntensityMeter.vue'
 import TagPill from './TagPill.vue'
+import { vThumbFade } from './thumbFade'
 
 /**
  * One dense row for the drawer panels: picture, title, length, script and
@@ -45,7 +46,7 @@ defineEmits<{
     @contextmenu.prevent="$emit('menu', $event)"
   >
     <span class="rounded-[var(--radius-xs)] bg-surface-800 shrink-0 h-8 w-14 relative overflow-hidden">
-      <img v-if="entry?.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full animate-fade-in object-cover" alt="" draggable="false">
+      <img v-if="entry?.thumbnailUrl" v-thumb-fade :src="entry.thumbnailUrl" class="h-full w-full object-cover" alt="" decoding="async" draggable="false">
       <span v-else-if="!entry" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-unlink text-[13px]" /></span>
       <span v-else-if="!thumbFailed.has(entry.name)" class="skeleton inset-0 absolute" />
       <span v-else-if="entry.kind === 'audio'" class="text-fg-faint center inset-0 absolute"><span class="i-carbon-music text-[13px]" /></span>

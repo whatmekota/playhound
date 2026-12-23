@@ -12,7 +12,7 @@ import { effectiveMeta } from './entryInfo'
 import { intensityBand } from './scriptIntensity'
 import { isUntagged, manualTags, needsSummary, NO_TAGS_TOKEN, parseSearch, summaryFor, tagSet } from './tags'
 
-export type SortKey = 'name' | 'path' | 'size' | 'date' | 'duration' | 'intensity' | 'peak' | 'type'
+export type SortKey = 'name' | 'path' | 'size' | 'date' | 'duration' | 'random' | 'lastPlayed' | 'plays' | 'intensity' | 'peak' | 'type'
 export interface SortState { key: SortKey, asc: boolean }
 
 /** `untagged`: no tags of your own (the Tags menu's "No tags"; automatic tags don't count). */
@@ -24,6 +24,9 @@ export const SORT_LABELS: Record<SortKey, string> = {
   size: 'Size',
   date: 'Date modified',
   duration: 'Duration',
+  random: 'Random',
+  lastPlayed: 'Last played',
+  plays: 'Most played',
   intensity: 'Intensity',
   peak: 'Peak speed',
   type: 'Your type',
@@ -31,6 +34,54 @@ export const SORT_LABELS: Record<SortKey, string> = {
 
 /** Sorts that need the script analysed; unanalysed videos sink to the end. */
 export const SCRIPT_SORTS: readonly SortKey[] = ['intensity', 'peak']
+
+/** Sorts by what you have played: the latest and the most played first; never played goes last by "Last played". */
+export const HISTORY_SORTS: readonly SortKey[] = ['lastPlayed', 'plays']
+
+/** What you have done with one video, as the stats have it. */
+export interface PlayMark {
+  plays: number
+  finishes: number
+  /** Unix ms; 0 when never played. */
+  lastPlayedAt: number
+}
+export type PlaysOf = (name: string) => PlayMark | undefined
+
+/**
+ * Every video's play mark by name, from the stats record: built once, so a
+ * sort or a card reads a Map instead of the store per video.
+ */
+export function playMarks(stats: Readonly<Record<string, { totalPlays: number, finishEvents: readonly unknown[], lastPlayedAt: number }>>): Map<string, PlayMark> {
+  const out = new Map<string, PlayMark>()
+  for (const name in stats) {
+    const s = stats[name]
+    if (s && (s.totalPlays > 0 || s.finishEvents.length > 0))
+      out.set(name, { plays: s.totalPlays, finishes: s.finishEvents.length, lastPlayedAt: s.lastPlayedAt || 0 })
+  }
+  return out
+}
+
+/** What the sorts beyond the files and scripts go by. */
+export interface SortExtras {
+  playsOf?: PlaysOf
+  /** The Random order's seed: the same seed gives the same order, whatever is filtered out. */
+  seed?: number
+}
+
+/** A video's place in the Random order: its name hashed with the seed (FNV-1a, then mixed). */
+export function shuffleKey(name: string, seed: number): number {
+  let h = (2166136261 ^ seed) >>> 0
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85EBCA6B)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xC2B2AE35)
+  h ^= h >>> 16
+  return h >>> 0
+}
 
 /** Sorts worked out from your history (lib/yourType): most like what you finish to first. */
 export const TASTE_SORTS: readonly SortKey[] = ['type']
@@ -229,8 +280,12 @@ export function comparePaths(a: string[], b: string[], asc = true): number {
   return a.length - b.length
 }
 
-function sortValue(v: VideoEntry, key: SortKey, summaryOf: SummaryOf, tasteOf?: TasteOf): number | undefined {
+function sortValue(v: VideoEntry, key: SortKey, summaryOf: SummaryOf, tasteOf?: TasteOf, extras?: SortExtras): number | undefined {
   switch (key) {
+    case 'random': return shuffleKey(v.name, extras?.seed ?? 0)
+    // Never played is not "long ago": it goes last either way round.
+    case 'lastPlayed': return extras?.playsOf?.(v.name)?.lastPlayedAt || undefined
+    case 'plays': return extras?.playsOf?.(v.name)?.plays ?? 0
     case 'type': return tasteOf?.(v)
     case 'size': return v.file.size
     case 'date': return v.file.lastModified ?? 0
@@ -246,7 +301,7 @@ function sortValue(v: VideoEntry, key: SortKey, summaryOf: SummaryOf, tasteOf?: 
  * re-sorts, and for the script sorts anything without an analysis goes last
  * whichever way round, since "unknown" is neither gentle nor intense.
  */
-export function sortEntries(list: VideoEntry[], sort: SortState, summaryOf: SummaryOf, tasteOf?: TasteOf): VideoEntry[] {
+export function sortEntries(list: VideoEntry[], sort: SortState, summaryOf: SummaryOf, tasteOf?: TasteOf, extras?: SortExtras): VideoEntry[] {
   const { key, asc } = sort
   if (key === 'name')
     return list.sort((a, b) => (asc ? byName(a, b) : byName(b, a)))
@@ -258,7 +313,7 @@ export function sortEntries(list: VideoEntry[], sort: SortState, summaryOf: Summ
   // Read every key once rather than twice per comparison.
   const val = new Map<VideoEntry, number | undefined>()
   for (const v of list)
-    val.set(v, sortValue(v, key, summaryOf, tasteOf))
+    val.set(v, sortValue(v, key, summaryOf, tasteOf, extras))
   return list.sort((a, b) => {
     const x = val.get(a)
     const y = val.get(b)
@@ -323,8 +378,8 @@ export function filterEntries(videos: readonly VideoEntry[], q: Omit<LibraryQuer
 }
 
 /** Filter, then sort. Returns a new array; `videos` is untouched. */
-export function queryLibrary(videos: readonly VideoEntry[], q: LibraryQuery, summaryOf: SummaryOf, tasteOf?: TasteOf): VideoEntry[] {
-  return sortEntries(filterEntries(videos, q, summaryOf), q.sort, summaryOf, tasteOf)
+export function queryLibrary(videos: readonly VideoEntry[], q: LibraryQuery, summaryOf: SummaryOf, tasteOf?: TasteOf, extras?: SortExtras): VideoEntry[] {
+  return sortEntries(filterEntries(videos, q, summaryOf), q.sort, summaryOf, tasteOf, extras)
 }
 
 /** Whether the result depends on script analyses, so it must refresh as they arrive. */

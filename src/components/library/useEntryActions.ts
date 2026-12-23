@@ -207,7 +207,7 @@ export function useEntryActions(opts: {
       { label: 'Add to queue', icon: 'i-carbon-list-boxes', run: () => playback.addToQueue(targets) },
       { separator: true },
       // The menu closes after an item runs, so the playlist list opens on the next tick in its place.
-      { label: 'Add to playlist ▸', icon: 'i-carbon-playlist', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Add to playlist' }, ...playlistItems(targets)] })) },
+      { label: 'Add to playlist', submenu: true, icon: 'i-carbon-playlist', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Add to playlist' }, ...playlistItems(targets)] })) },
       ...(stageable.length
         ? [
             { label: 'Add to the wall', icon: 'i-carbon-grid', run: () => addToStage('wall', stageable) },
@@ -215,7 +215,7 @@ export function useEntryActions(opts: {
           ]
         : []),
       { label: allStarred ? 'Unstar' : 'Star', icon: allStarred ? 'i-carbon-star-filled' : 'i-carbon-star', run: () => setStar(targets, !allStarred) },
-      { label: 'Tags ▸', icon: 'i-carbon-tag', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Tags' }, ...tagItems(targets)] })) },
+      { label: 'Tags', submenu: true, icon: 'i-carbon-tag', run: () => setTimeout(() => (ctx.value = { ...at, items: [{ heading: true, label: 'Tags' }, ...tagItems(targets)] })) },
     )
     if (one) {
       items.push(
