@@ -164,25 +164,37 @@ const dayToys = computed(() => {
 // ─── The session picked ──────────────────────────────────────────────────────
 
 const trace = shallowRef<SessionTrace | null>(null)
+/** Where the trace stands, so the graph can tell "being read" and "couldn't be read" from "never recorded". */
+const traceState = ref<'loading' | 'ready' | 'none' | 'error'>('none')
 let loadSeq = 0
 watch([() => session.value?.start, liveTrace], async ([start]) => {
   const seq = ++loadSeq
   if (start === undefined) {
     trace.value = null
+    traceState.value = 'none'
     return
   }
   const live = liveTrace.value
   if (live && live.start === start) {
     // A new object each sample, so the graph follows: the columns themselves are shared.
     trace.value = { ...live }
+    traceState.value = 'ready'
     return
   }
   if (trace.value?.start === start)
     return
   trace.value = null
-  const got = normaliseTrace(await traceDb.get(start).catch(() => null))
-  if (seq === loadSeq)
-    trace.value = got
+  traceState.value = 'loading'
+  let failed = false
+  const raw = await traceDb.get(start).catch(() => {
+    failed = true
+    return null
+  })
+  if (seq !== loadSeq)
+    return
+  const got = normaliseTrace(raw)
+  trace.value = got
+  traceState.value = got ? 'ready' : failed ? 'error' : 'none'
 }, { immediate: true })
 
 const running = computed(() => !!session.value && stats.sessionStartedAt(now.value) === session.value.start)
@@ -426,11 +438,11 @@ function deleteSession() {
                 <span v-if="c.level" class="bg-accent inset-0 absolute" :style="{ opacity: SHADE[c.level] }" />
                 <span
                   class="text-[10.5px] leading-none num left-1 top-1 absolute"
-                  :class="[c.level >= 3 ? 'text-white' : c.cell.key === todayKey ? 'text-accent font-bold' : 'text-fg-muted', c.cell.key === todayKey ? 'underline underline-offset-2' : '']"
+                  :class="[c.level >= 3 ? 'text-accent-contrast' : c.cell.key === todayKey ? 'text-accent font-bold' : 'text-fg-muted', c.cell.key === todayKey ? 'underline underline-offset-2' : '']"
                 >{{ c.cell.day }}</span>
-                <span v-if="c.note" class="i-carbon-notebook text-[9px] right-0.5 top-0.5 absolute" :class="c.level >= 3 ? 'text-white' : 'text-fg-muted'" />
+                <span v-if="c.note" class="i-carbon-notebook text-[9px] right-0.5 top-0.5 absolute" :class="c.level >= 3 ? 'text-accent-contrast' : 'text-fg-muted'" />
                 <span v-if="c.marks.length" class="flex gap-px bottom-0.5 right-0.5 absolute">
-                  <span v-for="m in c.marks" :key="m" class="text-[10px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]" :class="[MARKS[m].icon, c.level >= 3 ? 'text-white' : MARKS[m].cls]" />
+                  <span v-for="m in c.marks" :key="m" class="text-[10px]" :class="[MARKS[m].icon, c.level >= 3 ? 'text-accent-contrast' : `${MARKS[m].cls} drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]`]" />
                 </span>
               </button>
             </template>
@@ -529,7 +541,7 @@ function deleteSession() {
         </p>
       </div>
       <div v-else :class="compact ? '-mx-2' : ''">
-        <SessionGraph :session="session" :trace="trace" :thumb="thumb" :can-play="canPlay" @play="play" />
+        <SessionGraph :session="session" :trace="trace" :state="traceState" :thumb="thumb" :can-play="canPlay" @play="play" />
       </div>
 
       <div v-if="!session.manual" class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
