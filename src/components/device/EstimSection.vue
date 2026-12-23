@@ -372,16 +372,18 @@ function stop() {
       </div>
     </div>
 
-    <UiButton
-      v-if="!estim.armed.value"
-      variant="primary"
-      block
-      icon="i-carbon-play-filled-alt"
-      :disabled="!!estim.problem.value || safety.panicked"
-      @click="start"
-    >
-      Start
-    </UiButton>
+    <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+    <span v-if="!estim.armed.value" v-tip="safety.panicked ? 'Stopped by panic. Resume first.' : (estim.problem.value || undefined)" class="flex">
+      <UiButton
+        variant="primary"
+        block
+        icon="i-carbon-play-filled-alt"
+        :disabled="!!estim.problem.value || safety.panicked"
+        @click="start"
+      >
+        Start
+      </UiButton>
+    </span>
     <UiButton v-else variant="secondary" block icon="i-carbon-stop-filled-alt" @click="stop">
       Stop
     </UiButton>

@@ -436,9 +436,12 @@ const triggerHint = computed(() => (r: Rule) => {
                   />
 
                   <div class="flex gap-2 justify-end">
-                    <UiButton size="xs" variant="ghost" icon="i-carbon-play" :disabled="!r.actions.length || paused" @click="tryRule(r.id)">
-                      Try it now
-                    </UiButton>
+                    <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+                    <span v-tip="paused ? 'Rules are paused by panic. Resume first.' : !r.actions.length ? 'Add an action first' : undefined" class="inline-flex">
+                      <UiButton size="xs" variant="ghost" icon="i-carbon-play" :disabled="!r.actions.length || paused" @click="tryRule(r.id)">
+                        Try it now
+                      </UiButton>
+                    </span>
                     <UiButton size="xs" variant="subtle" icon="i-carbon-checkmark" @click="openId = null">
                       Done
                     </UiButton>

@@ -300,17 +300,22 @@ async function test() {
     </div>
 
     <div class="flex gap-1.5">
-      <UiButton
+      <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+      <span
         v-if="!ab.armed.value && !ab.testing.value"
-        variant="primary"
-        block
-        icon="i-carbon-play-filled-alt"
-        class="flex-1"
-        :disabled="a.status !== 'connected' || safety.panicked"
-        @click="start"
+        v-tip="safety.panicked ? 'Stopped by panic. Resume first.' : a.status !== 'connected' ? 'Connect the Autoblow first' : undefined"
+        class="flex flex-1"
       >
-        Start
-      </UiButton>
+        <UiButton
+          variant="primary"
+          block
+          icon="i-carbon-play-filled-alt"
+          :disabled="a.status !== 'connected' || safety.panicked"
+          @click="start"
+        >
+          Start
+        </UiButton>
+      </span>
       <UiButton v-else variant="secondary" block icon="i-carbon-stop-filled-alt" class="flex-1" @click="stop">
         Stop
       </UiButton>

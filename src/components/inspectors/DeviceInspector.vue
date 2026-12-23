@@ -1748,9 +1748,12 @@ const logOpen = ref(false)
       <UiButton icon="i-carbon-home" @click="home">
         Home
       </UiButton>
-      <UiButton icon="i-carbon-play" :disabled="!device.axisConfigs.L0?.enabled" @click="test('L0')">
-        Test stroke
-      </UiButton>
+      <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+      <span v-tip="device.axisConfigs.L0?.enabled ? undefined : 'The stroke axis (L0) is switched off under Axes'" class="inline-flex">
+        <UiButton icon="i-carbon-play" :disabled="!device.axisConfigs.L0?.enabled" @click="test('L0')">
+          Test stroke
+        </UiButton>
+      </span>
       <div class="ml-auto flex gap-0.5 items-center">
         <UiIconButton
           icon="i-carbon-cube"

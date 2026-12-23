@@ -486,7 +486,8 @@ const WAVE_B = wavePath(11)
 
       <!-- Session timeline -->
       <div class="flex flex-col gap-1.5">
-        <div class="flex gap-1">
+        <!-- With no session the buttons take no pointer, so the row says why. -->
+        <div v-tip="sessionActive ? undefined : 'Start a session to jump between its phases'" class="flex gap-1">
           <button
             v-for="ph in PHASES"
             :key="ph"
@@ -494,7 +495,7 @@ const WAVE_B = wavePath(11)
             type="button"
             :aria-label="`${PHASE_LABEL[ph]} phase`"
             :disabled="!sessionActive"
-            class="group py-1 focusable flex flex-col gap-1 min-w-0 disabled:cursor-default"
+            class="group py-1 focusable flex flex-col gap-1 min-w-0 disabled:pointer-events-none"
             :style="{ flexGrow: PHASE_NOMINAL[ph] }"
             @click="session.jumpToPhase(ph)"
           >
