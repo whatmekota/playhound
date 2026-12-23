@@ -1512,7 +1512,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <div class="pointer-events-none inset-0 absolute z-20">
           <!-- Behind the title only: the picture itself stays as it is. -->
           <div
-            class="h-14 transition-opacity duration-200 inset-x-0 top-0 absolute from-black/55 to-transparent bg-gradient-to-b group-hover/vp:opacity-100"
+            class="vp-scrim-top h-16 transition-opacity duration-200 inset-x-0 top-0 absolute group-hover/vp:opacity-100"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
           />
           <div
@@ -1556,7 +1556,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <Transition name="t-fade">
           <div
             v-if="chromeVisible && !popped"
-            class="vp-shadow pb-6 pointer-events-none inset-x-0 top-0 absolute z-20 from-black/50 to-transparent bg-gradient-to-b"
+            class="vp-shadow vp-scrim-top pb-8 pointer-events-none inset-x-0 top-0 absolute z-20"
           >
             <div ref="headerRow" class="px-5 pt-4 flex gap-3 items-start">
               <Transition name="vp-title" mode="out-in">
@@ -2134,6 +2134,12 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   text-shadow:
     0 1px 2px rgba(0, 0, 0, 0.7),
     0 0 8px rgba(0, 0, 0, 0.35);
+}
+/* One scrim behind the whole top row, title and buttons alike: dark where
+   they sit, gone by its lower edge. On a bright picture the buttons that
+   stood straight on it were hard to see. */
+.vp-scrim-top {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.5) 50%, rgb(0 0 0 / 0.18) 80%, transparent);
 }
 
 /* The frameless desktop pop-out is moved by its top strip, like a title bar. */

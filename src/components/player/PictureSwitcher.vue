@@ -83,7 +83,7 @@ function pick(v: VideoPicture) {
   <!-- Computer: the whole row -->
   <div
     v-else
-    class="p-0.5 rounded-full bg-black/35 flex gap-0.5 pointer-events-auto backdrop-blur-md"
+    class="p-0.5 rounded-full bg-white/10 flex gap-0.5 pointer-events-auto"
     role="group"
     :aria-label="player.audioOnly ? 'What to show with the track' : 'What to show'"
   >
