@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import type { FloatingId, InspectorId, ViewDef } from '~/lib/views'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
+import { useAutoDirector } from '~/composables/useAutoDirector'
+import { useRemoteStatus } from '~/composables/useRemoteStatus'
+import { useRules } from '~/composables/useRules'
+import { useXrServer } from '~/composables/useXrHost'
 import { offeredHere } from '~/lib/android/features'
 import { INSPECTOR_GROUPS, isFloatingId, pluginFloatingId } from '~/lib/views'
 import { useAudioStore } from '~/stores/audio'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
+import { useHypnoStore } from '~/stores/hypnoStore'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePluginStore } from '~/stores/pluginStore'
 import { useProgrammeStore } from '~/stores/programmeStore'
 import { useQueueStore } from '~/stores/queueStore'
+import { useRecordingStore } from '~/stores/recordingStore'
+import { remoteEnabled } from '~/stores/remoteStore'
 import { useUiStore } from '~/stores/uiStore'
 
 const ui = useUiStore()
@@ -20,6 +27,12 @@ const queue = useQueueStore()
 const programme = useProgrammeStore()
 const pluginStore = usePluginStore()
 const hotkeys = useHotkeyStore()
+const hypno = useHypnoStore()
+const recorder = useRecordingStore()
+const rules = useRules()
+const director = useAutoDirector()
+const remote = useRemoteStatus()
+const xr = useXrServer()
 /** A plugin's own status (ui.status), as a dot on its button. */
 const NOTE_DOT = { ok: 'bg-ok', warn: 'bg-warn', error: 'bg-danger', busy: 'bg-accent', neutral: 'bg-fg-faint' } as const
 
@@ -75,12 +88,30 @@ function pin(id: InspectorId | FloatingId) {
 }
 
 /** Small live indicators on rail icons, so state is visible with the drawer shut. */
-const status = computed<Partial<Record<string, 'ok' | 'info' | 'accent' | null>>>(() => ({
+type Tone = 'ok' | 'info' | 'accent' | 'danger'
+const TONE: Record<Tone, string> = { ok: 'bg-ok', info: 'bg-info', accent: 'bg-accent', danger: 'bg-danger' }
+const status = computed<Partial<Record<string, Tone | null>>>(() => ({
   device: anyDevice.value ? 'ok' : null,
-  motion: motion.running ? 'ok' : null,
+  // Recording what the device does shows first: it is the one to remember to stop.
+  motion: recorder.recording ? 'danger' : motion.running ? 'ok' : null,
   binaural: audio.isPlaying.value ? 'info' : null,
   programme: programme.status === 'running' || programme.status === 'stopping' ? 'accent' : programme.status === 'paused' ? 'info' : null,
+  rules: rules.config.value.enabled && rules.config.value.rules.some(r => r.enabled) ? 'ok' : null,
+  hypno: hypno.enabled ? 'accent' : null,
+  director: director.enabled.value ? 'ok' : null,
+  remote: remoteEnabled.value && remote.peers.value.remotes > 0 ? 'ok' : null,
+  headset: (xr.state.value?.headsets ?? 0) > 0 ? 'ok' : null,
 }))
+
+/** A rule fired just now: its dot rings once. */
+const ruleRing = ref(0)
+let ruleRingTimer: ReturnType<typeof setTimeout> | undefined
+watch(rules.firedCount, (n) => {
+  ruleRing.value = n
+  clearTimeout(ruleRingTimer)
+  ruleRingTimer = setTimeout(() => (ruleRing.value = 0), 1000)
+})
+onBeforeUnmount(() => clearTimeout(ruleRingTimer))
 
 const upcomingCount = computed(() => queue.upcoming.length)
 
@@ -157,7 +188,12 @@ onBeforeUnmount(() => ro?.disconnect())
             <span
               v-if="status[item.id]"
               class="border-2 border-surface-900 rounded-full h-2.5 w-2.5 right-1 top-1 absolute"
-              :class="{ ok: 'bg-ok', info: 'bg-info', accent: 'bg-accent' }[status[item.id]!]"
+              :class="TONE[status[item.id]!]"
+            />
+            <span
+              v-if="item.id === 'rules' && ruleRing"
+              :key="ruleRing"
+              class="rounded-full bg-ok h-2.5 w-2.5 pointer-events-none right-1 top-1 absolute animate-ping"
             />
             <span
               v-if="item.id === 'queue' && upcomingCount > 0"
