@@ -292,6 +292,7 @@ function stop() {
       label="Volume"
       :max="s.ceiling"
       :step="0.005"
+      :reset="0"
       :format="pct"
       tone="warn"
       hint="Changes fade in slowly. Your limit is the top of this slider."
