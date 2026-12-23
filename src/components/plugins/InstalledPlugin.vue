@@ -194,7 +194,11 @@ const kb = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))
           Unload
         </UiButton>
         <UiButton v-else variant="danger" icon="i-carbon-trash-can" class="ml-auto" @click="remove">
-          {{ confirmRemove ? 'Click again to remove' : 'Remove' }}
+          <!-- Both texts take the same place, so the button is as wide either way. -->
+          <span class="text-center grid">
+            <span class="col-start-1 row-start-1" :class="confirmRemove && 'invisible'" :aria-hidden="confirmRemove">Remove</span>
+            <span class="col-start-1 row-start-1" :class="!confirmRemove && 'invisible'" :aria-hidden="!confirmRemove">Click again to remove</span>
+          </span>
         </UiButton>
       </div>
     </div>

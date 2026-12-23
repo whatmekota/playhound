@@ -262,11 +262,10 @@ const typing = reactive<Record<string, boolean>>({})
               </div>
               <UiIconButton
                 v-if="!Array.isArray(f.options)"
-                icon="i-carbon-renew"
+                :icon="loading[f.key] ? 'i-carbon-renew animate-spin' : 'i-carbon-renew'"
                 label="Refresh the list"
                 size="sm"
                 :disabled="loading[f.key]"
-                :class="loading[f.key] && 'animate-spin'"
                 @click="loadOptions(f)"
               />
             </div>

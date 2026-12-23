@@ -379,7 +379,7 @@ async function retry(key: string) {
         </div>
         <UiSelect v-model="category" :options="CATEGORY_OPTIONS" />
         <template v-if="tab === 'discover'">
-          <UiIconButton icon="i-carbon-renew" label="Check again" :disabled="store.checking" :class="store.checking && 'animate-spin'" @click="store.checkSources()" />
+          <UiIconButton :icon="store.checking ? 'i-carbon-renew animate-spin' : 'i-carbon-renew'" label="Check again" :disabled="store.checking" @click="store.checkSources()" />
           <UiButton icon="i-carbon-logo-github" :active="addOpen" @click="addOpen ? (addOpen = false) : showAdd()">
             Add from GitHub
           </UiButton>

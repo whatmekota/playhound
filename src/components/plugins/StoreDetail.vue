@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { StoreEntry } from '~/plugins/storeEntry'
+import type { PluginInfo } from '~/stores/pluginStore'
 import { computed, ref, watch } from 'vue'
 import PluginIcon from '~/components/plugins/PluginIcon.vue'
 import PluginPermissions from '~/components/plugins/PluginPermissions.vue'
 import StoreMarkdown from '~/components/plugins/StoreMarkdown.vue'
 import StoreScreenshots from '~/components/plugins/StoreScreenshots.vue'
 import TrustMark from '~/components/plugins/TrustMark.vue'
+import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import { toast } from '~/composables/useToast'
 import { readme } from '~/plugins/storeCache'
@@ -27,6 +29,13 @@ const shots = computed(() => screenshotRefs(props.entry, store.pluginFile))
 const category = computed(() => categoryOf(props.entry.category ?? undefined))
 const p = computed(() => props.entry.installed)
 const following = computed(() => !!props.entry.repo && store.sourceList.some(r => r.toLowerCase() === props.entry.repo!.toLowerCase()))
+/** Whether the installed one is running, as its card under Installed says it. */
+const STATUS: Record<PluginInfo['status'], { label: string, tone: 'ok' | 'info' | 'danger' | 'neutral' }> = {
+  on: { label: 'On', tone: 'ok' },
+  loading: { label: 'Starting', tone: 'info' },
+  error: { label: 'Failed', tone: 'danger' },
+  off: { label: 'Off', tone: 'neutral' },
+}
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 
 // ─── About: the long description, else the README ───────────────────────────
@@ -130,6 +139,9 @@ const TRUST_NOTE = {
             {{ entry.name }}
           </h4>
           <TrustMark :trust="entry.trust" label />
+          <UiBadge v-if="p" v-tip="p.status === 'error' ? p.error ?? undefined : undefined" :tone="STATUS[p.status].tone" size="xs" dot>
+            {{ STATUS[p.status].label }}
+          </UiBadge>
         </div>
         <div class="text-[12px] text-fg-muted flex flex-wrap gap-x-2.5 gap-y-0.5 items-center">
           <span v-if="entry.author">by {{ entry.author }}</span>
@@ -182,7 +194,11 @@ const TRUST_NOTE = {
           Settings
         </UiButton>
         <UiButton v-if="!p.dev" variant="danger" icon="i-carbon-trash-can" @click="remove">
-          {{ confirmRemove ? 'Click again to remove' : 'Remove' }}
+          <!-- Both texts take the same place, so the button is as wide either way. -->
+          <span class="text-center grid">
+            <span class="col-start-1 row-start-1" :class="confirmRemove && 'invisible'" :aria-hidden="confirmRemove">Remove</span>
+            <span class="col-start-1 row-start-1" :class="!confirmRemove && 'invisible'" :aria-hidden="!confirmRemove">Click again to remove</span>
+          </span>
         </UiButton>
       </template>
       <span class="flex-1" />
