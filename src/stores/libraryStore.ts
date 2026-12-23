@@ -1,11 +1,13 @@
 import type { StimTrackMatch } from './stimTrackStore'
 import type { SubtitleMatch } from './subtitleStore'
+import type { LoadKind, LoadNote } from '~/lib/android/loadLog'
 import type { VideoMeta } from '~/lib/idb'
 import type { ScriptInfo } from '~/lib/scriptSniff'
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 import { toast } from '~/composables/useToast'
+import { beginLoad, endLoad, sinceStart, stopwatch } from '~/lib/android/loadLog'
 import { canPickDirectory, collectHandleFiles, desktop, filePath, handlePathOf, openFolderWithHandle, pickDirectory, readPath, rememberPath } from '~/lib/browserApi'
 import { canWrite } from '~/lib/funscriptSave'
 import { handleDb, metaDb, videoMetaDb } from '~/lib/idb'
@@ -226,6 +228,8 @@ export const useLibraryStore = defineStore('library', () => {
   const totalFiles = ref(0)
 
   const hasVideos = computed(() => videos.value.length > 0)
+  /** The load being timed (lib/android/loadLog), while its list is built. */
+  let loadNote: LoadNote | null = null
 
   /** Audio files without a script are listed too (Settings → Library). Change it with setAllAudio. */
   const allAudio = useLocalStorage<boolean>(KEYS.libraryAllAudio.key, false)
@@ -386,6 +390,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   async function setFiles(files: File[]) {
+    const took = stopwatch()
     scanning.value = true
     totalFiles.value = files.length
     // A dropped file has no folder: its webkitRelativePath is '', not missing.
@@ -475,6 +480,12 @@ export const useLibraryStore = defineStore('library', () => {
     unlistedAudio.value = unlisted
     videos.value = listed
     scanning.value = false
+    if (loadNote) {
+      loadNote.files = files.length
+      loadNote.listed = listed.length
+      loadNote.buildMs = took()
+      loadNote.shownAt = sinceStart()
+    }
 
     // ── Post-scan: find merged multi-axis scripts ────────────────────────
     // One file can hold every axis, which filename matching cannot see. Only
@@ -696,7 +707,20 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /** Read `handles` afresh and make them the library. */
-  async function loadRoots(handles: (FileSystemDirectoryHandle | null)[], prompt: boolean): Promise<boolean> {
+  async function loadRoots(handles: (FileSystemDirectoryHandle | null)[], prompt: boolean, kind: LoadKind = 'rescan'): Promise<boolean> {
+    const note = beginLoad(kind)
+    const took = stopwatch()
+    try {
+      return await readRoots(handles, prompt, note)
+    }
+    finally {
+      loadNote = null
+      endLoad(note, took())
+    }
+  }
+
+  async function readRoots(handles: (FileSystemDirectoryHandle | null)[], prompt: boolean, note: LoadNote): Promise<boolean> {
+    const took = stopwatch()
     const labels = labelsFor(handles.map(h => h?.name ?? ''))
     const files: (File[] | null)[] = []
     for (let i = 0; i < handles.length; i++) {
@@ -712,10 +736,13 @@ export const useLibraryStore = defineStore('library', () => {
     folders.value = labels
     folderLoaded.value = files.map(f => !!f)
     savedFolderName.value = labels.join(', ')
+    note.folders = handles.length
+    note.readMs = took()
     if (files.every(f => !f)) {
       needsReconnect.value = true
       return false
     }
+    loadNote = note
     await rebuild()
     return files.some(f => f && f.length)
   }
@@ -879,7 +906,7 @@ export const useLibraryStore = defineStore('library', () => {
     savedFolderName.value = labelsFor(handles.map(h => h.name)).join(', ')
     restoring.value = true
     try {
-      return await loadRoots(handles, !!opts.prompt)
+      return await loadRoots(handles, !!opts.prompt, 'start')
     }
     finally {
       restoring.value = false

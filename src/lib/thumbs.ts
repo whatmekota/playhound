@@ -22,6 +22,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { reactive, shallowReactive, toRaw } from 'vue'
 import { isAndroidApp } from '~/lib/android/detect'
+import { noteHydrate, stopwatch } from '~/lib/android/loadLog'
 import { isNativeMediaUrl } from '~/lib/android/nativeFile'
 import { fileSource, findCover } from '~/lib/audioCover'
 import { tileActions, tileColumns, tileHeat, tileHue } from '~/lib/audioTile'
@@ -1050,6 +1051,9 @@ export async function hydrateLibrary(entries: VideoEntry[], stamp: number) {
   if (stamp === hydratedStamp || !entries.length)
     return
   hydratedStamp = stamp
+  const took = stopwatch()
   await loadUserMeta(entries)
+  const missing = entries.reduce((k, e) => k + (e.duration === null ? 1 : 0), 0)
+  noteHydrate(took(), entries.length - missing, missing)
   void loadDurations(entries)
 }

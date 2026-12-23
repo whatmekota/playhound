@@ -3,6 +3,7 @@ import type { NativeFileInfo } from './nativeFile'
 import { registerPlugin } from '@capacitor/core'
 import { rememberPath } from '../browserApi'
 import { AUDIO_EXTS, VIDEO_EXTS } from '../mediaFiles'
+import { noteScan, stopwatch, storageKind } from './loadLog'
 import { getMediaBase, installObjectUrls, NativeBlob, NativeFile, setMediaBase } from './nativeFile'
 
 /**
@@ -385,9 +386,13 @@ export async function scanTree(tree: AndroidTree, label: string): Promise<File[]
   await ensureMediaServer()
   const id = `${Date.now().toString(36)}-${++scanSeq}`
   const files: File[] = []
+  const took = stopwatch()
+  let firstBatchMs = -1
   const sub = await PhFolders.addListener('scanBatch', (e) => {
     if (e.id !== id)
       return
+    if (firstBatchMs < 0)
+      firstBatchMs = took()
     for (const f of e.files) {
       const nf = new NativeFile(f)
       rememberPath(nf, f.path)
@@ -398,6 +403,8 @@ export async function scanTree(tree: AndroidTree, label: string): Promise<File[]
     const r = await PhFolders.scan({ uri: tree.uri, id, label, extensions: [...LIBRARY_EXTS] })
     // Seen in chrome://inspect, for judging a slow share.
     console.warn(`[folders] ${tree.name}: ${r.count} files in ${r.ms} ms${r.failedDirs ? `, ${r.failedDirs} folder(s) unreadable` : ''}`)
+    // And where a user can copy it: Settings → Android app → Copy report (loadLog.ts).
+    noteScan({ files: r.count, got: files.length, failedDirs: r.failedDirs, nativeMs: r.ms, wallMs: took(), firstBatchMs, storage: storageKind(tree.uri) })
   }
   finally {
     await sub.remove()
