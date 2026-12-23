@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { AchievementDef, AchievementFacts, AchievementGroup, AchievementTier } from '~/lib/achievements'
 import { computed, ref } from 'vue'
+import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiModal from '~/components/ui/UiModal.vue'
 import UiProgress from '~/components/ui/UiProgress.vue'
 import UiSegmented from '~/components/ui/UiSegmented.vue'
+import UiSelect from '~/components/ui/UiSelect.vue'
 import { ACHIEVEMENT_GROUPS, ACHIEVEMENTS, progressOf, progressText, TIER_LABEL } from '~/lib/achievements'
 import { useAchievementStore } from '~/stores/achievementStore'
 
@@ -100,11 +103,21 @@ const pluginSections = computed(() => {
 
 const total = computed(() => ACHIEVEMENTS.length + store.pluginTotal)
 const earned = computed(() => store.earnedCount + store.pluginEarnedCount)
-const byTier = computed(() => ([1, 2, 3, 4] as AchievementTier[]).map(t => ({
-  tier: t,
-  earned: ACHIEVEMENTS.filter(a => a.tier === t && earnedAt(a.id)).length,
-  total: ACHIEVEMENTS.filter(a => a.tier === t).length,
-})))
+/** By tier, plugins' own included, so the four add up to the headline. */
+const byTier = computed(() => {
+  const plugins = Object.values(store.saved.plugins)
+  return ([1, 2, 3, 4] as AchievementTier[]).map(t => ({
+    tier: t,
+    earned: ACHIEVEMENTS.filter(a => a.tier === t && earnedAt(a.id)).length
+      + plugins.reduce((n, p) => n + p.defs.filter(d => (d.tier ?? 1) === t && p.unlocked[d.id]).length, 0),
+    total: ACHIEVEMENTS.filter(a => a.tier === t).length
+      + plugins.reduce((n, p) => n + p.defs.filter(d => (d.tier ?? 1) === t).length, 0),
+  }))
+})
+
+/** Earned in the last day: it gets a "New" mark. Read once, as the gallery opens. */
+const openedAt = Date.now()
+const isNew = (at: number | null) => at !== null && openedAt - at < 24 * 3_600_000
 
 const groupOptions = computed(() => [
   { value: 'all' as const, label: 'All' },
@@ -116,11 +129,6 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 
 const confirmReset = ref(false)
 function reset() {
-  if (!confirmReset.value) {
-    confirmReset.value = true
-    setTimeout(() => (confirmReset.value = false), 4000)
-    return
-  }
   confirmReset.value = false
   store.clearAll()
 }
@@ -131,7 +139,7 @@ function reset() {
     <!-- How far along -->
     <section class="p-4 card flex flex-wrap gap-x-6 gap-y-3 items-center">
       <div class="flex gap-3 items-center">
-        <span class="ach-medal tier-3 h-12 w-12">
+        <span class="ach-medal tier-3 h-12 w-12 animate-scale-in">
           <span class="i-carbon-trophy text-[22px]" />
         </span>
         <div class="flex flex-col">
@@ -152,15 +160,7 @@ function reset() {
     <div class="flex flex-wrap gap-2 items-center">
       <UiSegmented v-model="filter" :options="FILTERS" size="sm" />
       <div class="flex-1" />
-      <select
-        v-model="group"
-        class="text-[12.5px] text-fg px-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7"
-        aria-label="Which achievements"
-      >
-        <option v-for="o in groupOptions" :key="o.value" :value="o.value">
-          {{ o.label }}
-        </option>
-      </select>
+      <UiSelect v-model="group" :options="groupOptions" aria-label="Which achievements" />
     </div>
 
     <section v-for="s in [...sections, ...pluginSections]" :key="s.key" class="flex flex-col gap-2">
@@ -177,13 +177,18 @@ function reset() {
           class="ach-card p-3 flex gap-3 items-start"
           :class="r.at ? `is-earned tier-${r.tier}` : ''"
         >
-          <span class="ach-medal shrink-0 h-10 w-10" :class="r.at ? `tier-${r.tier}` : 'is-locked'">
+          <span class="ach-medal shrink-0 h-10 w-10" :class="[r.at ? `tier-${r.tier}` : 'is-locked', isNew(r.at) ? 'animate-scale-in' : '']">
             <span v-if="r.secret" class="i-carbon-help text-[18px]" />
             <span v-else-if="r.emoji" class="text-[18px] leading-none">{{ r.emoji }}</span>
             <span v-else :class="r.icon ?? 'i-carbon-trophy'" class="text-[18px]" />
           </span>
           <div class="flex flex-1 flex-col gap-0.5 min-w-0">
-            <span class="text-[13px] font-medium truncate" :class="r.at ? 'text-fg' : 'text-fg-muted'">{{ r.secret ? 'Secret' : r.title }}</span>
+            <span class="flex gap-1.5 min-w-0 items-center">
+              <span class="text-[13px] font-medium truncate" :class="r.at ? 'text-fg' : 'text-fg-muted'">{{ r.secret ? 'Secret' : r.title }}</span>
+              <UiBadge v-if="isNew(r.at)" size="xs" tone="accent" class="shrink-0">
+                New
+              </UiBadge>
+            </span>
             <span class="text-[11.5px] text-fg-faint leading-snug">{{ r.secret ? 'Keep playing to find out' : r.description }}</span>
             <span v-if="r.at" class="text-[11px] num mt-0.5" :class="`ach-tier-text tier-${r.tier}`">{{ TIER_LABEL[r.tier] }} · {{ fmtDate(r.at) }}</span>
             <div v-else-if="r.value !== null && !r.secret" class="mt-1 flex gap-2 items-center">
@@ -200,10 +205,25 @@ function reset() {
     </p>
 
     <div class="pt-2 flex justify-end">
-      <UiButton variant="ghost" size="sm" icon="i-carbon-reset" @click="reset">
-        {{ confirmReset ? 'Click again to start over' : 'Start achievements over' }}
+      <UiButton variant="ghost" size="sm" icon="i-carbon-reset" @click="confirmReset = true">
+        Start achievements over
       </UiButton>
     </div>
+
+    <UiModal v-model:open="confirmReset" title="Start achievements over?" icon="i-carbon-reset" width="420px">
+      <p class="text-[13px] text-fg-muted leading-relaxed">
+        Every achievement goes back to not earned, plugins' own too. The ones your stats and library already cover are earned again
+        at the next check, with today's date; the rest have to be done again.
+      </p>
+      <template #footer>
+        <UiButton variant="ghost" @click="confirmReset = false">
+          Cancel
+        </UiButton>
+        <UiButton variant="danger" icon="i-carbon-reset" @click="reset">
+          Start over
+        </UiButton>
+      </template>
+    </UiModal>
   </div>
 </template>
 
