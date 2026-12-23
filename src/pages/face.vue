@@ -57,9 +57,9 @@ const { idle } = useIdle(2500)
 
 <template>
   <main class="face-page" :class="{ 'cursor-none': idle }" @dblclick="toggleFullscreen">
-    <KerfusFace class="face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="cfg.led" />
+    <KerfusFace class="face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="cfg.led" :glow="cfg.glow" :look="cfg" />
     <Transition name="line">
-      <p v-if="line" :key="line" class="line" :style="{ color: ink }">
+      <p v-if="line && cfg.lines" :key="line" class="line" :style="{ color: ink }">
         {{ line }}
       </p>
     </Transition>
@@ -71,7 +71,7 @@ const { idle } = useIdle(2500)
         <span class="i-carbon-close" />
       </button>
     </div>
-    <p class="status" :class="{ shown: !connected || !idle }" :style="{ color: ink }">
+    <p v-if="cfg.status || !connected" class="status" :class="{ shown: !connected || !idle }" :style="{ color: ink }">
       {{ connected ? (fullscreen ? 'Esc leaves full screen' : 'double-click for full screen · Esc closes') : 'waiting for playhound' }}
     </p>
   </main>

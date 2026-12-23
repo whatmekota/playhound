@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { FaceMessage } from '~/lib/faceState'
+import type { KerfusLook } from '~/lib/kerfusLook'
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { KERFUS as K, KERFUS_BLUSH, KERFUS_BOX, KERFUS_COLORS, kerfusPose } from '~/lib/kerfus'
+import { BLINK_FACTOR, DEFAULT_LOOK, EYE_SCALE, LED_GRID } from '~/lib/kerfusLook'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 
 /**
@@ -27,9 +29,21 @@ const props = withDefaults(defineProps<{
   led?: boolean
   /** Glow around the lines. */
   glow?: boolean
+  /**
+   * How he is painted (kerfusLook.ts): eye size, pupils, hearts, blinking,
+   * whether he follows the stroke and bobs, the dot size. Screen faces only;
+   * whatever is left out is the look he always had.
+   */
+  look?: Partial<Pick<KerfusLook, 'eyes' | 'pupil' | 'hearts' | 'blink' | 'followStroke' | 'bob' | 'dot'>>
 }>(), { edging: false, celebrate: false, ink: KERFUS_COLORS.blue, led: false, glow: true })
 
 const id = useId()
+
+const style = computed(() => ({ ...DEFAULT_LOOK, ...props.look }))
+/** The ring's radius and the pupil's, at the chosen eye size. */
+const eyeScale = computed(() => EYE_SCALE[style.value.eyes] ?? 1)
+const R = computed(() => K.eyeR0 * eyeScale.value)
+const grid = computed(() => LED_GRID[style.value.dot] ?? LED_GRID.normal)
 
 const intensity = computed(() => props.msg?.intensity ?? 0)
 const pose = computed(() => {
@@ -41,7 +55,7 @@ const pose = computed(() => {
     panicked: !!props.msg?.panic,
     edging: props.edging,
     intensity: intensity.value,
-    hearts: party ? 'always' : 'never',
+    hearts: party ? 'always' : style.value.hearts,
   })
 })
 /** Something is driving strokes, so the bob has a rhythm to ride. */
@@ -54,7 +68,7 @@ const moving = computed(() => {
 const lid = ref(1)
 const lookX = ref(0)
 const lookY = ref(0)
-const bob = ref(0)
+const bobY = ref(0)
 
 let raf = 0
 let last = 0
@@ -86,11 +100,13 @@ function frame(t: number) {
   const spm = props.msg?.spm ?? 0
 
   // Blinks: quicker as the stroke rate climbs, slow and heavy when sleepy.
-  if (p.blinks && t > nextBlinkAt) {
+  const blinkK = BLINK_FACTOR[style.value.blink] ?? 1
+  const blinks = p.blinks && Number.isFinite(blinkK)
+  if (blinks && t > nextBlinkAt) {
     blinkUntil = t + 120
-    nextBlinkAt = t + (moving.value ? 2600 - Math.min(spm, 140) * 12 - x * 700 : 4200) + rand(0, 1600)
+    nextBlinkAt = t + ((moving.value ? 2600 - Math.min(spm, 140) * 12 - x * 700 : 4200) + rand(0, 1600)) * blinkK
   }
-  lid.value = approach(lid.value, p.blinks && t < blinkUntil ? 0.08 : 1, 9, dt)
+  lid.value = approach(lid.value, blinks && t < blinkUntil ? 0.08 : 1, 9, dt)
 
   // Gaze wanders, drifting up as intensity climbs; once strokes run it can ride them.
   if (t > nextLookAt) {
@@ -99,7 +115,7 @@ function frame(t: number) {
     nextLookAt = t + (moving.value ? 1500 : 2600) + rand(0, 2200)
   }
   const sp = props.msg?.strokePos
-  const follow = p.followStroke && sp !== undefined && moving.value
+  const follow = style.value.followStroke && p.followStroke && sp !== undefined && moving.value
   let ty = follow ? (0.5 - sp) * 2 : lookTY
   let tx = lookTX
   if (p.pupil < 1 || p.dim) {
@@ -110,12 +126,12 @@ function frame(t: number) {
   lookX.value = approach(lookX.value, tx, 2.2, dt)
   lookY.value = approach(lookY.value, ty, follow ? 9 : 2.2, dt)
 
-  if (moving.value) {
+  if (moving.value && style.value.bob) {
     bobPhase = (bobPhase + (spm / 60) * dt) % 1
-    bob.value = Math.round(Math.sin(bobPhase * Math.PI * 2) * 2 * 4) / 4
+    bobY.value = Math.round(Math.sin(bobPhase * Math.PI * 2) * 2 * 4) / 4
   }
   else {
-    bob.value = approach(bob.value, 0, 12, dt)
+    bobY.value = approach(bobY.value, 0, 12, dt)
   }
 }
 
@@ -137,9 +153,12 @@ function eyeShape(side: -1 | 1) {
   return e
 }
 
+/** The ring's thickness around a pupil at rest. */
+const ringT = computed(() => (K.eyeR0 - K.pupilR) * eyeScale.value)
+
 const pupil = computed(() => {
-  const r = K.pupilR * pose.value.pupil
-  const travel = K.eyeR0 - r - 3
+  const r = K.pupilR * eyeScale.value * pose.value.pupil
+  const travel = R.value - r - 3
   const dx = lookX.value * travel
   const dy = lookY.value * travel
   const n = Math.hypot(dx, dy)
@@ -189,14 +208,14 @@ const viewBox = `${KERFUS_BOX.x} ${KERFUS_BOX.y} ${KERFUS_BOX.w} ${KERFUS_BOX.h}
     <svg :viewBox="viewBox">
       <defs>
         <clipPath v-for="e in eyes" :id="`${id}-lid${e.side}`" :key="e.side">
-          <rect :x="e.cx - K.eyeR0 - 6" :y="K.eyeY - K.eyeR0 * K.lidCut" :width="2 * K.eyeR0 + 12" :height="2 * K.eyeR0" />
+          <rect :x="e.cx - R - 6" :y="K.eyeY - R * K.lidCut" :width="2 * R + 12" :height="2 * R" />
         </clipPath>
       </defs>
 
       <g>
         <g class="body" :style="{ opacity: pose.dim ? 0.28 : 1 }">
           <!-- Brows and eyes bob together -->
-          <g :transform="`translate(0 ${bob})`">
+          <g :transform="`translate(0 ${bobY})`">
             <ellipse
               v-for="e in eyes"
               :key="`b${e.side}`"
@@ -212,7 +231,7 @@ const viewBox = `${KERFUS_BOX.x} ${KERFUS_BOX.y} ${KERFUS_BOX.w} ${KERFUS_BOX.h}
             <g v-for="e in eyes" :key="`e${e.side}`">
               <path
                 v-if="(eyeShape(e.side) === 'ring' || eyeShape(e.side) === 'lid') && pose.blinks && lid < 0.3"
-                :d="`M${e.cx - K.eyeR0 + 6} ${K.eyeY} L${e.cx + K.eyeR0 - 6} ${K.eyeY}`"
+                :d="`M${e.cx - R + 6} ${K.eyeY} L${e.cx + R - 6} ${K.eyeY}`"
                 stroke="currentColor"
                 stroke-width="8"
                 stroke-linecap="round"
@@ -222,12 +241,30 @@ const viewBox = `${KERFUS_BOX.x} ${KERFUS_BOX.y} ${KERFUS_BOX.w} ${KERFUS_BOX.h}
                   :clip-path="eyeShape(e.side) === 'lid' ? `url(#${id}-lid${e.side})` : undefined"
                   :transform="`translate(0 ${K.eyeY}) scale(1 ${Math.max(0.1, lid)}) translate(0 ${-K.eyeY})`"
                 >
-                  <circle :cx="e.cx" :cy="K.eyeY" :r="K.eyeR0" fill="currentColor" />
-                  <circle :cx="e.cx + pupil.dx" :cy="K.eyeY + pupil.dy" :r="pupil.r" fill="#000" />
+                  <!-- No pupil: the ring alone, as thick as it is around a pupil at rest -->
+                  <circle
+                    v-if="style.pupil === 'none'"
+                    :cx="e.cx"
+                    :cy="K.eyeY"
+                    :r="R - ringT / 2"
+                    fill="none"
+                    stroke="currentColor"
+                    :stroke-width="ringT"
+                  />
+                  <template v-else>
+                    <circle :cx="e.cx" :cy="K.eyeY" :r="R" fill="currentColor" />
+                    <ellipse
+                      :cx="e.cx + pupil.dx"
+                      :cy="K.eyeY + pupil.dy"
+                      :rx="style.pupil === 'slit' ? pupil.r * 0.38 : pupil.r"
+                      :ry="pupil.r"
+                      fill="#000"
+                    />
+                  </template>
                 </g>
                 <path
                   v-if="eyeShape(e.side) === 'lid'"
-                  :d="`M${e.cx - K.eyeR0 + 2} ${K.eyeY - K.eyeR0 * K.lidCut} L${e.cx + K.eyeR0 - 2} ${K.eyeY - K.eyeR0 * K.lidCut}`"
+                  :d="`M${e.cx - R + 2} ${K.eyeY - R * K.lidCut} L${e.cx + R - 2} ${K.eyeY - R * K.lidCut}`"
                   stroke="currentColor"
                   :stroke-width="K.lineT"
                   stroke-linecap="round"
@@ -292,8 +329,8 @@ const viewBox = `${KERFUS_BOX.x} ${KERFUS_BOX.y} ${KERFUS_BOX.w} ${KERFUS_BOX.h}
         </g>
       </g>
     </svg>
-    <!-- One grid line every 2 units: 160 columns and 70 rows over the 320x140 box -->
-    <div v-if="led" class="led" />
+    <!-- One grid line a dot: at the normal size every 2 units, 160 columns and 70 rows over the 320x140 box -->
+    <div v-if="led" class="led" :style="{ '--led-cols': grid.cols, '--led-rows': grid.rows }" />
   </div>
 </template>
 
@@ -319,7 +356,7 @@ const viewBox = `${KERFUS_BOX.x} ${KERFUS_BOX.y} ${KERFUS_BOX.w} ${KERFUS_BOX.h}
   pointer-events: none;
   background-image:
     linear-gradient(to right, transparent 77%, #000 77%), linear-gradient(to bottom, transparent 77%, #000 77%);
-  background-size: calc(100% / 160) calc(100% / 70);
+  background-size: calc(100% / var(--led-cols, 160)) calc(100% / var(--led-rows, 70));
 }
 .body {
   transition: opacity 0.3s ease;

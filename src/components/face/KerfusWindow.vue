@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import type { KerfusColor } from '~/lib/kerfus'
 import { useDevicePixelRatio, useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
+import KerfusLookControls from '~/components/face/KerfusLookControls.vue'
 import KerfusMoodControls from '~/components/face/KerfusMoodControls.vue'
 import FloatingPanel from '~/components/shell/FloatingPanel.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
-import UiSwitch from '~/components/ui/UiSwitch.vue'
 import UiTabs from '~/components/ui/UiTabs.vue'
 import { useFaceLink } from '~/composables/useFaceLink'
 import { faceScreenSettings, useFaceFeed } from '~/composables/useFaceScreen'
 import { FLOATING_OPACITY_MIN, floatingOpacity, floatingPlaces, opacityPeek, setFloatingOpacity } from '~/lib/floatingPlace'
-import { KERFUS_COLORS } from '~/lib/kerfus'
-import { resolveInk } from '~/lib/kerfusLook'
+import { LED_MIN_PX, resolveInk } from '~/lib/kerfusLook'
 
 /**
  * Kerfus floating over any view, in a corner like a streamer's camera: the
@@ -33,7 +31,6 @@ useFaceLink()
 const cfg = faceScreenSettings()
 const ink = computed(() => resolveInk(cfg.value))
 const { msg, edging, celebrate, connected, line } = useFaceFeed({ inline: true })
-const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
 
 const TABS = [{ value: 'look' as const, label: 'Look' }, { value: 'mood' as const, label: 'Mood' }]
 const tab = ref<'look' | 'mood'>('look')
@@ -54,17 +51,17 @@ watch(popOpen, open => !open && peek(false))
 onBeforeUnmount(() => peek(false))
 
 /**
- * The dot matrix needs room: 160 dots across, so with fewer than about two
- * and a half screen pixels a dot it only shimmers. Counted in the screen's
+ * The dot matrix needs room: 160 dots across at the normal dot size, so with
+ * fewer than about two and a half screen pixels a dot it only shimmers (the
+ * width that takes is LED_MIN_PX, by dot size). Counted in the screen's
  * own pixels, not CSS ones: a phone fits three or so in each CSS pixel, so a
  * window across its width has plenty (in CSS pixels it never got there).
  * Smaller than this, the lines are drawn plain.
  */
-const LED_MIN_PX = 400
 const screen = ref<HTMLElement | null>(null)
 const { width } = useElementSize(screen)
 const pixelRatio = useDevicePixelRatio().pixelRatio
-const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= LED_MIN_PX)
+const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= (LED_MIN_PX[cfg.value.dot] ?? LED_MIN_PX.normal))
 </script>
 
 <template>
@@ -103,31 +100,15 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
               @update:model-value="setFloatingOpacity('kerfus', $event / 100)"
             />
           </div>
-          <div class="flex gap-2 items-center" role="radiogroup" aria-label="Colour">
-            <span class="text-[12px] text-fg-muted mr-auto">Colour</span>
-            <button
-              v-for="[name, hex] in COLORS"
-              :key="name"
-              v-tip="name"
-              type="button"
-              role="radio"
-              :aria-checked="cfg.color === name"
-              :aria-label="name"
-              class="focusable rounded-full h-5 w-5 transition-shadow"
-              :class="cfg.color === name ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface-850' : 'opacity-70 hover:opacity-100'"
-              :style="{ background: hex }"
-              @click="cfg.color = name"
-            />
-          </div>
-          <UiSwitch v-model="cfg.led" size="sm" label="Dot-matrix look" hint="Like the robot's screen, once the window is big enough" />
+          <KerfusLookControls />
         </div>
       </UiPopover>
     </template>
 
     <div ref="screen" class="kw-screen">
-      <KerfusFace class="kw-face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="led" />
+      <KerfusFace class="kw-face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="led" :glow="cfg.glow" :look="cfg" />
       <Transition name="kw-line">
-        <p v-if="line" :key="line" class="kw-line" :style="{ color: ink }">
+        <p v-if="line && cfg.lines" :key="line" class="kw-line" :style="{ color: ink }">
           {{ line }}
         </p>
       </Transition>
