@@ -10,7 +10,7 @@ import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
 import type { VideoEntry } from '~/stores/libraryStore'
-import { useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import { refDebounced, useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
 import { showInLibrary } from '~/components/library/useLibraryTags'
 import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
 import { countMoment } from '~/composables/achievementEvents'
@@ -906,7 +906,9 @@ const onDownloaded = computed(() => sort.value === 'downloaded' && !searching.va
 
 /** All topics is showing: every topic of the index, searched by the box and ordered by `allSort`. No request. */
 const onAll = computed(() => sort.value === 'all' && !creator.value)
-const allItems = useAllTopics<ESTopic>({ active: () => onAll.value, query: () => query.value, sort: () => allSort.value })
+// The words are taken a moment after typing stops: each change filters and sorts the whole index.
+const allQuery = refDebounced(query, 150)
+const allItems = useAllTopics<ESTopic>({ active: () => onAll.value, query: () => allQuery.value, sort: () => allSort.value })
 /** How many of All topics are drawn; scrolling to the end draws more. */
 const ALL_PAGE = 60
 const allLimit = ref(ALL_PAGE)
@@ -1943,7 +1945,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="query.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
+        <EroScriptsIndexBar v-if="onAll" :total="indexCount" :matching="allQuery.trim() || topicFilters.active.value.length ? topicFilters.shown.value.length : null" :crawl="indexCrawl" :signed-in="signedIn" />
 
         <div v-if="showTagPicker && favorites.length" class="flex flex-wrap gap-1.5 items-center">
           <span class="text-[12px] text-fg-muted font-medium mr-1">Favorite tags</span>
