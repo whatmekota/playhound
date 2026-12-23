@@ -22,6 +22,7 @@ import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useKeptScroll } from '~/composables/useKeptScroll'
+import { inLibrary } from '~/composables/useLibraryTopics'
 import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -43,9 +44,11 @@ import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
 import { linkHrefs } from '~/lib/streamCheck'
 import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts'
 import { SUBTITLE_EXT } from '~/lib/subtitles'
+import { loadUserMeta } from '~/lib/thumbs'
 import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
+import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -187,6 +190,13 @@ const categories = useScriptCategories()
 const { loadScriptFiles } = useFunscript()
 const player = usePlayerStore()
 const ui = useUiStore()
+const library = useLibraryStore()
+
+// ─── In the library ───────────────────────────────────────────────────────────
+// A topic is marked when a library video's saved link points at it (useLibraryTopics.ts).
+// The links are read from storage here, as the Library view does: without it they are
+// only known once that view was opened. Videos already looked up are skipped.
+watch(() => library.loadedAt, () => void loadUserMeta(library.videos), { immediate: true })
 
 function lsGet(key: string) {
   try {
@@ -2084,6 +2094,7 @@ onBeforeUnmount(() => {
                     :saved="isWished(t.id)"
                     :forum="onSaved && forumBookmarkIds.has(t.id)"
                     :downloaded="isDownloaded(t.id)"
+                    :in-library="!!inLibrary(t.id)"
                     solid
                     class="max-w-[calc(100%-3.5rem)] left-1.5 top-1.5 absolute"
                   />
@@ -2171,6 +2182,7 @@ onBeforeUnmount(() => {
                       :saved="isWished(t.id)"
                       :forum="onSaved && forumBookmarkIds.has(t.id)"
                       :downloaded="isDownloaded(t.id)"
+                      :in-library="!!inLibrary(t.id)"
                       class="shrink-0"
                     />
                     <span class="truncate">{{ t.title }}</span>
@@ -2313,7 +2325,10 @@ onBeforeUnmount(() => {
                   {{ openTopic.title }}
                 </h2>
                 <div class="text-[12px] text-fg-muted flex flex-wrap gap-x-4 gap-y-1 items-center">
-                  <UiBadge v-if="isDownloaded(openTopic.id)" v-tip="'You downloaded this post'" size="xs" icon="i-carbon-checkmark-filled">
+                  <UiBadge v-if="inLibrary(openTopic.id)" v-tip="'In your library'" tone="ok" size="xs" icon="i-carbon-video-chat">
+                    In library
+                  </UiBadge>
+                  <UiBadge v-else-if="isDownloaded(openTopic.id)" v-tip="'You downloaded this post'" size="xs" icon="i-carbon-checkmark-filled">
                     Downloaded
                   </UiBadge>
                   <button
@@ -2620,9 +2635,17 @@ onBeforeUnmount(() => {
                         <div v-else class="text-fg-faint center h-full w-full">
                           <span class="i-carbon-chart-line text-[18px]" />
                         </div>
-                        <UiBadge v-if="isNew(s)" tone="accent" size="xs" solid class="left-1 top-1 absolute">
-                          New
-                        </UiBadge>
+                        <EroScriptsBadges
+                          :is-new="isNew(s)"
+                          :updated="null"
+                          :hidden="false"
+                          :saved="false"
+                          :forum="false"
+                          :downloaded="false"
+                          :in-library="!!inLibrary(s.id)"
+                          solid
+                          class="left-1 top-1 absolute"
+                        />
                       </div>
                       <p class="text-[12px] text-fg leading-snug font-medium line-clamp-2 group-hover:text-accent-300">
                         {{ s.title }}
