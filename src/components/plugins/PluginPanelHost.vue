@@ -33,3 +33,17 @@ onBeforeUnmount(() => {
     <div ref="el" class="plugin-panel flex flex-1 flex-col min-h-0" :data-plugin="pluginId" />
   </div>
 </template>
+
+<style scoped>
+/*
+ * A drawer panel taller than the drawer scrolls here. A panel that sizes itself
+ * (flex: 1, min-height: 0, its own overflow) never grows past this box, so it
+ * keeps its one scrollbar. Not for pages: those fill the stage, and web views
+ * are placed over them by their box.
+ */
+div:not(.plugin-page) > .plugin-panel {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+</style>
