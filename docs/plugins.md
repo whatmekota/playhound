@@ -52,7 +52,7 @@ A single folder wrapping all of this is fine; it's taken off.
   `blob:` URL, so relative imports don't resolve. Bundle everything into it
   (esbuild, rollup, vite in library mode).
 - `api`: the plugin API the plugin is written for, a whole number. Without it,
-  1. This playhound speaks 13; a plugin that needs a newer one is refused, with
+  1. This playhound speaks 18 (`ctx.api`); a plugin that needs a newer one is refused, with
      a message saying to update playhound. Plugins written for older ones run
      as they did. API 3 added [playing in another app](#playing-in-another-app),
      [sockets](#sockets), [serving on the network](#serving-on-the-network),
@@ -140,15 +140,16 @@ The full contract, with comments, is in
 
 | `ctx.…`                                                                            | What it gives                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api` _(18)_                                                                       | the plugin API the app speaks, a number; absent before API 18. See [API 18](#api-18)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `manifest`                                                                         | the plugin's own manifest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `settings.get / all / set / onChange`                                              | its settings, as the user set them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `storage.get / set / del`                                                          | a persistent key/value store for its own data (structured clones: objects, ArrayBuffers, Blobs, Files; see [Also in API 7](#also-in-api-7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `ui.settings(fields)`                                                              | the form shown under the plugin in Settings → Plugins. Field types: `text`, `password`, `textarea`, `number`, `slider`, `switch`, `select` (fixed or fetched options, optionally free text), _(6)_ `button` and `heading`, which starts a section that folds away. Any field can have `when(values)` to show it only sometimes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `ui.settings(fields)`                                                              | the form shown under the plugin in Settings → Plugins. Field types: `text`, `password`, `textarea`, `number`, `slider`, `switch`, `select` (fixed or fetched options, optionally free text), _(6)_ `button` (_(18)_ with `confirm`, it asks before it runs), _(7)_ `file`, _(18)_ `color`, and `heading`, which starts a section that folds away. Any field can have `when(values)` to show it only sometimes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `ui.panel({ title, icon, mount })`                                                 | its panel: its own button on the right-hand rail and a drawer titled with its name. `icon` is an inline SVG in `currentColor` (about 16×16); without one a generic icon is used. `mount` gets a plain element; you build its DOM yourself.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ui.page({ title, icon, mount })`                                                  | its page on the main stage, where the player, the library and the media wall show, with its own button in the left nav. Same shape as a panel; `mount` gets an element filling the stage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `ui.openPage / stage / showStage`                                                  | put its page on the stage; what the stage shows (`'player'`, `'library'`, `'wall'`, `'eroscripts'`…, or `'plugin:<id>'`); switch the stage to any of those                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ui.onStageChange(fn)`                                                             | know when the stage switches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ui.style(css)`                                                                    | CSS for that DOM. playhound's utility classes aren't available to you; its CSS variables are (`--text`, `--accent`, `--bg-850`, `--border`, `--radius-md`…), so a panel can follow the theme.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ui.style(css)`                                                                    | CSS for that DOM, removed when the plugin is switched off. Each call adds a stylesheet (it doesn't replace the one before). playhound's own utility classes aren't for plugins; its CSS variables and, _(18)_, the `ph-` class kit are: see [Looking like playhound](#looking-like-playhound).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `ui.toast / openPanel / openSettings`                                              | small notices, and links into playhound's own UI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `ui.overlay({ mount, interactive })`                                               | a layer over the video, on the full-size player and in fullscreen. Click-through unless `interactive`; to take clicks on a button only, leave it off and give the button `pointer-events: auto`. Not on the mini player (too small, and its controls are there) nor in the pop-out (another window your styles don't reach): `mount` runs again when the full player comes back. _(3)_ The player's bars cover `var(--ph-controls-top)` and `var(--ph-controls-bottom)` of the picture right now (0px when hidden); `bottom: calc(var(--ph-controls-bottom) + 12px)` keeps clear. The player's root (`el.closest('[data-ph-controls]')`) says `shown` or `hidden`. To sit over the picture itself rather than the whole player (a portrait video is pillarboxed), use `var(--ph-picture-left)`, `-top`, `-width` and `-height`, or `player.picture()` / `player.onPicture(fn)`, which give the same rectangle in px with the player's size. |
 | `ui.floating({ title, icon, size, aspect, mount })` _(15)_                         | its own floating window, like the emulator: over every view, moved and resized by the user, remembered. Opened and closed by the user from its button after Kerfus (or with `ui.openFloating / closeFloating`); `mount` runs each time it opens. See [API 15](#api-15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -188,6 +189,190 @@ The full contract, with comments, is in
 | `files.save(name, data, { mime })` _(4)_                                           | save a file where the user picks: the save dialog, Android's Save as screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `asset(path)`                                                                      | a `blob:` URL for a file from the plugin's zip                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `log(...)`                                                                         | `console.log` with the plugin's name in front                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+## Looking like playhound
+
+A plugin builds its own DOM, and playhound gives it three things to make that
+DOM look like the rest of the app: the **CSS variables** of the theme, a
+**class kit** (API 18), and a few **classes and attributes on `<html>`** that
+say how the app is laid out and how much it may animate. Use them and a panel
+follows the theme, the user's accent colour, their corners and their
+animation setting with no code of your own.
+
+### The variables
+
+These are set on `:root`, so they work anywhere in your CSS. They are stable:
+a name here keeps its meaning.
+
+| Group      | Variables                                                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Surfaces   | `--bg-base` (the window), `--bg-900`, `--bg-850`, `--bg-800`, `--bg-700`, `--bg-600`, darkest to lightest in the dark themes                                                                                       |
+| Text       | `--text`, `--text-muted`, `--text-faint`                                                                                                                                                                           |
+| Lines      | `--border`, `--border-strong`                                                                                                                                                                                      |
+| Accent     | `--accent`, `--accent-strong`, `--accent-light` (accent-coloured text), `--accent-soft` (a tint to put behind it), `--accent-contrast` (text on the accent), `--accent-fill` _(18)_ (a filled button's background) |
+| Status     | `--ok`, `--warn`, `--danger`, `--info`                                                                                                                                                                             |
+| Corners    | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`                                                                                                                                          |
+| Motion     | `--dur-fast`, `--dur`, `--dur-slow`, `--dur-exit` _(18)_, `--ease-out`, `--ease-in` _(18)_, `--ease-in-out`, `--ease-spring`, and _(18)_ `--motion` and `--shift`                                                  |
+| Shadows    | `--shadow-sm`, `--shadow-md`, `--shadow-lg`, `--shadow-pop`                                                                                                                                                        |
+| Over video | _(18)_ `--on-video`, `--accent-on-video`: the same in every theme, for what is drawn over the picture                                                                                                              |
+
+Write each with a fallback (`var(--radius-sm, 6px)`, `var(--dur-fast, 120ms)`,
+`var(--accent-fill, var(--accent))`), so the plugin also looks right on a
+playhound older than the variable.
+
+The accent is the user's own colour when they picked one in Settings →
+Appearance, so never assume it is the theme's pink, and put text on it in
+`--accent-contrast`, not in white. To draw on a canvas, read the variables
+with `getComputedStyle(document.documentElement)` and read them again in
+`ctx.ui.onThemeChange(fn)`, which from API 18 also runs when the accent
+changes.
+
+### The class kit
+
+From API 18 playhound carries a small stylesheet of classes for a plugin's
+own elements. The same classes are what the official plugins use, so a
+plugin built from them sits beside the others and beside playhound's own
+panels without looking foreign. They are plain classes on plain elements;
+there is no JavaScript behind them.
+
+| Class                                         | What it is                                                                                                                                                                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.ph-btn`                                     | a button, 28 px high. With `.is-primary` (the accent), `.is-ghost` (no border or background until hovered), `.is-danger`; `.is-sm` (24 px); `.is-icon` (square, for one icon); `aria-pressed="true"` for a toggle that is on; `disabled` or `aria-disabled="true"` |
+| `.ph-input`, `.ph-textarea`                   | a text field and a text area, full width                                                                                                                                                                                                                           |
+| `.ph-switch`                                  | a switch: `<button class="ph-switch" role="switch" aria-checked="true">`, or `<input type="checkbox" class="ph-switch">`                                                                                                                                           |
+| `.ph-seg`                                     | a segmented control: a `<div class="ph-seg">` of `<button>`s, the chosen one with `aria-pressed="true"` (or `aria-checked="true"`, or `.is-on`)                                                                                                                    |
+| `.ph-card`, `.ph-well`                        | a bordered card, and a quieter filled block inside one. Neither has padding: add your own                                                                                                                                                                          |
+| `.ph-pill`, `.ph-dot`, `.ph-note`             | a small label, a status dot and a note with a coloured edge, each coloured by `data-tone`: `ok`, `warn`, `danger`, `info`, `accent`, `busy` (a `busy` dot pulses). No tone is grey                                                                                 |
+| `.ph-hint`, `.ph-label`, `.ph-eyebrow`        | small faint help text, a field's label, a small upper-case section title                                                                                                                                                                                           |
+| `.ph-kbd`                                     | a key: `<span class="ph-kbd">Ctrl</span>`                                                                                                                                                                                                                          |
+| `.ph-link`                                    | a link in the accent colour                                                                                                                                                                                                                                        |
+| `.ph-empty`                                   | "nothing here yet": an icon, a line, a hint and a button, centred                                                                                                                                                                                                  |
+| `.ph-progress`                                | a bar: `<div class="ph-progress"><i style="width: 40%"></i></div>`. With `.is-busy` and no width it runs by itself until there is a number                                                                                                                         |
+| `.ph-spinner`                                 | a 14 px spinner in the text colour                                                                                                                                                                                                                                 |
+| `.ph-page`, `.ph-page-head`, `.ph-page-title` | a page on the stage: the column that fills it, the header row (padded as playhound's own views are, less on a phone) and its title                                                                                                                                 |
+| `.ph-panel`                                   | a panel in the drawer: a column with a 12 px gap. It has no padding: add your own (12 px sits right)                                                                                                                                                               |
+| `.ph-pop-in`, `.ph-fade-in`                   | an entrance, played once when the element appears                                                                                                                                                                                                                  |
+
+A panel made of them:
+
+```js
+export default function (ctx) {
+  ctx.ui.style(`
+    .demo { padding: 12px; }
+    .demo-row { display: flex; align-items: center; gap: 8px; }
+    .demo-card { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  `)
+  ctx.ui.panel({
+    title: 'Demo',
+    mount(el) {
+      el.innerHTML = `
+        <div class="ph-panel demo">
+          <div class="ph-card demo-card">
+            <span class="ph-eyebrow">Connection</span>
+            <div class="demo-row">
+              <span class="ph-dot" data-tone="ok"></span>
+              <span>Connected</span>
+              <span class="ph-pill" data-tone="accent">beta</span>
+            </div>
+            <input class="ph-input" placeholder="Room code">
+            <span class="ph-hint">Ask your partner for theirs.</span>
+          </div>
+          <div class="demo-row">
+            <button class="ph-btn is-primary">Join</button>
+            <button class="ph-btn is-ghost">Leave</button>
+            <button class="ph-switch" role="switch" aria-checked="false" aria-label="Follow"></button>
+          </div>
+          <div class="ph-note" data-tone="warn">Your device moves when they press play.</div>
+        </div>`
+    },
+  })
+}
+```
+
+Rules that keep the kit safe to build on:
+
+- It only grows. A class never changes what it means, and `--ph-kit` on
+  `:root` says which kit the app has (`1` now); a later number has
+  everything the earlier ones had.
+- Keep your own classes under your own prefix (`demo-` above). Plugin styles
+  are global, so a bare `.card` or `.row` will collide with another
+  plugin's. Never define a class that starts with `ph-`: those are the
+  kit's and playhound's (`ph-compact`, `ph-android`, `ph-video-solo`,
+  `ph-solo-keep`, `ph-head-row`, `ph-playing`, `ph-mini`).
+- To change how a kit element looks in your plugin, add your own class
+  beside it (`class="ph-btn demo-big"`) and style that; don't restyle
+  `.ph-btn` itself, which every other plugin shares.
+- Range inputs need no class: `<input type="range">` is styled by playhound
+  already. Set `--pct` on it (`style="--pct: 40%"`) to fill the track up to
+  the thumb.
+
+**On a playhound older than API 18** the classes don't exist. A plugin that
+wants to keep its `minPlayhound` carries its own copy of the kit and adds it
+only where the app has none:
+
+```js
+import { KIT_CSS, KIT_VERSION } from './kit' // the text of playhound's src/styles/plugin-kit.css, without its `:root { --ph-kit: 1 }` line
+
+const host = Number(getComputedStyle(document.documentElement).getPropertyValue('--ph-kit'))
+ctx.ui.style((host >= KIT_VERSION ? '' : KIT_CSS) + OWN_CSS)
+```
+
+Do it in one `ui.style` call, the kit first: each call adds a stylesheet
+after the ones before it, so your own rules then win over the kit's where
+they overlap. Every rule in the kit has a fallback for each variable, so the
+copy also works on apps that lack some of them. Keep `"api"` and
+`"minPlayhound"` in the manifest as they were; raising `api` to 18 would
+stop older apps installing the plugin at all.
+
+### What `<html>` tells you
+
+| On `<html>`                                                     | Meaning                                                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `data-theme="dark"` (`light`, `catppuccin`, `dracula`…)         | the theme; the same name `ctx.ui.theme()` gives. Style a theme apart with `[data-theme='light'] .demo-x { … }`, though the variables usually make that unnecessary |
+| `class="ph-compact"`                                            | the phone layout (a narrow window, or the Android app): little width, and usually no hover. `.ph-compact .demo-row { flex-wrap: wrap }`                            |
+| `class="ph-android"`                                            | the Android app                                                                                                                                                    |
+| `data-accent` _(18)_                                            | the user picked an accent colour of their own (the variables already carry it)                                                                                     |
+| `data-radius="sharp"` / `"round"` _(18)_                        | the user's corners (the `--radius-*` variables already carry it)                                                                                                   |
+| `data-motion="system"` / `"full"` / `"subtle"` / `"off"` _(18)_ | how much may animate, from Settings → Appearance                                                                                                                   |
+
+### Motion
+
+- Animate `transform` and `opacity`, with the variables: `transition:
+opacity var(--dur-fast, 120ms) var(--ease-out, ease-out)`. Then the
+  animation setting reaches your plugin by itself: **Subtle** makes every
+  `--dur*` shorter and sets `--shift` to 0, so write a distance as
+  `calc(6px * var(--shift, 1))` and it becomes a plain fade.
+- **Off**, and the system's "reduce motion" while the setting is System, cut
+  every animation and transition on the page to nothing, yours included.
+  You don't need a `prefers-reduced-motion` rule of your own. What still
+  runs: `.ph-spinner`, the bar in `.ph-progress`, and anything inside an
+  element with the class `keep-motion` (for something that only makes sense
+  moving, like a spinner of your own).
+- That covers CSS. Motion you drive from JavaScript (a canvas, the Web
+  Animations API, a value you ease per frame) you have to stop yourself:
+  check `document.documentElement.dataset.motion === 'off'`, or
+  `matchMedia('(prefers-reduced-motion: reduce)').matches` when it is
+  `system` or absent.
+- playhound's keyframes are there to use by name: `ph-fade-in`, `ph-rise`,
+  `ph-scale-in`, `ph-spin`, `ph-shimmer`, `ph-pulse-dot`, `ph-eq`; and the
+  class `skeleton` is a shimmering placeholder block (give it a size and a
+  radius).
+- Nothing should keep animating while it can't be seen: stop loops in the
+  function `mount` returns, and don't animate over a playing video unless
+  the user just did something.
+
+### Panels and pages
+
+- A **panel** is a column as wide as the drawer. If what you build is taller
+  than the drawer, the drawer scrolls it (from the release with API 18;
+  before that it was cut off, so a plugin for older apps should scroll its
+  own root: `flex: 1; min-height: 0; overflow-y: auto`, which stays right on
+  the new ones too).
+- A **page** fills the stage and does not scroll: give your root
+  `class="ph-page"` and put `overflow-y: auto` on the part that should.
+- If `mount` throws, the user sees what it said, with **Try again** (which
+  calls `mount` again on an empty element) and a link to the plugin in
+  Settings. Throw an `Error` with a sentence a user can read.
 
 ## Stop holds
 
@@ -1313,6 +1498,54 @@ const off = ctx.music.pageHits(({ at, strength }) => {
   tracker.hit(at, strength) // your own metronome: tempo, and when the next click comes
 })
 ctx.ui.status({ text: ctx.music.pageState() === 'hearing' ? 'Listening' : 'Waiting for the page' })
+```
+
+## API 18
+
+API 18 (the playhound release after 2.4.9) is about a plugin looking and
+behaving like part of the app.
+
+- **The class kit**: `.ph-btn`, `.ph-input`, `.ph-card`, `.ph-pill` and the
+  rest, with `--ph-kit` on `:root` to say it is there. See
+  [Looking like playhound](#looking-like-playhound), which also has the
+  variables new with this release and how to carry the kit to older apps.
+- **`ctx.api`** is the API number the app speaks (`18`). It is absent on
+  older apps, so `(ctx.api ?? 0) >= 18` asks "is this there?" without
+  raising the `api` in your manifest, which would shut older apps out.
+- **A button field can ask first.** `confirm: 'Remove all sounds?'` on a
+  `button` settings field turns the first click into that question; only a
+  second click within a few seconds calls `run`. Moving away, Esc or
+  waiting puts the button back. An older app ignores `confirm` and runs on
+  the first click, so for something that can't be undone also check
+  `ctx.api` and, without it, ask in your own way.
+- **A colour field.** `{ type: 'color', key, label, swatches?, custom?,
+default? }` shows a row of swatches (`#rrggbb` each) and, unless `custom:
+false`, the system's colour picker. The value is `#rrggbb` in lower case.
+  An older app draws a text box holding the same hex, so the setting keeps
+  working there.
+- **`ui.onThemeChange(fn)` also runs when the accent colour changes**
+  (Settings → Appearance), still with the theme's name: repaint whatever you
+  drew from the CSS variables. It runs once per change.
+- **In the settings form**, for every plugin and with nothing to do: a
+  slider with a `default` goes back to it on a double click; what is typed
+  into a `number` field is kept inside its `min` and `max`, and an emptied
+  field keeps its value (a stored value outside the range is left alone
+  until the user types another); two headings with the same label fold
+  separately; and a `select` with fetched options that appears in a later
+  `ui.settings()` call is fetched then.
+- **A panel taller than the drawer scrolls**, and one whose `mount` throws
+  shows the error with Try again.
+
+Nothing here needs a permission. A plugin that uses only the kit with its
+own copy for older apps keeps its `api` and `minPlayhound`; write `"api":
+18` only when it can't run without something above.
+
+```js
+ctx.ui.settings([
+  { type: 'color', key: 'tint', label: 'Bar colour', swatches: ['#f43f5e', '#22c55e', '#3b82f6'], default: '#f43f5e' },
+  { type: 'button', key: 'wipe', label: 'Remove all sounds', tone: 'danger', confirm: 'Remove them all?', run: () => wipe() },
+])
+ctx.ui.onThemeChange(() => repaint()) // a new theme, or a new accent
 ```
 
 ## An example

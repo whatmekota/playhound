@@ -19,6 +19,7 @@ import { proxiedStream } from '~/composables/useStreams'
 import { addAxisListener, axisOutput, axisPosition } from '~/composables/useTCode'
 import { toast } from '~/composables/useToast'
 import { getBeatGrid, isPageBeatReady, onPageHit, pageBeingHeard } from '~/composables/useVideoBeat'
+import { onAppearanceChange } from '~/lib/appearance'
 import { AXIS_MAP, extractSuffix } from '~/lib/axisMap'
 import { ANALYSIS_VERSION } from '~/lib/beatTrack'
 import { desktop } from '~/lib/browserApi'
@@ -48,7 +49,7 @@ import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
 import { aliasesOf, baseUrl, baseUrls, serve as serveHttp, servingAvailable, shareFile, unserve, unshareAll } from '~/plugins/http'
-import { accessOf, addedPermissions, allows, asksFirst, permissionError, readManifest } from '~/plugins/manifest'
+import { accessOf, addedPermissions, allows, asksFirst, permissionError, PLUGIN_API, readManifest } from '~/plugins/manifest'
 import { pluginFetch } from '~/plugins/net'
 import { clearPictureFx, setPictureFx } from '~/plugins/pictureFx'
 import { cleanProvidedList, entryOf } from '~/plugins/provider'
@@ -63,6 +64,7 @@ import { loadReleases, saveReleases } from '~/plugins/storeCache'
 import { audiblePage, createWebview, pageOwner } from '~/plugins/webview'
 import { stripCommonRoot, unzip } from '~/plugins/zip'
 import { useAchievementStore } from '~/stores/achievementStore'
+import { useAppearanceStore } from '~/stores/appearanceStore'
 import { useClipStore } from '~/stores/clipStore'
 import { useDeviceStore } from '~/stores/deviceStore'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
@@ -2229,6 +2231,7 @@ export const usePluginStore = defineStore('plugins', () => {
 
     return Object.freeze({
       manifest: Object.freeze({ ...info.manifest, ...(info.manifest.permissions ? { permissions: [...info.manifest.permissions] } : {}) }),
+      api: PLUGIN_API,
       settings: {
         get: <T>(key: string) => ({ ...defaults(self().fields), ...self().values })[key] as T,
         all: () => ({ ...defaults(self().fields), ...self().values }),
@@ -2353,16 +2356,31 @@ export const usePluginStore = defineStore('plugins', () => {
         },
         theme: () => themeStore.current,
         onThemeChange(fn) {
-          // After the DOM has the new theme, so its CSS variables read the new colours.
-          const stop = watch(() => themeStore.current, (t) => {
+          // A theme and an accent colour both change what the CSS variables
+          // give, and a theme change is announced both ways: one call each,
+          // told apart by what the look is now.
+          const appearance = useAppearanceStore()
+          const look = () => `${themeStore.current}|${appearance.state.accent ?? ''}`
+          let seen = look()
+          const changed = () => {
+            const now = look()
+            if (now === seen)
+              return
+            seen = now
             try {
-              fn(t)
+              fn(themeStore.current)
             }
             catch (err) {
               console.error(`[plugin ${id}] onThemeChange failed`, err)
             }
-          }, { flush: 'post' })
-          return later(stop)
+          }
+          // After the DOM has the new theme, so its CSS variables read the new colours.
+          const stopTheme = watch(() => themeStore.current, changed, { flush: 'post' })
+          const stopLook = onAppearanceChange(changed)
+          return later(() => {
+            stopTheme()
+            stopLook()
+          })
         },
         toast(text, opts = {}) {
           const o = { detail: opts.detail }

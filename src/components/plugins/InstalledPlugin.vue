@@ -8,6 +8,8 @@ import PluginSettingsForm from '~/components/plugins/PluginSettingsForm.vue'
 import TrustMark from '~/components/plugins/TrustMark.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCollapse from '~/components/ui/UiCollapse.vue'
+import UiConfirmButton from '~/components/ui/UiConfirmButton.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { toast } from '~/composables/useToast'
 import { trustOf } from '~/plugins/sources'
@@ -27,8 +29,7 @@ const ui = useUiStore()
 
 const p = () => props.plugin
 
-const confirmRemove = ref(false)
-let confirmTimer: ReturnType<typeof setTimeout> | null = null
+/** Remove asks once more first (the button does); unloading a folder plugin deletes nothing and doesn't. */
 async function remove() {
   const info = p()
   if (info.dev) {
@@ -37,14 +38,6 @@ async function remove() {
     toast(`Unloaded ${info.manifest.name}`, { icon: 'i-carbon-folder' })
     return
   }
-  if (!confirmRemove.value) {
-    confirmRemove.value = true
-    if (confirmTimer)
-      clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(() => (confirmRemove.value = false), 3500)
-    return
-  }
-  confirmRemove.value = false
   await store.remove(info.manifest.id)
   toast(`Removed ${info.manifest.name}`, { icon: 'i-carbon-application' })
 }
@@ -153,50 +146,52 @@ const kb = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))
       Reload failed, still running the version before: {{ plugin.dev.error }}
     </p>
 
-    <div v-if="expanded" class="px-3.5 pb-4 pt-3 border-t border-edge flex flex-col gap-3">
-      <div class="flex flex-col gap-0.5">
-        <span v-if="plugin.manifest.description" class="hint">{{ plugin.manifest.description }}</span>
-        <span class="text-[11px] text-fg-faint">
-          {{ plugin.manifest.id }}<template v-if="plugin.manifest.author"> · {{ plugin.manifest.author }}</template> · {{ kb(plugin.size) }}<template v-if="plugin.source"> · {{ plugin.source }}</template>
-        </span>
-        <span v-if="plugin.dev" class="text-[11px] text-fg-faint flex gap-1 min-w-0 items-center">
-          <span class="i-carbon-folder text-[12px] shrink-0" />
-          <span class="truncate">{{ plugin.dev.label }}</span>
-        </span>
+    <UiCollapse :open="expanded">
+      <div class="px-3.5 pb-4 pt-3 border-t border-edge flex flex-col gap-3">
+        <div class="flex flex-col gap-0.5">
+          <span v-if="plugin.manifest.description" class="hint">{{ plugin.manifest.description }}</span>
+          <span class="text-[11px] text-fg-faint">
+            {{ plugin.manifest.id }}<template v-if="plugin.manifest.author"> · {{ plugin.manifest.author }}</template> · {{ kb(plugin.size) }}<template v-if="plugin.source"> · {{ plugin.source }}</template>
+          </span>
+          <span v-if="plugin.dev" class="text-[11px] text-fg-faint flex gap-1 min-w-0 items-center">
+            <span class="i-carbon-folder text-[12px] shrink-0" />
+            <span class="truncate">{{ plugin.dev.label }}</span>
+          </span>
+        </div>
+        <PluginPermissions :manifest="plugin.manifest" />
+        <PluginSettingsForm v-if="plugin.status === 'on' && plugin.fields?.length" :plugin="plugin" />
+        <p v-else-if="plugin.status !== 'on'" class="hint m-0">
+          Switch it on to see its settings.
+        </p>
+        <div v-if="plugin.dev" class="px-3 py-2.5 rounded-[var(--radius-md)] flex flex-col gap-1" :class="listing.length ? 'bg-warn/8' : 'bg-fg/4'">
+          <span class="text-[12px] font-medium" :class="listing.length ? 'text-warn' : 'text-fg-muted'">
+            {{ listing.length ? 'Store listing: worth a look' : 'Store listing: looks right' }}
+          </span>
+          <ul v-if="listing.length" class="text-[11.5px] text-fg-muted m-0 pl-4 list-disc">
+            <li v-for="(l, i) in listing" :key="i">
+              {{ l }}
+            </li>
+          </ul>
+          <span v-else class="hint">Its icon, screenshots and other store fields read fine. See docs/plugins.md, “The store listing”.</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <UiButton v-if="plugin.status === 'on' && plugin.panel" icon="i-carbon-side-panel-open" @click="openPanel">
+            Open panel
+          </UiButton>
+          <UiButton v-if="hasDetails" icon="i-carbon-information" @click="emit('details')">
+            Details
+          </UiButton>
+          <UiButton v-if="plugin.dev" icon="i-carbon-renew" :loading="reloading" @click="reload">
+            Reload
+          </UiButton>
+          <UiButton v-if="plugin.dev" v-tip="'Its folder, settings and data stay'" icon="i-carbon-folder-off" class="ml-auto" @click="remove">
+            Unload
+          </UiButton>
+          <UiConfirmButton v-else variant="danger" icon="i-carbon-trash-can" class="ml-auto" confirm-label="Remove it?" @confirm="remove">
+            Remove
+          </UiConfirmButton>
+        </div>
       </div>
-      <PluginPermissions :manifest="plugin.manifest" />
-      <PluginSettingsForm v-if="plugin.status === 'on' && plugin.fields?.length" :plugin="plugin" />
-      <p v-else-if="plugin.status !== 'on'" class="hint m-0">
-        Switch it on to see its settings.
-      </p>
-      <div v-if="plugin.dev" class="px-3 py-2.5 rounded-[var(--radius-md)] flex flex-col gap-1" :class="listing.length ? 'bg-warn/8' : 'bg-fg/4'">
-        <span class="text-[12px] font-medium" :class="listing.length ? 'text-warn' : 'text-fg-muted'">
-          {{ listing.length ? 'Store listing: worth a look' : 'Store listing: looks right' }}
-        </span>
-        <ul v-if="listing.length" class="text-[11.5px] text-fg-muted m-0 pl-4 list-disc">
-          <li v-for="(l, i) in listing" :key="i">
-            {{ l }}
-          </li>
-        </ul>
-        <span v-else class="hint">Its icon, screenshots and other store fields read fine. See docs/plugins.md, “The store listing”.</span>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <UiButton v-if="plugin.status === 'on' && plugin.panel" icon="i-carbon-side-panel-open" @click="openPanel">
-          Open panel
-        </UiButton>
-        <UiButton v-if="hasDetails" icon="i-carbon-information" @click="emit('details')">
-          Details
-        </UiButton>
-        <UiButton v-if="plugin.dev" icon="i-carbon-renew" :loading="reloading" @click="reload">
-          Reload
-        </UiButton>
-        <UiButton v-if="plugin.dev" v-tip="'Its folder, settings and data stay'" icon="i-carbon-folder-off" class="ml-auto" @click="remove">
-          Unload
-        </UiButton>
-        <UiButton v-else variant="danger" icon="i-carbon-trash-can" class="ml-auto" @click="remove">
-          {{ confirmRemove ? 'Click again to remove' : 'Remove' }}
-        </UiButton>
-      </div>
-    </div>
+    </UiCollapse>
   </div>
 </template>
