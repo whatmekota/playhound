@@ -3,6 +3,9 @@ import {
   applyCurve,
   axisOfSource,
   canInvert,
+  HARMONY_STEPS,
+  harmonyLevel,
+  knownHarmony,
   knownSource,
   localSpeed,
   mapVibe,
@@ -237,8 +240,8 @@ describe('which motor follows what', () => {
 
   it('gives a two-vibrator toy\'s second motor the second vibe script, with nothing set', () => {
     expect(planMotors(edge, toy, true)).toEqual([
-      { feature: 0, source: 'script-speed', vibe: 'V0' },
-      { feature: 1, source: 'script-speed', vibe: 'V1' },
+      { feature: 0, source: 'script-speed', vibe: 'V0', harmony: 0 },
+      { feature: 1, source: 'script-speed', vibe: 'V1', harmony: 0 },
     ])
     expect(planMotors(edge, { source: 'script-position' }, true).map(p => p.vibe)).toEqual(['V0', 'V1'])
   })
@@ -269,6 +272,148 @@ describe('which motor follows what', () => {
     expect(pickVibeScript('V0', { V0: null, V1: 'second' })).toBe('second')
     expect(pickVibeScript('V1', { V0: 'first', V1: null })).toBe('first')
     expect(pickVibeScript('V0', {})).toBeNull()
+  })
+})
+
+describe('motor harmony', () => {
+  const edge = [{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'vibrate' }]
+  const lapis = [{ feature: 0, kind: 'rotate' }, { feature: 1, kind: 'vibrate' }, { feature: 2, kind: 'vibrate' }, { feature: 3, kind: 'vibrate' }]
+
+  it('sets a strength a little above or below, never past the ceiling', () => {
+    expect(harmonyLevel(0.5, 0.2)).toBeCloseTo(0.6)
+    expect(harmonyLevel(0.5, -0.3)).toBeCloseTo(0.35)
+    expect(harmonyLevel(0.9, 0.3, 1)).toBe(1)
+    expect(harmonyLevel(0.6, 0.3, 0.7)).toBe(0.7)
+    // The default ceiling is full strength.
+    expect(harmonyLevel(0.95, 0.3)).toBe(1)
+    // Minus keeps the gap right to the top.
+    expect(harmonyLevel(1, -0.1)).toBeCloseTo(0.9)
+  })
+
+  it('a stopped toy stays stopped, whatever the harmony', () => {
+    for (const h of HARMONY_STEPS) {
+      expect(harmonyLevel(0, h)).toBe(0)
+      expect(harmonyLevel(0, h, 0.5)).toBe(0)
+      expect(harmonyLevel(-0.2, h)).toBe(h ? 0 : -0.2)
+      // What pause, panic and a quiet source map to.
+      expect(harmonyLevel(mapVibe(0, { min: 0.3, max: 1, curve: 'linear' }), h)).toBe(0)
+      expect(harmonyLevel(mapVibe(0.8, { min: 0.3, max: 1, curve: 'linear' }, 0), h, 0)).toBe(0)
+    }
+  })
+
+  it('with no harmony the strength comes back untouched', () => {
+    for (const v of [0, 0.013, 0.5, 0.123456789, 0.999, 1])
+      expect(harmonyLevel(v, 0, 0.2)).toBe(v)
+    expect(harmonyLevel(0.5, Number.NaN)).toBe(0.5)
+    expect(harmonyLevel(0.5, undefined as any)).toBe(0.5)
+  })
+
+  it('is never above the toy\'s ceiling or below nothing, for every step, level, ceiling and intensity', () => {
+    for (const h of HARMONY_STEPS) {
+      for (const max of [0.2, 0.5, 0.75, 1]) {
+        for (const intensity of [0, 0.25, 0.5, 1, 1.5]) {
+          const cfg = { min: 0.1, max, curve: 'linear' as const }
+          const top = max * Math.max(0, Math.min(1, intensity))
+          for (let level = 0; level <= 1.0001; level += 0.05) {
+            const mapped = mapVibe(level, cfg, intensity)
+            const out = harmonyLevel(mapped, h, top)
+            expect(out).toBeGreaterThanOrEqual(0)
+            expect(out).toBeLessThanOrEqual(top + 1e-12)
+            expect(out).toBeLessThanOrEqual(1)
+            if (mapped === 0)
+              expect(out).toBe(0)
+            // Below never raises, above never lowers.
+            if (h < 0)
+              expect(out).toBeLessThanOrEqual(mapped)
+            if (h > 0)
+              expect(out).toBeGreaterThanOrEqual(mapped)
+          }
+        }
+      }
+    }
+    // A harmony from outside the steps counts as 30% at most; a ceiling that is no number adds nothing.
+    expect(harmonyLevel(0.5, 5)).toBeCloseTo(0.65)
+    expect(harmonyLevel(0.5, -5)).toBeCloseTo(0.35)
+    expect(harmonyLevel(0.5, 0.3, Number.NaN)).toBe(0.5)
+    expect(harmonyLevel(0.5, -0.2, Number.NaN)).toBeCloseTo(0.4)
+  })
+
+  it('reads only the steps there are', () => {
+    for (const h of HARMONY_STEPS)
+      expect(knownHarmony(h)).toBe(h)
+    for (const odd of [0.15, '0.1', Number.NaN, undefined, null, 5, -1, {}, true])
+      expect(knownHarmony(odd)).toBe(0)
+  })
+
+  it('splits a two-vibrator toy by itself, the second motor set apart from the first', () => {
+    expect(planMotors(edge, { source: 'music' }, false)).toEqual([])
+    expect(planMotors(edge, { source: 'music', harmony: { 1: 0.2 } }, false)).toEqual([
+      { feature: 0, source: 'music', vibe: 'V0', harmony: 0 },
+      { feature: 1, source: 'music', vibe: 'V0', harmony: 0.2 },
+    ])
+    // Whatever each motor follows, its own source included.
+    expect(planMotors(edge, { source: 'motion', motors: { 1: 'session' }, harmony: { 1: -0.3 } }, false).map(p => [p.source, p.harmony]))
+      .toEqual([['motion', 0], ['session', -0.3]])
+  })
+
+  it('off, absent or nonsense leaves the toy on one strength, as before', () => {
+    expect(planMotors(edge, { source: 'music', harmony: {} }, false)).toEqual([])
+    expect(planMotors(edge, { source: 'music', harmony: { 1: 0 } }, false)).toEqual([])
+    expect(planMotors(edge, { source: 'music', harmony: { 1: 0.15, 0: 'x' as any } }, false)).toEqual([])
+    expect(planMotors(edge, { source: 'music', harmony: undefined }, true)).toEqual([])
+    // Without it, a plan is what it always was, with no harmony anywhere.
+    const twist = { source: 'script-speed' as const, motors: { 1: 'axis-R0' as const } }
+    expect(planMotors(edge, twist, false).map(p => p.harmony)).toEqual([0, 0])
+    expect(planMotors(lapis, { source: 'script-speed' }, true).map(p => p.harmony)).toEqual([0, 0, 0, 0])
+  })
+
+  it('never applies to the first vibrator, a rotation or oscillation motor, or a toy with one motor', () => {
+    expect(planMotors(edge, { source: 'music', harmony: { 0: 0.2 } }, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'rotate' }], { source: 'music', harmony: { 1: 0.2 } }, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'oscillate' }], { source: 'music', harmony: { 0: 0.2, 1: 0.2 } }, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'rotate' }, { feature: 1, kind: 'rotate' }], { source: 'music', harmony: { 1: 0.2 } }, false)).toEqual([])
+    expect(planMotors([{ feature: 0, kind: 'vibrate' }], { source: 'music', harmony: { 0: 0.3 } }, false)).toEqual([])
+    // Split for another reason, those motors still get none.
+    const mixed = [{ feature: 0, kind: 'vibrate' }, { feature: 1, kind: 'rotate' }, { feature: 2, kind: 'oscillate' }]
+    expect(planMotors(mixed, { source: 'music', motors: { 1: 'axis-R0' }, harmony: { 0: 0.3, 1: 0.3, 2: 0.3 } }, false).map(p => p.harmony)).toEqual([0, 0, 0])
+    // Lapis: a rotator, then three vibrators. The first vibrator is what the others are set apart from.
+    expect(planMotors(lapis, { source: 'music', harmony: { 0: 0.1, 1: 0.1, 2: 0.2, 3: -0.2 } }, false).map(p => p.harmony)).toEqual([0, 0, 0.2, -0.2])
+  })
+
+  it('never applies to a motor playing its own vibe script', () => {
+    const own = planMotors(edge, { source: 'script-speed', harmony: { 1: 0.2 } }, true)
+    expect(own.map(p => [p.vibe, p.harmony])).toEqual([['V0', 0], ['V1', 0]])
+    expect(planMotors(edge, { source: 'script-position', harmony: { 1: -0.3 } }, true).map(p => p.harmony)).toEqual([0, 0])
+    // Two scripts, but the toy follows the music: no script on that motor, so the harmony stays.
+    expect(planMotors(edge, { source: 'music', harmony: { 1: 0.2 } }, true).map(p => p.harmony)).toEqual([0, 0.2])
+    // One script on both motors is a toy setting like the floor and ceiling: it stays too.
+    expect(planMotors(edge, { source: 'script-speed', harmony: { 1: 0.2 } }, false).map(p => [p.vibe, p.harmony])).toEqual([['V0', 0], ['V0', 0.2]])
+    // On the Lapis the second vibrator has the second script; the third is still set apart.
+    expect(planMotors(lapis, { source: 'script-speed', harmony: { 2: 0.2, 3: 0.2 } }, true).map(p => p.harmony)).toEqual([0, 0, 0, 0.2])
+  })
+
+  it('through range, intensity and smoothing: the second motor settles that much under the first, and an edge takes both down alike', () => {
+    const cfg = { min: 0.1, max: 1, curve: 'linear' as const }
+    const settle = (h: number, intensity: number) => {
+      let smooth = 0
+      for (let t = 0; t < 3000; t += 50)
+        smooth = smoothLevel(smooth, harmonyLevel(mapVibe(0.5, cfg, intensity), h, cfg.max * intensity), 50)
+      return quantize(smooth)
+    }
+    expect(settle(0, 1)).toBeCloseTo(0.55)
+    expect(settle(-0.2, 1)).toBeCloseTo(0.44)
+    expect(settle(-0.2, 1) / settle(0, 1)).toBeCloseTo(0.8, 1)
+    // Half the intensity halves both and keeps them as far apart.
+    expect(settle(0, 0.5)).toBeCloseTo(0.275, 1)
+    expect(settle(-0.2, 0.5)).toBeCloseTo(0.22)
+    // Intensity right down (an edge that stops vibration): both at nothing.
+    expect(settle(-0.2, 0)).toBe(0)
+    expect(settle(0.3, 0)).toBe(0)
+    // Above meets the ceiling at the top, and never passes it.
+    let smooth = 0
+    for (let t = 0; t < 3000; t += 50)
+      smooth = smoothLevel(smooth, harmonyLevel(mapVibe(1, { ...cfg, max: 0.6 }), 0.3, 0.6), 50)
+    expect(quantize(smooth)).toBe(0.6)
   })
 })
 

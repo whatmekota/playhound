@@ -15,6 +15,9 @@ vi.mock('~/lib/idb', () => ({
 
 const { useScriptStore, sourceOf } = await import('../src/stores/scriptStore')
 const { usePlayerStore } = await import('../src/stores/playerStore')
+const { useMotionStore } = await import('../src/stores/motionStore')
+const { DEFAULT_TWEAKS } = await import('../src/lib/scriptTweaks')
+const { segmentSpeed } = await import('../src/lib/scriptEdit')
 const { snapshotOf } = await import('../src/plugins/scripts')
 const { analysisKey, scriptAnalysisKey } = await import('../src/composables/useScriptAnalysis')
 
@@ -96,6 +99,17 @@ describe('script tweaks', () => {
       repeatToMs: 0,
       plays: '',
       offsetMs: 0,
+      // Filler and Rebound: off, with their numbers at the defaults.
+      filler: false,
+      fillBelow: 0,
+      fillAfterMs: 2000,
+      fillSpm: 40,
+      fillDepth: 30,
+      fillLongestSec: 120,
+      rebound: false,
+      reboundMin: 60,
+      reboundHeight: 20,
+      reboundMs: 200,
     } } })
 
     store.resetTweaks()
@@ -183,6 +197,87 @@ describe('script tweaks', () => {
     expect(a).not.toEqual(many)
     expect(await playedOn('a.mp4')).toEqual(a)
     expect(await playedOn('b.mp4')).not.toEqual(a)
+  })
+
+  // A downstroke onto a six-second pause, then strokes again.
+  const PAUSE = [{ at: 0, pos: 1 }, { at: 300, pos: 0.1 }, { at: 6300, pos: 0.1 }, { at: 6600, pos: 1 }, { at: 6900, pos: 0 }]
+  const fastestIn = (actions: { at: number, pos: number }[], from: number, to: number) =>
+    Math.max(0, ...actions.slice(1).map((b, i) => (actions[i].at >= from && b.at <= to ? segmentSpeed(actions[i], b) : 0)))
+
+  it('filler and Rebound are off until switched on, reshape what plays, and are saved with the video', async () => {
+    const store = useScriptStore()
+    await store.useTweaksFor('clip.mp4', false)
+    store.setScripts([file(PAUSE)])
+    const s = () => store.scripts[0]
+    // Nothing set: what plays is the script itself, not a copy of it.
+    expect(store.tweaksFor('L0')).toMatchObject({ filler: false, rebound: false })
+    expect(s().parsed).toStrictEqual(sourceOf(s()))
+    const before = scriptAnalysisKey(s())
+
+    store.setTweaks('L0', { filler: true })
+    expect(store.isTweaked('L0')).toBe(true)
+    expect(scriptAnalysisKey(s())).not.toBe(before)
+    expect(s().parsed.actions.length).toBeGreaterThan(PAUSE.length)
+    // The file's own points are untouched, and the fill joins the pause's own ends.
+    expect(sourceOf(s()).actions).toEqual(PAUSE)
+    expect(s().parsed.actions.filter(a => a.at <= 300 || a.at >= 6300)).toEqual(PAUSE.filter(a => a.at <= 300 || a.at >= 6300))
+    const filled = s().parsed.rev
+
+    store.setTweaks('L0', { rebound: true })
+    expect(s().parsed.rev).not.toBe(filled)
+    expect(s().parsed.actions.slice(1, 4).map(a => a.at)).toEqual([300, 400, 500])
+    await flush()
+    expect(vidmeta.get('clip.mp4').scriptTweaks.L0).toMatchObject({ filler: true, fillSpm: 40, rebound: true, reboundMs: 200 })
+
+    // Opened again: on from the first moment.
+    setActivePinia(createPinia())
+    const again = useScriptStore()
+    await again.useTweaksFor('clip.mp4', false)
+    again.setScripts([file(PAUSE)])
+    expect(again.scripts[0].parsed.actions.length).toBeGreaterThan(PAUSE.length)
+
+    // Both off again: the script as written, and nothing left in the video's info.
+    again.setTweaks('L0', { filler: false, rebound: false })
+    expect(again.tweaksFor('L0')).toEqual(DEFAULT_TWEAKS)
+    expect(again.scripts[0].parsed).toStrictEqual(sourceOf(again.scripts[0]))
+    await flush()
+    expect(vidmeta.get('clip.mp4')).toEqual({})
+  })
+
+  it('what they add is held to the speed ceiling as it is when the tweak is set, and a ceiling moved later sends nothing new', async () => {
+    const store = useScriptStore()
+    const motion = useMotionStore()
+    await store.useTweaksFor('clip.mp4', false)
+    store.setScripts([file(PAUSE), file(STROKES, { channel: 'R1', path: 'clip.roll.funscript' })])
+    motion.maxSpm = 30
+    store.setTweaks('L0', { filler: true, fillSpm: 120, fillDepth: 100 })
+    store.setTweaks('R1', { invert: true })
+    // 30 a minute: 100 units a second at most, three strokes in the pause.
+    const at30 = store.scripts[0].parsed
+    expect(fastestIn(at30.actions, 300, 6300)).toBeLessThanOrEqual(100 + 1e-6)
+    expect(at30.actions.filter(a => a.at >= 300 && a.at <= 6300).length).toBe(7)
+    const roll = store.scripts[1].parsed
+
+    // A programme phase moves the ceiling: the script that is playing stays as it is (a Handy is not sent it again).
+    motion.maxSpm = 150
+    await nextTick()
+    await flush()
+    expect(store.scripts[0].parsed).toBe(at30)
+    expect(store.scripts[1].parsed).toBe(roll)
+    motion.maxSpm = 20
+    await nextTick()
+    expect(store.scripts[0].parsed).toBe(at30)
+
+    // The next change of a tweak reads the ceiling as it is then.
+    store.setTweaks('L0', { fillDepth: 90 })
+    expect(store.scripts[0].parsed).not.toBe(at30)
+    expect(fastestIn(store.scripts[0].parsed.actions, 300, 6300)).toBeLessThanOrEqual(2 * 20 / 60000 * 100 * 1000 + 1e-6)
+    // And so does the script loading again.
+    motion.maxSpm = 60
+    store.setScripts([file(PAUSE)])
+    const at60 = fastestIn(store.scripts[0].parsed.actions, 300, 6300)
+    expect(at60).toBeLessThanOrEqual(200 + 1e-6)
+    expect(at60).toBeGreaterThan(2 * 20 / 60000 * 100 * 1000)
   })
 
   it('plays edits through the tweaks, and caches see a new version', async () => {
