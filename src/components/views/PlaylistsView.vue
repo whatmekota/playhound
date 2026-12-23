@@ -20,6 +20,7 @@ import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiMenu from '~/components/ui/UiMenu.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { useKeptScroll } from '~/composables/useKeptScroll'
 import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
 import { effectiveMeta, formatTotal, plural, scriptBadge } from '~/lib/entryInfo'
@@ -114,19 +115,32 @@ useIntersectionObserver(sentinel, ([e]) => {
     limit.value += PAGE
 }, { rootMargin: '400px' })
 
-watch(playable, (list) => {
-  prefetchThumbs(list.slice(0, 4))
-  void ensureDurations(list.slice(0, 500))
-}, { immediate: true })
-
 // Intensity markers for the rows shown; analysis is cheap and runs in idle
 // time, and stops asking while the view is hidden.
 const shown = ref(true)
 onActivated(() => (shown.value = true))
 onDeactivated(() => (shown.value = false))
+
+// Kept alive behind another view, the rows are not asked for at all: a smart
+// playlist would otherwise be worked out again each time the library changes.
+const NO_ROWS: Row[] = []
+const NO_ENTRIES: typeof playable.value = []
+watch(() => (shown.value ? playable.value : NO_ENTRIES), (list) => {
+  prefetchThumbs(list.slice(0, 4))
+  void ensureDurations(list.slice(0, 500))
+}, { immediate: true })
 // Only while the view is on screen: kept alive behind another view, Back is not its.
 useAndroidBack(() => compact.value && detailOpen.value && shown.value, () => (detailOpen.value = false))
-watch([shownRows, shown], ([list, on]) => scripts.want('playlists', on ? list.flatMap(r => (r.entry ? [r.entry] : [])) : []), { immediate: true })
+watch(() => (shown.value ? shownRows.value : NO_ROWS), list => scripts.want('playlists', list.flatMap(r => (r.entry ? [r.entry] : []))), { immediate: true })
+
+// Both lists keep their place while the view sits behind another. The rows'
+// scroller is made anew for each playlist (and each time its page opens on a
+// phone), so it starts again from the top.
+const sideScroll = ref<HTMLElement | null>(null)
+const rowsScroll = ref<HTMLElement | null>(null)
+useKeptScroll(sideScroll)
+const rowsKept = useKeptScroll(rowsScroll)
+watch([() => `${sel.value.kind}:${sel.value.id}`, detailOpen], () => rowsKept.reset())
 
 /** Up to four pictures for the cover. */
 const cover = computed(() => playable.value.slice(0, 4).map(e => e.thumbnailUrl).filter((u): u is string => !!u))
@@ -437,7 +451,7 @@ function smartIcon(pl: SmartPlaylist) {
         </UiPopover>
       </div>
 
-      <nav class="px-2.5 pb-4 scroll-y flex-1">
+      <nav ref="sideScroll" class="px-2.5 pb-4 scroll-y flex-1">
         <div class="pl-2.5 pr-1 pt-1 flex h-8 items-center justify-between">
           <span class="eyebrow">Your playlists</span>
           <UiIconButton icon="i-carbon-add" label="New playlist" size="xs" @click="newPlaylist" />
@@ -660,7 +674,7 @@ function smartIcon(pl: SmartPlaylist) {
         </div>
 
         <!-- Entries -->
-        <div class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
+        <div ref="rowsScroll" class="scroll-y border-t border-edge flex-1" :class="compact ? 'px-2 pb-8' : 'px-6 pb-28'">
           <template v-if="rows.length">
             <TransitionGroup name="t-list" tag="div" class="pt-2 relative">
               <div
