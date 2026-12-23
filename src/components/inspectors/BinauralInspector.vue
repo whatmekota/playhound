@@ -501,7 +501,7 @@ const WAVE_B = wavePath(11)
           >
             <span class="rounded-full bg-surface-700 h-1.5 w-full block overflow-hidden">
               <span
-                class="rounded-full h-full block transition-[width] duration-500 ease-linear"
+                class="rounded-full h-full block transition-[width] ease-linear duration-500"
                 :style="{ width: `${phaseFill(ph) * 100}%`, background: PHASE_TONE[ph] }"
               />
             </span>
@@ -526,16 +526,6 @@ const WAVE_B = wavePath(11)
             </template>
             <span v-else class="hint">Evolves beat, noise and visuals through four phases.</span>
           </div>
-          <UiButton
-            v-tip="'Small random wander of the beat while a session runs'"
-            variant="ghost"
-            size="sm"
-            icon="i-carbon-chart-line-smooth"
-            :active="driftMode"
-            @click="driftMode = !driftMode"
-          >
-            Drift
-          </UiButton>
           <UiButton
             :variant="sessionActive ? 'secondary' : 'primary'"
             size="sm"
