@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { LibraryPlay } from '~/components/library/useLibraryQuery'
-import type { ThemeId } from '~/stores/themeStore'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
@@ -22,13 +21,10 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { presenceStatus, usePresenceContext, usePresenceSettings } from '~/composables/useDiscordPresence'
-import { useHideSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
-import { UI_SCALES, useUiScale } from '~/composables/useUiScale'
 import { useUpdates } from '~/composables/useUpdates'
 import { useVideoSound } from '~/composables/useVideoSound'
 import { desktop } from '~/lib/browserApi'
-import { LOGOS } from '~/lib/logos'
 import { createPartyCounter, partyOpen } from '~/lib/party'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
@@ -38,10 +34,10 @@ import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { SUBTITLE_DEFAULTS, useSubtitleStore } from '~/stores/subtitleStore'
-import { THEMES, useThemeStore } from '~/stores/themeStore'
 import { useUiStore } from '~/stores/uiStore'
 import { version } from '../../../package.json'
 import AndroidStatus from './AndroidStatus.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
 import BrandMark from './BrandMark.vue'
 import EdgeSettings from './EdgeSettings.vue'
 import ForumWriteBudget from './ForumWriteBudget.vue'
@@ -54,7 +50,6 @@ import ProxySettings from './ProxySettings.vue'
  * belong to the app as a whole.
  */
 const ui = useUiStore()
-const theme = useThemeStore()
 
 // ── Playback ────────────────────────────────────────────────────────────────
 const upNextDelay = useLocalStorage<number>(KEYS.upNextDelay.key, 5)
@@ -157,8 +152,6 @@ function setThumbsHot(on: boolean) {
   thumbsHot.value = on
   retakeScriptedThumbs(library.videos)
 }
-const uiScale = useUiScale()
-const hideSystemBars = useHideSystemBars()
 const updates = useUpdates()
 const upd = computed(() => updates.state.value)
 const updateLine = computed(() => {
@@ -180,7 +173,6 @@ const updateLine = computed(() => {
   }
   return ''
 })
-const SCALE_OPTIONS = UI_SCALES.map(s => ({ value: s as number, label: `${Math.round(s * 100)}%` }))
 
 type SectionId = 'android' | 'appearance' | 'playback' | 'controls' | 'edges' | 'startup' | 'safety' | 'privacy' | 'library' | 'network' | 'keyboard' | 'discord' | 'plugins' | 'updates' | 'about'
 const ALL_SECTIONS: { id: SectionId, label: string, icon: string }[] = [
@@ -213,13 +205,6 @@ watch([section, () => ui.settingsOpen, compact], () => {
   if (compact.value && ui.settingsOpen)
     void nextTick(() => navEl.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 })
-
-const THEME_NOTE: Record<ThemeId, string> = {
-  dark: 'Neutral black, magenta accent',
-  light: 'For daylight',
-  catppuccin: 'Mocha, soft pastels',
-  dracula: 'Purple night, pink accent',
-}
 
 // ─── Safety ──────────────────────────────────────────────────────────────────
 const IDLE_OPTIONS = [
@@ -406,120 +391,7 @@ function runSetup() {
             </h3>
 
             <!-- Appearance -->
-            <template v-if="section === 'appearance'">
-              <div class="gap-3 grid grid-cols-2" role="radiogroup" aria-label="Theme">
-                <button
-                  v-for="t in THEMES"
-                  :key="t.id"
-                  type="button"
-                  role="radio"
-                  :aria-checked="theme.current === t.id"
-                  class="group p-1.5 text-left focusable rounded-[var(--radius-lg)] flex flex-col gap-2 transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5"
-                  :class="theme.current === t.id ? 'ring-2 ring-accent shadow-[var(--shadow-md)]' : 'ring-1 ring-edge-strong hover:ring-fg/25'"
-                  @click="theme.apply(t.id)"
-                >
-                  <!-- A tiny copy of the shell, drawn in that theme's own tokens:
-                       data-theme scopes the variables to this subtree. -->
-                  <span :data-theme="t.id" class="rounded-[var(--radius-md)] bg-surface-950 flex h-[92px] w-full pointer-events-none overflow-hidden">
-                    <span class="pt-2 border-r border-edge bg-surface-900 flex shrink-0 flex-col gap-1.5 w-6 items-center">
-                      <span class="rounded-[3px] bg-accent h-2.5 w-2.5" />
-                      <span class="rounded-full bg-fg/25 h-1 w-2.5" />
-                      <span class="rounded-full bg-fg/15 h-1 w-2.5" />
-                      <span class="rounded-full bg-fg/15 h-1 w-2.5" />
-                    </span>
-                    <span class="p-2 flex flex-1 flex-col gap-1.5 min-w-0">
-                      <span class="rounded-[5px] bg-surface-800 flex-1 relative">
-                        <span class="text-accent-contrast rounded-full bg-accent center h-4 w-4 left-1/2 top-1/2 absolute -translate-x-1/2 -translate-y-1/2">
-                          <span class="i-carbon-play-filled-alt text-[8px]" />
-                        </span>
-                      </span>
-                      <span class="flex gap-1 items-center">
-                        <span class="rounded-full bg-fg/80 h-1 w-8" />
-                        <span class="rounded-full bg-fg-faint h-1 w-5" />
-                      </span>
-                      <span class="rounded-full bg-surface-700 h-1 relative overflow-hidden">
-                        <span class="rounded-full bg-accent w-2/5 inset-y-0 left-0 absolute" />
-                      </span>
-                    </span>
-                    <span class="p-1.5 border-l border-edge bg-surface-900 flex shrink-0 flex-col gap-1 w-9">
-                      <span class="rounded-[3px] bg-surface-800 h-3" />
-                      <span class="rounded-[3px] bg-accent-soft h-3" />
-                      <span class="rounded-[3px] bg-surface-800 h-3" />
-                    </span>
-                  </span>
-                  <span class="px-1.5 pb-1 flex gap-2 items-center">
-                    <span class="flex flex-1 flex-col min-w-0">
-                      <span class="text-[13px] text-fg font-medium">{{ t.label }}</span>
-                      <span class="hint truncate">{{ THEME_NOTE[t.id] }}</span>
-                    </span>
-                    <span
-                      class="text-accent-contrast rounded-full bg-accent center shrink-0 h-5 w-5 transition-all duration-200"
-                      :class="theme.current === t.id ? 'scale-100 opacity-100' : 'scale-50 opacity-0'"
-                    >
-                      <span class="i-carbon-checkmark text-[12px]" />
-                    </span>
-                  </span>
-                </button>
-              </div>
-
-              <!-- Logo: also swaps the favicon, so the browser tab follows. -->
-              <div class="flex flex-col gap-2">
-                <div class="flex gap-2 items-baseline">
-                  <span class="text-[13px] text-fg font-medium">Logo</span>
-                  <span class="hint">Shown in the sidebar, on the splash and as the tab icon</span>
-                </div>
-                <div class="gap-2 grid grid-cols-4" role="radiogroup" aria-label="Logo">
-                  <button
-                    v-for="l in LOGOS"
-                    :key="l.id"
-                    v-tip="l.note"
-                    type="button"
-                    role="radio"
-                    :aria-checked="theme.logo === l.id"
-                    :aria-label="l.label"
-                    class="group p-2 focusable rounded-[var(--radius-lg)] flex flex-col gap-1.5 transition-[box-shadow,transform] duration-200 items-center hover:-translate-y-0.5"
-                    :class="theme.logo === l.id ? 'ring-2 ring-accent shadow-[var(--shadow-md)] bg-accent-soft' : 'ring-1 ring-edge-strong hover:ring-fg/25'"
-                    @click="theme.setLogo(l.id)"
-                  >
-                    <BrandMark :logo="l.id" :tongue="theme.logoTongue" :size="52" class="transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-105" />
-                    <span class="text-[12px] font-medium" :class="theme.logo === l.id ? 'text-fg' : 'text-fg-muted'">{{ l.label }}</span>
-                  </button>
-                </div>
-                <div class="mt-1 px-4 py-3 card">
-                  <UiSwitch
-                    :model-value="theme.logoTongue"
-                    label="Tongue out"
-                    hint="The same grin, with the tongue hanging out"
-                    @update:model-value="theme.setLogoTongue"
-                  />
-                </div>
-              </div>
-
-              <div class="px-4 py-3 card">
-                <UiSwitch v-model="ui.navExpanded" label="Sidebar labels" hint="Show view names next to the icons in the left bar" />
-              </div>
-
-              <div class="px-4 py-3 card flex flex-col gap-3">
-                <UiField
-                  label="Interface size"
-                  :hint="isAndroidApp
-                    ? 'Everything larger, easier to read and to tap. On a small screen, a larger size can switch to the phone layout.'
-                    : uiScale.supported
-                      ? `Everything larger, for a big screen far away. ${MOD_KEY} + = and ${MOD_KEY} + − change it too, ${MOD_KEY} + 0 goes back.`
-                      : `In a browser, use its own zoom: ${MOD_KEY} + = and ${MOD_KEY} + −, ${MOD_KEY} + 0 to go back. The desktop app has it here.`"
-                >
-                  <UiSegmented v-if="uiScale.supported" v-model="uiScale.scale.value" :options="SCALE_OPTIONS" size="xs" />
-                </UiField>
-              </div>
-
-              <div v-if="isAndroidApp" class="px-4 py-3 card">
-                <UiSwitch
-                  v-model="hideSystemBars"
-                  label="Hide the status and navigation bars"
-                  hint="Use the whole screen. Swipe in from the edge to show them for a moment."
-                />
-              </div>
-            </template>
+            <AppearanceSettings v-if="section === 'appearance'" />
 
             <!-- Playback -->
             <template v-else-if="section === 'playback'">
