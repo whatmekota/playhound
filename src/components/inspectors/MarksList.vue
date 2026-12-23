@@ -230,7 +230,7 @@ function openMenu(e: MouseEvent, r: MarkRow<VideoEntry>) {
           <span v-tip="r.state === 'ready' ? `Plays from ${formatTime(r.startAt)}` : undefined" class="time num">{{ formatTime(r.mark.at) }}</span>
           <!-- A phone has no hover: there one menu button stays, the rest is in the menu. -->
           <UiIconButton v-if="compact || isTouchOnly" icon="i-carbon-overflow-menu-vertical" label="More" :size="compact ? 'lg' : 'sm'" @click.stop="openMenu($event, r)" />
-          <span v-else class="opacity-0 flex shrink-0 gap-0.5 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <span v-else class="reveal flex shrink-0 gap-0.5">
             <UiIconButton
               :icon="isBookmarked(r) ? 'i-carbon-bookmark-filled' : 'i-carbon-bookmark-add'"
               :label="isBookmarked(r) ? 'Bookmarked' : 'Bookmark it'"

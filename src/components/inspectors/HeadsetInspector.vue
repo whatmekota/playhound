@@ -22,12 +22,11 @@ const codeShown = computed(() => (s.value?.code ? `${s.value.code.slice(0, 3)} $
 
 type Tone = 'off' | 'warn' | 'info' | 'ok'
 const state = computed<{ tone: Tone, label: string, detail: string }>(() => {
-  if (!xr.available)
-    return { tone: 'off', label: 'Desktop app only', detail: 'The headset connects to the playhound app on your computer' }
-  if (s.value?.error)
-    return { tone: 'warn', label: 'Could not start', detail: s.value.error }
-  if (!s.value?.on)
-    return { tone: 'off', label: 'Off', detail: 'Turn on to watch in a headset' }
+  // Not there and off are said by the empty state alone; the status card comes with On.
+  if (!xr.available || !s.value?.on)
+    return { tone: 'off', label: 'Off', detail: '' }
+  if (s.value.error)
+    return { tone: 'warn', label: 'Something went wrong', detail: s.value.error }
   if (following.value)
     return { tone: 'ok', label: 'Playing in the headset', detail: following.value }
   if (s.value.headsets)
@@ -79,42 +78,46 @@ const STEPS = [
 
 <template>
   <UiPanel>
-    <!-- ─── Hero ──────────────────────────────────────────────────────────── -->
-    <section class="p-3 card flex gap-3 items-center">
-      <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors duration-300 relative" :class="TILE[state.tone]">
-        <span class="i-carbon-augmented-reality text-[21px]" />
-        <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5" :class="DOT[state.tone]" />
-      </div>
-      <div class="flex-1 min-w-0">
-        <Transition name="t-fade" mode="out-in">
-          <p :key="state.label" class="text-[14px] text-fg tracking-[-0.01em] font-semibold truncate">
-            {{ state.label }}
-          </p>
-        </Transition>
-        <p class="hint truncate">
-          {{ state.detail }}
-        </p>
-      </div>
-      <UiSwitch v-if="xr.available" v-model="on" aria-label="Headset player" />
-    </section>
-
+    <!-- Each state is said once: off (or not there) by the empty state, the rest by the status card. -->
     <Transition name="t-fade" mode="out-in">
-      <UiEmpty
-        v-if="!s?.on"
-        key="off"
-        icon="i-carbon-augmented-reality"
-        size="sm"
-        title="Watch in a VR headset"
-        :description="xr.available
-          ? 'Your library in the headset\'s browser, VR videos in 3D, and the device on this computer following along, with everything it does here: latency, tweaks, intensity, edges and panic.'
-          : 'This needs the playhound app on your computer: the headset connects to it over your network.'"
-      >
-        <UiButton v-if="xr.available" variant="primary" icon="i-carbon-power" @click="on = true">
-          Turn on
-        </UiButton>
-      </UiEmpty>
+      <div v-if="!s?.on" key="off" class="flex flex-col gap-2.5">
+        <UiCallout v-if="s?.error" tone="warn" title="Could not start">
+          <span class="break-words">{{ s.error }}</span>
+        </UiCallout>
+        <UiEmpty
+          icon="i-carbon-augmented-reality"
+          size="sm"
+          title="Watch in a VR headset"
+          :description="xr.available
+            ? 'Your library in the headset\'s browser, VR videos in 3D, and the device on this computer following along, with everything it does here: latency, tweaks, intensity, edges and panic.'
+            : 'This needs the playhound app on your computer: the headset connects to it over your network.'"
+        >
+          <UiButton v-if="xr.available" variant="primary" icon="i-carbon-power" @click="on = true">
+            {{ s?.error ? 'Try again' : 'Turn on' }}
+          </UiButton>
+        </UiEmpty>
+      </div>
 
       <div v-else key="on" class="flex flex-col gap-2.5">
+        <!-- ─── Hero ────────────────────────────────────────────────────── -->
+        <section class="p-3 card flex gap-3 items-center">
+          <div class="rounded-[var(--radius-md)] center shrink-0 h-11 w-11 transition-colors relative duration-300" :class="TILE[state.tone]">
+            <span class="i-carbon-augmented-reality text-[21px]" />
+            <span class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5" :class="DOT[state.tone]" />
+          </div>
+          <div class="flex-1 min-w-0">
+            <Transition name="t-fade" mode="out-in">
+              <p :key="state.label" class="text-[14px] text-fg tracking-[-0.01em] font-semibold truncate">
+                {{ state.label }}
+              </p>
+            </Transition>
+            <p class="hint break-words">
+              {{ state.detail }}
+            </p>
+          </div>
+          <UiSwitch v-model="on" aria-label="Headset player" />
+        </section>
+
         <!-- ─── Pairing ─────────────────────────────────────────────────── -->
         <UiSection title="Connect the headset" icon="i-carbon-link">
           <div class="label">

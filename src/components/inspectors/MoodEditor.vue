@@ -4,7 +4,7 @@ import type { MoodStyle } from '~/lib/sessionMoods'
 import { computed, ref, watch } from 'vue'
 import { useSessionMood } from '~/composables/useSessionMood'
 import { lerp } from '~/lib/motionMath'
-import { CUSTOM_MOOD_ICONS, DEFAULT_BUILD, MOOD_LIMITS, MOOD_NAME_MAX, MOOD_SHAPES } from '~/lib/sessionMoods'
+import { CUSTOM_MOOD_ICONS, DEFAULT_BUILD, MOOD_LIMITS, MOOD_NAME_MAX, MOOD_SHAPES, PLAIN_STYLE } from '~/lib/sessionMoods'
 import { useMotionStore } from '~/stores/motionStore'
 
 /**
@@ -132,10 +132,10 @@ function setBuild(on: boolean) {
         Within your own range (Session mapping): change that and every mood follows. As the session builds, it climbs from the first to the second.
       </p>
       <div class="gap-x-3 gap-y-2 grid grid-cols-2">
-        <UiSlider :model-value="style.speed[0]" label="Slowest" :format="spmAt" @update:model-value="setEnd('speed', 0, $event)" />
-        <UiSlider :model-value="style.speed[1]" label="Fastest" :format="spmAt" @update:model-value="setEnd('speed', 1, $event)" />
-        <UiSlider :model-value="style.depth[0]" label="Shallowest" :format="depthAt" @update:model-value="setEnd('depth', 0, $event)" />
-        <UiSlider :model-value="style.depth[1]" label="Deepest" :format="depthAt" @update:model-value="setEnd('depth', 1, $event)" />
+        <UiSlider :model-value="style.speed[0]" label="Slowest" :format="spmAt" :reset="PLAIN_STYLE.speed[0]" @update:model-value="setEnd('speed', 0, $event)" />
+        <UiSlider :model-value="style.speed[1]" label="Fastest" :format="spmAt" :reset="PLAIN_STYLE.speed[1]" @update:model-value="setEnd('speed', 1, $event)" />
+        <UiSlider :model-value="style.depth[0]" label="Shallowest" :format="depthAt" :reset="PLAIN_STYLE.depth[0]" @update:model-value="setEnd('depth', 0, $event)" />
+        <UiSlider :model-value="style.depth[1]" label="Deepest" :format="depthAt" :reset="PLAIN_STYLE.depth[1]" @update:model-value="setEnd('depth', 1, $event)" />
       </div>
       <UiSlider
         :model-value="climb"
@@ -160,12 +160,12 @@ function setBuild(on: boolean) {
         It keeps one way of stroking for a while, then changes to another.
       </p>
       <div class="gap-x-3 gap-y-2 grid grid-cols-2">
-        <UiSlider :model-value="style.every[0]" label="Shortest move" :min="MOOD_LIMITS.every[0]" :max="MOOD_LIMITS.every[1]" :step="1" :format="sec" @update:model-value="setEnd('every', 0, $event)" />
-        <UiSlider :model-value="style.every[1]" label="Longest move" :min="MOOD_LIMITS.every[0]" :max="MOOD_LIMITS.every[1]" :step="1" :format="sec" @update:model-value="setEnd('every', 1, $event)" />
-        <UiSlider v-tip="'How different the next move is: faster or slower, deeper or shallower'" :model-value="style.swing" label="Each change" :min="MOOD_LIMITS.swing[0]" :max="MOOD_LIMITS.swing[1]" :format="pct" @update:model-value="set('swing', $event)" />
-        <UiSlider v-tip="'Seconds to slide from one move into the next'" :model-value="style.glide" label="Glide" :min="MOOD_LIMITS.glide[0]" :max="MOOD_LIMITS.glide[1]" :step="0.5" :format="sec" @update:model-value="set('glide', $event)" />
-        <UiSlider v-tip="'A slow swell in speed within a move, so a steady stretch breathes'" :model-value="style.sway" label="Sway" :min="MOOD_LIMITS.sway[0]" :max="MOOD_LIMITS.sway[1]" :format="pct" @update:model-value="set('sway', $event)" />
-        <UiSlider v-tip="'How far the stroke moves up or down the axis from one move to the next'" :model-value="style.wander" label="Wander" :min="MOOD_LIMITS.wander[0]" :max="MOOD_LIMITS.wander[1]" :format="pct" @update:model-value="set('wander', $event)" />
+        <UiSlider :model-value="style.every[0]" label="Shortest move" :min="MOOD_LIMITS.every[0]" :max="MOOD_LIMITS.every[1]" :step="1" :format="sec" :reset="PLAIN_STYLE.every[0]" @update:model-value="setEnd('every', 0, $event)" />
+        <UiSlider :model-value="style.every[1]" label="Longest move" :min="MOOD_LIMITS.every[0]" :max="MOOD_LIMITS.every[1]" :step="1" :format="sec" :reset="PLAIN_STYLE.every[1]" @update:model-value="setEnd('every', 1, $event)" />
+        <UiSlider hint="How different the next move is: faster or slower, deeper or shallower" :model-value="style.swing" label="Each change" :min="MOOD_LIMITS.swing[0]" :max="MOOD_LIMITS.swing[1]" :format="pct" :reset="PLAIN_STYLE.swing" @update:model-value="set('swing', $event)" />
+        <UiSlider hint="Seconds to slide from one move into the next" :model-value="style.glide" label="Glide" :min="MOOD_LIMITS.glide[0]" :max="MOOD_LIMITS.glide[1]" :step="0.5" :format="sec" :reset="PLAIN_STYLE.glide" @update:model-value="set('glide', $event)" />
+        <UiSlider hint="A slow swell in speed within a move, so a steady stretch breathes" :model-value="style.sway" label="Sway" :min="MOOD_LIMITS.sway[0]" :max="MOOD_LIMITS.sway[1]" :format="pct" :reset="PLAIN_STYLE.sway" @update:model-value="set('sway', $event)" />
+        <UiSlider hint="How far the stroke moves up or down the axis from one move to the next" :model-value="style.wander" label="Wander" :min="MOOD_LIMITS.wander[0]" :max="MOOD_LIMITS.wander[1]" :format="pct" :reset="PLAIN_STYLE.wander" @update:model-value="set('wander', $event)" />
       </div>
       <div class="flex flex-col gap-1.5">
         <span class="label">Stroke shapes</span>
@@ -195,15 +195,17 @@ function setBuild(on: boolean) {
       <p class="hint -mt-1">
         How often, after a move: a pause, quick short strokes at the tip, or a fast, deep burst.
       </p>
-      <div class="gap-x-3 gap-y-2 grid grid-cols-3">
-        <UiSlider :model-value="style.pause" label="Pauses" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" @update:model-value="set('pause', $event)" />
-        <UiSlider :model-value="style.tease" label="Teases" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" @update:model-value="set('tease', $event)" />
-        <UiSlider :model-value="style.burst" label="Bursts" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" @update:model-value="set('burst', $event)" />
+      <div class="gap-x-3 gap-y-2 grid grid-cols-2">
+        <UiSlider :model-value="style.pause" label="Pauses" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" :reset="PLAIN_STYLE.pause" @update:model-value="set('pause', $event)" />
+        <UiSlider :model-value="style.tease" label="Teases" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" :reset="PLAIN_STYLE.tease" @update:model-value="set('tease', $event)" />
+        <UiSlider :model-value="style.burst" label="Bursts" :min="MOOD_LIMITS.chance[0]" :max="MOOD_LIMITS.chance[1]" :format="pct" :reset="PLAIN_STYLE.burst" @update:model-value="set('burst', $event)" />
       </div>
-      <div v-if="style.pause > 0" class="gap-x-3 gap-y-2 grid grid-cols-2">
-        <UiSlider :model-value="style.pauseSec[0]" label="Shortest pause" :min="MOOD_LIMITS.pauseSec[0]" :max="MOOD_LIMITS.pauseSec[1]" :step="0.5" :format="sec" @update:model-value="setEnd('pauseSec', 0, $event)" />
-        <UiSlider :model-value="style.pauseSec[1]" label="Longest pause" :min="MOOD_LIMITS.pauseSec[0]" :max="MOOD_LIMITS.pauseSec[1]" :step="0.5" :format="sec" @update:model-value="setEnd('pauseSec', 1, $event)" />
-      </div>
+      <UiCollapse :open="style.pause > 0">
+        <div class="gap-x-3 gap-y-2 grid grid-cols-2">
+          <UiSlider :model-value="style.pauseSec[0]" label="Shortest pause" :min="MOOD_LIMITS.pauseSec[0]" :max="MOOD_LIMITS.pauseSec[1]" :step="0.5" :format="sec" :reset="PLAIN_STYLE.pauseSec[0]" @update:model-value="setEnd('pauseSec', 0, $event)" />
+          <UiSlider :model-value="style.pauseSec[1]" label="Longest pause" :min="MOOD_LIMITS.pauseSec[0]" :max="MOOD_LIMITS.pauseSec[1]" :step="0.5" :format="sec" :reset="PLAIN_STYLE.pauseSec[1]" @update:model-value="setEnd('pauseSec', 1, $event)" />
+        </div>
+      </UiCollapse>
       <UiSwitch
         :model-value="!!style.build"
         size="sm"
@@ -212,8 +214,8 @@ function setBuild(on: boolean) {
         @update:model-value="setBuild"
       />
       <div v-if="style.build" class="gap-x-3 gap-y-2 grid grid-cols-2">
-        <UiSlider :model-value="style.build[0]" label="Shortest climb" :min="MOOD_LIMITS.build[0]" :max="MOOD_LIMITS.build[1]" :step="5" :format="sec" @update:model-value="setEnd('build', 0, $event)" />
-        <UiSlider :model-value="style.build[1]" label="Longest climb" :min="MOOD_LIMITS.build[0]" :max="MOOD_LIMITS.build[1]" :step="5" :format="sec" @update:model-value="setEnd('build', 1, $event)" />
+        <UiSlider :model-value="style.build[0]" label="Shortest climb" :min="MOOD_LIMITS.build[0]" :max="MOOD_LIMITS.build[1]" :step="5" :format="sec" :reset="DEFAULT_BUILD[0]" @update:model-value="setEnd('build', 0, $event)" />
+        <UiSlider :model-value="style.build[1]" label="Longest climb" :min="MOOD_LIMITS.build[0]" :max="MOOD_LIMITS.build[1]" :step="5" :format="sec" :reset="DEFAULT_BUILD[1]" @update:model-value="setEnd('build', 1, $event)" />
       </div>
     </div>
 

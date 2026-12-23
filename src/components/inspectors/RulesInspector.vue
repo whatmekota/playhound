@@ -16,11 +16,15 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useRules } from '~/composables/useRules'
+import { useSectionOpen } from '~/composables/useSectionOpen'
+import { toast } from '~/composables/useToast'
 import { MAX_LINE_DROP } from '~/lib/heartRate'
 import {
   ACTIONS,
   cloneRule,
   CONDITIONS,
+  DEFAULT_COOLDOWN_SEC,
+  DEFAULT_MAX_PER_MINUTE,
   describeRule,
   kindRange,
   MAX_ACTIONS,
@@ -36,16 +40,27 @@ import {
 } from '~/lib/rules'
 import { KEEP_LONGER_SEC } from '~/stores/programmeStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { keepRowId, rowId } from './rowIds'
 import RuleParamField from './RuleParamField.vue'
 
 const { config, log, firedCount, lastFired, live, paused, tryRule, clearLog } = useRules()
 
 const rules = computed(() => config.value.rules)
+
+const limitsOpen = useSectionOpen('rules', 'limits', true)
+const logOpen = useSectionOpen('rules', 'log', true)
 const onCount = computed(() => rules.value.filter(r => r.enabled).length)
 
 // A clock for "2m ago"; slow, nothing here needs to be exact.
 const now = ref(Date.now())
 useIntervalFn(() => (now.value = Date.now()), 10_000)
+
+/**
+ * A rule that fired a moment ago gets a ring that fades. Read while rendering, which a firing
+ * causes; a rule that fired long before the panel opened does not flash when it does.
+ */
+const FIRED_SHOWS_MS = 1500
+const justFired = (id: string) => Date.now() - (lastFired.value[id] ?? 0) < FIRED_SHOWS_MS
 
 function ago(ts: number | undefined): string {
   if (!ts)
@@ -116,10 +131,10 @@ function setTrigger(r: Rule, kind: TriggerKind) {
   r.trigger = { kind, ...paramsFor(triggerDef(kind)) } as Trigger
 }
 function setCondition(r: Rule, i: number, kind: ConditionKind) {
-  r.conditions[i] = { kind, ...paramsFor(conditionDef(kind)) } as Condition
+  r.conditions[i] = keepRowId(r.conditions[i], { kind, ...paramsFor(conditionDef(kind)) } as Condition)
 }
 function setAction(r: Rule, i: number, kind: ActionKind) {
-  r.actions[i] = { kind, ...paramsFor(actionDef(kind)) } as RuleAction
+  r.actions[i] = keepRowId(r.actions[i], { kind, ...paramsFor(actionDef(kind)) } as RuleAction)
 }
 
 function patch(target: RuleParams, p: RuleParams) {
@@ -165,9 +180,34 @@ function duplicate(r: Rule) {
 }
 
 function remove(r: Rule) {
+  const idx = config.value.rules.findIndex(x => x.id === r.id)
+  if (idx < 0)
+    return
+  const wasOpen = openId.value === r.id
   config.value.rules = config.value.rules.filter(x => x.id !== r.id)
-  if (openId.value === r.id)
+  if (wasOpen)
     openId.value = null
+  toast(`Deleted "${r.name}"`, {
+    icon: 'i-carbon-trash-can',
+    key: 'rule-delete',
+    duration: 6000,
+    action: {
+      label: 'Undo',
+      // Back where it was, as it was: the same id, so what it fired stays with it.
+      run: () => {
+        const list = config.value.rules
+        if (list.length >= MAX_RULES) {
+          toast.warn(`No room: ${MAX_RULES} rules at most`, { key: 'rule-delete' })
+          return
+        }
+        // A starter added back meanwhile has taken the id: the restored one gets a new one.
+        const back = list.some(x => x.id === r.id) ? { ...r, id: ruleId() } : r
+        list.splice(Math.min(idx, list.length), 0, back)
+        if (wasOpen)
+          openId.value = back.id
+      },
+    },
+  })
 }
 
 function move(r: Rule, d: -1 | 1) {
@@ -318,9 +358,10 @@ const triggerHint = computed(() => (r: Rule) => {
         <div
           v-for="(r, i) in rules"
           :key="r.id"
-          class="well flex flex-col"
-          :class="r.enabled ? '' : 'opacity-85'"
+          class="well flex flex-col relative"
+          :class="r.enabled ? '' : 'opacity-75'"
         >
+          <span v-if="justFired(r.id)" :key="lastFired[r.id]" class="rule-fired" aria-hidden="true" />
           <div class="py-2 pl-2.5 pr-1 flex gap-2.5 items-start">
             <UiSwitch v-model="r.enabled" size="sm" class="mt-0.5" :aria-label="`${r.name} on or off`" />
             <button
@@ -329,9 +370,9 @@ const triggerHint = computed(() => (r: Rule) => {
               :aria-expanded="openId === r.id"
               @click="openId = openId === r.id ? null : r.id"
             >
-              <span class="text-[12.5px] font-medium flex gap-1.5 items-center" :class="r.enabled ? 'text-fg' : 'text-fg-muted'">
-                <span :class="TRIGGERS.find(t => t.kind === r.trigger.kind)?.icon" class="text-[13px] text-fg-faint shrink-0" />
-                <span class="truncate">{{ r.name }}</span>
+              <span class="text-[12.5px] leading-snug font-medium flex gap-1.5 items-start" :class="r.enabled ? 'text-fg' : 'text-fg-muted'">
+                <span :class="TRIGGERS.find(t => t.kind === r.trigger.kind)?.icon" class="text-[13px] text-fg-faint mt-0.5 shrink-0" />
+                <span class="min-w-0 break-words">{{ r.name }}</span>
               </span>
               <span class="text-[11px] text-fg-faint leading-snug">{{ describeRule(r, live) }}</span>
               <span v-if="lastFired[r.id]" class="text-[10.5px] text-accent-300 num">fired {{ ago(lastFired[r.id]) }}</span>
@@ -382,18 +423,20 @@ const triggerHint = computed(() => (r: Rule) => {
                     <p v-if="!r.conditions.length" class="hint">
                       Always. Add conditions and all of them must hold.
                     </p>
-                    <div v-for="(c, ci) in r.conditions" :key="ci" class="flex flex-col gap-1">
-                      <div class="flex gap-1.5 items-center">
-                        <UiSelect :model-value="c.kind" :options="conditionOptions(c.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
-                        <RuleParamField :item="c" :param="conditionDef(c.kind).param" :range="kindRange(conditionDef(c.kind))" @update="patch(c, $event)" />
-                        <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
+                    <TransitionGroup v-if="r.conditions.length" tag="div" name="t-list" class="flex flex-col gap-1.5 relative">
+                      <div v-for="(c, ci) in r.conditions" :key="rowId(c)" class="flex flex-col gap-1">
+                        <div class="flex gap-1.5 items-center">
+                          <UiSelect :model-value="c.kind" :options="conditionOptions(c.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setCondition(r, ci, $event)" />
+                          <RuleParamField :item="c" :param="conditionDef(c.kind).param" :range="kindRange(conditionDef(c.kind))" @update="patch(c, $event)" />
+                          <UiIconButton icon="i-carbon-close" label="Remove condition" size="xs" @click="r.conditions.splice(ci, 1)" />
+                        </div>
+                        <div v-if="conditionDef(c.kind).lowers && (control.settings.enabled || c.lower)" class="pr-7 flex gap-1.5 items-center">
+                          <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
+                          <UiInput :model-value="c.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(c, $event)" />
+                          <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
+                        </div>
                       </div>
-                      <div v-if="conditionDef(c.kind).lowers && (control.settings.enabled || c.lower)" class="pr-7 flex gap-1.5 items-center">
-                        <span class="text-[11.5px] text-fg-muted flex-1 min-w-0">After each edge, lower it by</span>
-                        <UiInput :model-value="c.lower ?? 0" type="number" size="sm" class="num w-14" @update:model-value="setLower(c, $event)" />
-                        <span class="text-[11px] text-fg-faint shrink-0">bpm</span>
-                      </div>
-                    </div>
+                    </TransitionGroup>
                     <p v-if="lowers(r)" class="hint">
                       {{ lowerHint }}
                     </p>
@@ -410,16 +453,18 @@ const triggerHint = computed(() => (r: Rule) => {
                     <p v-if="!r.actions.length" class="hint text-warn">
                       Nothing yet: a rule needs at least one action to fire.
                     </p>
-                    <div v-for="(a, ai) in r.actions" :key="ai" class="flex flex-col gap-1">
-                      <div class="flex gap-1.5 items-center">
-                        <UiSelect :model-value="a.kind" :options="actionOptions(a.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
-                        <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" :range="kindRange(actionDef(a.kind))" @update="patch(a, $event)" />
-                        <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
+                    <TransitionGroup v-if="r.actions.length" tag="div" name="t-list" class="flex flex-col gap-1.5 relative">
+                      <div v-for="(a, ai) in r.actions" :key="rowId(a)" class="flex flex-col gap-1">
+                        <div class="flex gap-1.5 items-center">
+                          <UiSelect :model-value="a.kind" :options="actionOptions(a.kind)" size="sm" class="flex-1 min-w-0" @update:model-value="setAction(r, ai, $event)" />
+                          <RuleParamField v-if="!WIDE.has(actionDef(a.kind).param)" :item="a" :param="actionDef(a.kind).param" :range="kindRange(actionDef(a.kind))" @update="patch(a, $event)" />
+                          <UiIconButton icon="i-carbon-close" label="Remove action" size="xs" @click="r.actions.splice(ai, 1)" />
+                        </div>
+                        <div v-if="WIDE.has(actionDef(a.kind).param)" class="pr-7 flex">
+                          <RuleParamField :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
+                        </div>
                       </div>
-                      <div v-if="WIDE.has(actionDef(a.kind).param)" class="pr-7 flex">
-                        <RuleParamField :item="a" :param="actionDef(a.kind).param" @update="patch(a, $event)" />
-                      </div>
-                    </div>
+                    </TransitionGroup>
                     <p v-for="h in actionHints(r)" :key="h" class="hint">
                       {{ h }}
                     </p>
@@ -431,14 +476,18 @@ const triggerHint = computed(() => (r: Rule) => {
                     :min="MIN_COOLDOWN_SEC"
                     :max="600"
                     :step="5"
+                    :reset="DEFAULT_COOLDOWN_SEC"
                     :format="cooldownFormat"
                     hint="The shortest time between two firings of this rule."
                   />
 
                   <div class="flex gap-2 justify-end">
-                    <UiButton size="xs" variant="ghost" icon="i-carbon-play" :disabled="!r.actions.length || paused" @click="tryRule(r.id)">
-                      Try it now
-                    </UiButton>
+                    <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+                    <span v-tip="paused ? 'Rules are paused by panic. Resume first.' : !r.actions.length ? 'Add an action first' : undefined" class="inline-flex">
+                      <UiButton size="xs" variant="ghost" icon="i-carbon-play" :disabled="!r.actions.length || paused" @click="tryRule(r.id)">
+                        Try it now
+                      </UiButton>
+                    </span>
                     <UiButton size="xs" variant="subtle" icon="i-carbon-checkmark" @click="openId = null">
                       Done
                     </UiButton>
@@ -456,19 +505,20 @@ const triggerHint = computed(() => (r: Rule) => {
     </UiSection>
 
     <!-- ─── Limits ─────────────────────────────────────────────────────────── -->
-    <UiSection title="Limits" icon="i-carbon-meter" :summary="`${config.maxPerMinute} a minute`" collapsible>
+    <UiSection v-model:open="limitsOpen" title="Limits" icon="i-carbon-meter" :summary="`${config.maxPerMinute} a minute`" collapsible>
       <UiSlider
         v-model="config.maxPerMinute"
         label="Most firings a minute"
         :min="1"
         :max="MAX_PER_MINUTE_LIMIT"
         :step="1"
+        :reset="DEFAULT_MAX_PER_MINUTE"
         hint="Across all rules together, so two rules that set each other off cannot run away. Each rule also waits out its own cooldown, and never answers what it caused itself."
       />
     </UiSection>
 
     <!-- ─── Log ────────────────────────────────────────────────────────────── -->
-    <UiSection title="What fired" icon="i-carbon-catalog" :summary="log.length ? `last ${log.length}` : 'nothing yet'" collapsible>
+    <UiSection v-model:open="logOpen" title="What fired" icon="i-carbon-catalog" :summary="log.length ? `last ${log.length}` : 'nothing yet'" collapsible>
       <template v-if="log.length" #actions>
         <UiButton size="xs" variant="ghost" icon="i-carbon-erase" @click="clearLog">
           Clear
@@ -496,3 +546,24 @@ const triggerHint = computed(() => (r: Rule) => {
     </UiSection>
   </UiPanel>
 </template>
+
+<style scoped>
+/* One ring around a rule as it fires, fading out; opacity only. */
+.rule-fired {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: rule-fired calc(var(--dur-slow) * 3) var(--ease-out);
+}
+@keyframes rule-fired {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+</style>

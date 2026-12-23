@@ -4,9 +4,11 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Transport } from '~/composables/useDeviceConnect'
 import type { VibeCurve, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import type { AxisConfig, DevicePreset } from '~/stores/deviceStore'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
+import DeviceLastCommand from '~/components/device/DeviceLastCommand.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
@@ -19,6 +21,7 @@ import { useHandy } from '~/composables/useHandy'
 import { useHeartRate } from '~/composables/useHeartRate'
 import { useHeartSteer } from '~/composables/useHeartSteer'
 import { useOfsServer } from '~/composables/useOfsServer'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { useSettings } from '~/composables/useSettings'
 import { axisOutput, useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
@@ -41,11 +44,6 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useStatsStore } from '~/stores/statsStore'
 import { useUiStore } from '~/stores/uiStore'
 
-// Device config is read from storage once per page load. The inspector can be
-// unmounted and remounted by the drawer's KeepAlive; reloading then would
-// throw away nothing, but there is no reason to do it either.
-let hydrated = false
-
 const device = useDeviceStore()
 const ui = useUiStore()
 const bp = useButtplug()
@@ -53,7 +51,7 @@ const handy = useHandy()
 const { homeAllAxes } = useTCode()
 const net = useTCodeNet()
 const ofs = useOfsServer()
-const { save, load, downloadGoon, importGoon } = useSettings()
+const { downloadGoon, importGoon } = useSettings()
 const conn = useDeviceConnect()
 const {
   transport,
@@ -80,27 +78,9 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 const MIN_SPAN = 0.05
 
 // ─── Persistence ──────────────────────────────────────────────────────────────
-onMounted(() => {
-  if (!hydrated) {
-    load()
-    hydrated = true
-  }
-})
-
-// Every edit used to call save() by hand, and the ones that forgot were lost
-// on reload. Watching the serialised form catches all of them.
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(() => device.serialize(), () => {
-  if (saveTimer)
-    clearTimeout(saveTimer)
-  saveTimer = setTimeout(save, 250)
-}, { deep: true })
-onBeforeUnmount(() => {
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    save()
-  }
-})
+// The device config is loaded at startup and saved on every change by the page itself
+// (pages/index.vue), whatever panel is open: this panel no longer does either. It used to be
+// the only thing that saved, so a change made while it was closed was lost.
 
 // ─── Transport ────────────────────────────────────────────────────────────────
 // Connecting, the status line and the test stroke are useDeviceConnect's,
@@ -339,7 +319,8 @@ function setVibeMax(d: ButtplugClientDevice, v: number) {
 // ─── Heart rate ───────────────────────────────────────────────────────────────
 const hr = useHeartRate()
 const heart = hr.heartRate
-const heartOpen = ref(heart.status === 'connected' || heart.status === 'reconnecting' || !!hr.savedDevice.value)
+// Open by itself while a monitor is connected or remembered, until the user folds or opens it.
+const heartOpen = useSectionOpen('device', 'heart', () => heart.status === 'connected' || heart.status === 'reconnecting' || !!hr.savedDevice.value)
 const amazfitOpen = ref(false)
 const heartBusy = computed(() => heart.status === 'connecting')
 const heartLinked = computed(() => heart.status === 'connected' || heart.status === 'reconnecting')
@@ -542,8 +523,25 @@ const steerGraph = computed(() => {
 // The status line and its tones are useDeviceConnect's.
 const live = computed(() => status.value.tone === 'ok' || status.value.tone === 'info')
 
+/** Which links are up, whatever tab is being looked at: each gets a dot on its segment. */
+const linksUp = computed(() => TRANSPORTS.value.map(t => t.value === 'serial'
+  ? device.serialUp || net.status.value !== 'idle'
+  : t.value === 'buttplug'
+    ? bp.connected.value
+    : t.value === 'handy' ? handy.connected.value : ofs.state.value.players.length > 0))
+
+// The moment a link comes up or is lost: one ring around the tile, or one short shake.
+// Only on a change seen here, never for the state the panel opens in.
+const moment = ref<{ kind: 'up' | 'lost', n: number } | null>(null)
+watch(() => status.value.tone, (tone, was) => {
+  if (tone === 'ok' && was !== 'ok')
+    moment.value = { kind: 'up', n: (moment.value?.n ?? 0) + 1 }
+  else if (tone === 'danger' && was !== 'danger')
+    moment.value = { kind: 'lost', n: (moment.value?.n ?? 0) + 1 }
+})
+
 // ─── Axes ─────────────────────────────────────────────────────────────────────
-const axesOpen = ref(true)
+const axesOpen = useSectionOpen('device', 'axes', true)
 const expanded = ref<string | null>(null)
 function toggleAxis(ch: string) {
   expanded.value = expanded.value === ch ? null : ch
@@ -586,11 +584,17 @@ async function home() {
 // Live markers are written straight to the DOM on each frame: re-rendering the
 // list through Vue sixty times a second would cost more than the device does.
 const markers = new Map<string, HTMLElement>()
+/** Where each marker was last put: a move under a thousandth of the track is not written. */
+const written: Record<string, number> = {}
 function markerRef(ch: string, el: unknown) {
-  if (el instanceof HTMLElement)
+  if (el instanceof HTMLElement) {
+    if (markers.get(ch) !== el)
+      delete written[ch]
     markers.set(ch, el)
-  else
+  }
+  else {
     markers.delete(ch)
+  }
 }
 const shown: Record<string, number> = {}
 let raf: number | null = null
@@ -605,7 +609,12 @@ function frame() {
     const cur = shown[ch] ?? target
     const next = cur + (target - cur) * 0.3
     shown[ch] = next
-    el.style.left = `${next * 100}%`
+    // By transform, which costs no layout: the element is as wide as the track, so its own
+    // width is the track's and a percentage moves the tick along it.
+    if (Math.abs(next - (written[ch] ?? -1)) < 0.001)
+      continue
+    written[ch] = next
+    el.style.transform = `translateX(${(next * 100).toFixed(2)}%)`
   }
   raf = requestPaint(frame)
 }
@@ -626,7 +635,7 @@ onBeforeUnmount(stopFrames)
 // ─── Latency ──────────────────────────────────────────────────────────────────
 // Rarely needed, so it sits closed and only says what it is set to.
 const latency = useDeviceLatency()
-const latencyOpen = ref(false)
+const latencyOpen = useSectionOpen('device', 'latency', false)
 const latencySummary = computed(() => {
   const device = latency.value ? `${latency.value > 0 ? '+' : '−'}${Math.abs(latency.value)} ms` : ''
   const ears = headphoneDelayMs() ? `headphones ${headphoneDelayMs()} ms` : ''
@@ -634,7 +643,7 @@ const latencySummary = computed(() => {
 })
 
 // ─── Presets ──────────────────────────────────────────────────────────────────
-const presetsOpen = ref(false)
+const presetsOpen = useSectionOpen('device', 'presets', false)
 const activePresetId = computed(() => device.detectActivePreset())
 const activePresetName = computed(() =>
   device.allPresets.find(p => p.id === activePresetId.value)?.name ?? 'Custom',
@@ -729,7 +738,13 @@ const moreMenu = computed<MenuItem[]>(() => [
   { label: 'Reset all axes', icon: 'i-carbon-reset', danger: true, run: resetAxes },
 ])
 
-const logOpen = ref(false)
+const logOpen = useSectionOpen('device', 'log', false)
+/**
+ * How many lines the log holds, looked at once a second: read straight in the template, every
+ * command sent (dozens a second) rendered this whole panel again, with the log closed.
+ */
+const logCount = ref(serialLog.value.length)
+useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
 </script>
 
 <template>
@@ -737,15 +752,20 @@ const logOpen = ref(false)
     <!-- ─── Connection ─────────────────────────────────────────────────────── -->
     <section class="p-3 card flex shrink-0 flex-col gap-3 relative overflow-hidden">
       <div
-        class="conn-glow pointer-events-none transition-opacity duration-500 inset-0 absolute"
+        class="conn-glow pointer-events-none transition-opacity inset-0 absolute duration-500"
         :class="status.tone === 'ok' ? 'opacity-100' : 'opacity-0'"
       />
 
       <div class="flex gap-3 items-center relative">
-        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors duration-300 relative" :class="TILE[status.tone]">
+        <div
+          class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors relative duration-300"
+          :class="[TILE[status.tone], moment?.kind === 'lost' ? 'conn-shake' : '']"
+          @animationend.self="moment = null"
+        >
+          <span v-if="moment?.kind === 'up'" :key="moment.n" class="conn-ring" aria-hidden="true" @animationend="moment = null" />
           <span :class="TRANSPORT_ICON[transport]" class="text-[19px]" />
           <span
-            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5"
+            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5"
             :class="[DOT[status.tone], live ? 'animate-pulse-dot' : '']"
           />
         </div>
@@ -764,7 +784,7 @@ const logOpen = ref(false)
         </UiButton>
       </div>
 
-      <UiSegmented v-model="transport" :options="TRANSPORTS" block class="relative" />
+      <UiSegmented v-model="transport" :options="TRANSPORTS" block class="tp relative" :class="linksUp.map((up, i) => up ? `tp-up-${i + 1}` : '')" />
 
       <Transition name="t-fade" mode="out-in">
         <!-- TCode over the network -->
@@ -839,13 +859,8 @@ const logOpen = ref(false)
             </Transition>
           </div>
 
-          <div
-            v-if="device.connected && device.lastCommand"
-            class="text-[11px] text-fg-faint font-mono px-2 rounded-[var(--radius-sm)] bg-surface-950/60 flex gap-1.5 h-6 items-center"
-          >
-            <span class="i-carbon-arrow-up-right text-[11px] text-accent-300 shrink-0" />
-            <span class="truncate">{{ device.lastCommand }}</span>
-          </div>
+          <!-- Changes with every command: a component of its own, so only that line renders again. -->
+          <DeviceLastCommand />
         </div>
 
         <!-- A device player over the OFS WebSocket API -->
@@ -957,7 +972,7 @@ const logOpen = ref(false)
                       class="rounded-full bg-surface-700 shrink-0 h-1.5 w-12 relative overflow-hidden"
                     >
                       <span
-                        class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute"
+                        class="rounded-full bg-accent h-full transition-[width] ease-out left-0 top-0 absolute duration-100"
                         :style="{ width: pct(levelOf(d)) }"
                       />
                     </span>
@@ -1047,7 +1062,7 @@ const logOpen = ref(false)
                                   @update:model-value="v => setMotorSource(d, m.feature, v)"
                                 />
                                 <span class="rounded-full bg-surface-700 shrink-0 h-1.5 w-8 relative overflow-hidden">
-                                  <span class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute" :style="{ width: pct(motorLevel(d, m.feature)) }" />
+                                  <span class="rounded-full bg-accent h-full transition-[width] ease-out left-0 top-0 absolute duration-100" :style="{ width: pct(motorLevel(d, m.feature)) }" />
                                 </span>
                               </div>
                               <div v-if="canHarmony(d, m)" class="pr-10 flex gap-2 items-center">
@@ -1276,15 +1291,20 @@ const logOpen = ref(false)
               <!-- Track: the shaded band is the allowed range, the tick is where the axis was last sent -->
               <span class="rounded-full bg-surface-700 flex-1 h-1.5 min-w-8 relative" :class="axis.enabled ? '' : 'opacity-40'">
                 <span
-                  class="rounded-full h-full transition-[left,width] duration-200 absolute"
+                  class="rounded-full h-full transition-[left,width] absolute duration-200"
                   :class="axis.invert ? 'bg-warn/30' : 'bg-accent/30'"
                   :style="{ left: pct(axis.min), width: pct(axis.max - axis.min) }"
                 />
-                <span
-                  :ref="el => markerRef(axis.channel, el)"
-                  class="rounded-full h-3 w-1 shadow-[var(--shadow-sm)] top-1/2 absolute -translate-x-1/2 -translate-y-1/2"
-                  :class="axis.invert ? 'bg-warn' : 'bg-accent'"
-                />
+                <!-- The tick rides a track-wide element moved by transform; the box around it keeps
+                     that element, which slides out to the right, from widening the panel. -->
+                <span class="pointer-events-none absolute overflow-hidden -inset-x-1 -inset-y-2">
+                  <span :ref="el => markerRef(axis.channel, el)" class="inset-x-1 inset-y-0 absolute">
+                    <span
+                      class="rounded-full h-3 w-1 shadow-[var(--shadow-sm)] left-0 top-1/2 absolute -translate-x-1/2 -translate-y-1/2"
+                      :class="axis.invert ? 'bg-warn' : 'bg-accent'"
+                    />
+                  </span>
+                </span>
               </span>
             </button>
             <UiSwitch v-model="axis.enabled" size="sm" :aria-label="`Enable ${axis.label}`" />
@@ -1755,7 +1775,7 @@ const logOpen = ref(false)
                 label="Preset actions"
                 size="xs"
                 :active="open"
-                class="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                class="reveal"
                 :class="open ? '!opacity-100' : ''"
                 @click="toggle"
               />
@@ -1789,7 +1809,7 @@ const logOpen = ref(false)
       title="Serial log"
       icon="i-carbon-terminal"
       collapsible
-      :summary="serialLog.length ? `${serialLog.length}` : 'empty'"
+      :summary="logCount ? `${logCount}` : 'empty'"
     >
       <SerialLogViewer />
     </UiSection>
@@ -1798,9 +1818,12 @@ const logOpen = ref(false)
       <UiButton icon="i-carbon-home" @click="home">
         Home
       </UiButton>
-      <UiButton icon="i-carbon-play" :disabled="!device.axisConfigs.L0?.enabled" @click="test('L0')">
-        Test stroke
-      </UiButton>
+      <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+      <span v-tip="device.axisConfigs.L0?.enabled ? undefined : 'The stroke axis (L0) is switched off under Axes'" class="inline-flex">
+        <UiButton icon="i-carbon-play" :disabled="!device.axisConfigs.L0?.enabled" @click="test('L0')">
+          Test stroke
+        </UiButton>
+      </span>
       <div class="ml-auto flex gap-0.5 items-center">
         <UiIconButton
           icon="i-carbon-cube"
@@ -1844,6 +1867,55 @@ const logOpen = ref(false)
   }
   52% {
     transform: scale(1);
+  }
+}
+
+/* A link that is up has a dot on its segment, whichever one is selected. */
+.tp.tp-up-1 :deep([data-seg]:nth-of-type(1))::after,
+.tp.tp-up-2 :deep([data-seg]:nth-of-type(2))::after,
+.tp.tp-up-3 :deep([data-seg]:nth-of-type(3))::after,
+.tp.tp-up-4 :deep([data-seg]:nth-of-type(4))::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ok);
+}
+
+/* Just connected: one ring out from the tile. Just lost: one short shake. */
+.conn-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--ok);
+  pointer-events: none;
+  opacity: 0;
+  animation: conn-ring calc(var(--dur-slow) * 2) var(--ease-out);
+}
+@keyframes conn-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+.conn-shake {
+  animation: conn-shake var(--dur-slow) var(--ease-in-out);
+}
+@keyframes conn-shake {
+  20%,
+  60% {
+    transform: translateX(calc(-3px * var(--shift, 1)));
+  }
+  40%,
+  80% {
+    transform: translateX(calc(3px * var(--shift, 1)));
   }
 }
 

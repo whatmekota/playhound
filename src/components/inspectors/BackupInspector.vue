@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import type { Backup, BackupFiles, PluginSize, RestoreResult, StorageInventory } from '~/lib/backup'
 import { computed, onMounted, ref, shallowRef } from 'vue'
+import { countMoment } from '~/composables/achievementEvents'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { toast } from '~/composables/useToast'
+import { isAndroidApp } from '~/lib/android/detect'
 import { backupErrorMessage, buildBackup, inventory, LARGE_PLUGIN_VALUE, LEAVE_OUT_ABOVE, leftOutOf, openBackup, pluginSizes, restoreBackup, saveBackup, summarize } from '~/lib/backup'
-import { onAndroid } from '~/lib/browserApi'
+import { desktop, onAndroid } from '~/lib/browserApi'
+
+const detailsOpen = useSectionOpen('backup', 'details', false)
+const notCoveredOpen = useSectionOpen('backup', 'notCovered', false)
 
 const inv = ref<StorageInventory | null>(null)
 const refreshing = ref(false)
@@ -12,6 +18,8 @@ const error = ref<string | null>(null)
 const result = ref<RestoreResult | null>(null)
 
 const origin = typeof location === 'undefined' ? '' : location.origin
+/** An installed app (desktop or Android) keeps one store per install; a browser, one per address. */
+const installed = !!desktop || isAndroidApp
 
 /** Named entries the player keeps, so a missing one is obvious at a glance. */
 const EXPECTED: { key: string, label: string, icon: string }[] = [
@@ -111,6 +119,7 @@ async function doExport() {
       toast.success('Backup saved', { detail, icon: 'i-carbon-save' })
     else if (r.kind === 'download')
       toast.success('Backup downloaded', { detail, icon: 'i-carbon-download' })
+    countMoment('backup')
     // Left out without being asked: a value too big for this device to write down.
     if (!asked && file.leftOut.length)
       toast.warn(`${file.leftOut.length} large plugin ${file.leftOut.length === 1 ? 'file was' : 'files were'} too big to go in`, { detail: 'Add them again in the plugin after a restore.' })
@@ -283,7 +292,7 @@ function fmtBytes(n: number) {
       </ul>
     </UiSection>
 
-    <UiSection v-if="inv" title="Details" icon="i-carbon-catalog" collapsible :open="false" :summary="`${inv.local.length + inv.idb.length} entries`">
+    <UiSection v-if="inv" v-model:open="detailsOpen" title="Details" icon="i-carbon-catalog" collapsible :summary="`${inv.local.length + inv.idb.length} entries`">
       <div class="flex flex-col gap-2">
         <p class="eyebrow">
           Browser storage
@@ -310,26 +319,30 @@ function fmtBytes(n: number) {
     <div v-if="inv && !hasData" class="p-3 border border-warn/25 rounded-[var(--radius-lg)] bg-warn/8 flex flex-col gap-2 animate-rise">
       <p class="text-[13px] text-warn font-medium flex gap-2 items-center">
         <span class="i-carbon-warning-alt" />
-        Nothing stored on this address
+        Nothing stored here yet
       </p>
-      <p class="hint">
-        Storage is tied to the exact address in the URL bar — scheme, host and port.
-        <span class="font-mono">localhost:6969</span> and <span class="font-mono">127.0.0.1:6969</span>
-        are different places to the browser, as is the machine's network address. If you opened one of
-        the Network links Vite prints, or followed the address for the phone remote, your data is still
-        on whichever one you used before.
+      <p v-if="installed" class="hint">
+        What playhound keeps belongs to this install, on this {{ isAndroidApp ? 'phone' : 'computer' }}. If you used
+        playhound somewhere else before (another {{ isAndroidApp ? 'phone, a computer' : 'computer' }}, or the web
+        version in a browser), export a backup there and import it here.
       </p>
-      <p class="hint">
-        The storage keys were deliberately kept from MWHOPlayer, so opening the address you used
-        previously brings everything back. Export there, then import here.
-      </p>
+      <template v-else>
+        <p class="hint">
+          A browser keeps what playhound stores per address, and per browser: the same page opened under another
+          address, or in another browser, starts empty.
+        </p>
+        <p class="hint">
+          If your things are missing, open playhound the way you did before, export a backup there, then import it
+          here.
+        </p>
+      </template>
     </div>
 
     <!-- Back up / restore -->
     <UiSection title="Back up" icon="i-carbon-data-backup">
       <p class="hint">
         One file (a .zip) with settings, playlists, bookmarks, clips, stats, tags, video notes, script patterns, and your
-        plugins' settings and data. Keep a copy before changing ports or browsers.
+        plugins' settings and data. Keep a copy before moving to another computer, phone or browser.
       </p>
       <p class="hint">
         It holds your keys and sign-ins too (Handy, EroScripts, plugins), so keep it to yourself.
@@ -383,7 +396,7 @@ function fmtBytes(n: number) {
       </Transition>
     </UiSection>
 
-    <UiSection title="Not covered" icon="i-carbon-information" collapsible :open="false">
+    <UiSection v-model:open="notCoveredOpen" title="Not covered" icon="i-carbon-information" collapsible>
       <p class="hint">
         Saved folder permissions cannot move between addresses, and browsers drop them between
         sessions — if the library is empty but the numbers above are not zero, re-pick the folder

@@ -332,6 +332,16 @@ const clampOffset = (v: number) => Math.max(-OFFSET_LIMIT, Math.min(OFFSET_LIMIT
 
 const anyOffset = computed(() => scripts.scripts.some(s => s.offsetMs !== 0))
 const offsetsDiffer = computed(() => new Set(scripts.scripts.map(s => s.offsetMs)).size > 1)
+/**
+ * Whether the Sync section is open. Its own state, opened when an offset shows up (a video that
+ * has one), and never closed from here: bound to `anyOffset` directly, the section shut under the
+ * pointer the moment a drag passed 0 or Reset was pressed.
+ */
+const syncOpen = ref(anyOffset.value)
+watch(anyOffset, (any) => {
+  if (any)
+    syncOpen.value = true
+})
 
 /** One offset for every axis, which is what you want when the whole video is out of sync. */
 const sharedOffset = computed({
@@ -593,11 +603,11 @@ const tuning = ref<string | null>(null)
     <!-- Whole-video sync -->
     <UiSection
       v-if="scripts.hasScripts"
+      v-model:open="syncOpen"
       title="Sync"
       icon="i-carbon-time"
       collapsible
       :summary="anyOffset ? (offsetsDiffer ? 'per axis' : fmtOffset(sharedOffset)) : 'in sync'"
-      :open="anyOffset"
     >
       <template #actions>
         <UiButton v-if="anyOffset" size="xs" variant="ghost" icon="i-carbon-reset" @click="resetOffsets">

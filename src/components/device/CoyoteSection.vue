@@ -246,16 +246,18 @@ function stop() {
       <span class="text-fg-muted py-1.5">{{ stateLine.text }}</span>
     </div>
 
-    <UiButton
-      v-if="!co.armed.value"
-      variant="primary"
-      block
-      icon="i-carbon-play-filled-alt"
-      :disabled="c.status !== 'connected' || safety.panicked"
-      @click="start"
-    >
-      Start
-    </UiButton>
+    <!-- The span carries the reason: a disabled button takes no pointer, so no tip of its own. -->
+    <span v-if="!co.armed.value" v-tip="safety.panicked ? 'Stopped by panic. Resume first.' : c.status !== 'connected' ? 'Connect the Coyote first' : undefined" class="flex">
+      <UiButton
+        variant="primary"
+        block
+        icon="i-carbon-play-filled-alt"
+        :disabled="c.status !== 'connected' || safety.panicked"
+        @click="start"
+      >
+        Start
+      </UiButton>
+    </span>
     <UiButton v-else variant="secondary" block icon="i-carbon-stop-filled-alt" @click="stop">
       Stop
     </UiButton>

@@ -130,7 +130,7 @@ defineExpose({ ready: connected })
         v-for="k in KINDS"
         :key="k.id"
         type="button"
-        class="group p-3 text-left focusable card flex gap-3 transition-[border-color,background-color] duration-200 items-center hover:border-edge-strong hover:bg-surface-800"
+        class="group p-3 text-left focusable card flex gap-3 transition-[border-color,background-color] items-center duration-200 hover:border-edge-strong hover:bg-surface-800"
         @click="choose(k.id)"
       >
         <span class="text-accent-300 rounded-[var(--radius-md)] bg-accent-soft center shrink-0 h-9 w-9">
@@ -179,10 +179,10 @@ defineExpose({ ready: connected })
 
     <section v-else class="p-3 card flex flex-col gap-3">
       <div class="flex gap-3 items-center">
-        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors duration-300 relative" :class="TONE_TILE[status.tone]">
+        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors relative duration-300" :class="TONE_TILE[status.tone]">
           <span :class="card?.icon" class="text-[19px]" />
           <span
-            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5"
+            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5"
             :class="[TONE_DOT[status.tone], status.tone === 'ok' || status.tone === 'info' ? 'animate-pulse-dot' : '']"
           />
         </div>
@@ -215,13 +215,9 @@ defineExpose({ ready: connected })
         <UiButton v-else variant="secondary" block icon="i-carbon-close" @click="conn.disconnectSerial()">
           Disconnect
         </UiButton>
-        <div
-          v-if="device.connectionError && !device.serialUp"
-          class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
-        >
-          <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
+        <UiCallout v-if="device.connectionError && !device.serialUp" tone="danger" icon="i-carbon-error-filled" class="animate-fade-in">
           <span class="min-w-0">{{ explainSerialError(device.connectionError) }}</span>
-        </div>
+        </UiCallout>
         <p class="hint m-0">
           Plug it in first. {{ conn.serialSummary.value }}; the Device panel's port options change that.
         </p>
@@ -260,16 +256,12 @@ defineExpose({ ready: connected })
         <UiButton v-else variant="secondary" block icon="i-carbon-close" @click="conn.disconnectHandy()">
           Disconnect
         </UiButton>
-        <div
-          v-if="handy.error.value"
-          class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
-        >
-          <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
+        <UiCallout v-if="handy.error.value" tone="danger" icon="i-carbon-error-filled" class="animate-fade-in">
           <span class="min-w-0 break-words">
             {{ handy.error.value }}
             <a v-if="handyNeedsUpdate" :href="HANDY_OTA_URL" target="_blank" rel="noopener" class="underline">Update it here.</a>
           </span>
-        </div>
+        </UiCallout>
         <p v-if="!handy.connected.value" class="hint m-0">
           {{ conn.handyBle.value
             ? 'A Handy with firmware 4, straight from here: no internet and no key. Close the Handy app\'s Bluetooth link first; only one program can hold it.'
@@ -303,13 +295,9 @@ defineExpose({ ready: connected })
         <UiButton v-else variant="secondary" block icon="i-carbon-close" @click="conn.disconnectIntiface()">
           Disconnect
         </UiButton>
-        <div
-          v-if="bp.error.value && !bp.connected.value"
-          class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
-        >
-          <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
+        <UiCallout v-if="bp.error.value && !bp.connected.value" tone="danger" icon="i-carbon-error-filled" class="animate-fade-in">
           <span class="min-w-0 break-words">{{ bp.error.value }}</span>
-        </div>
+        </UiCallout>
         <div v-if="bp.connected.value" class="p-1.5 well flex flex-col gap-1">
           <div class="pl-1.5 flex gap-1 h-7 items-center">
             <span class="eyebrow">Devices</span>

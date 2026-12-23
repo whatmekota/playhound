@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import type { MenuItem } from '~/components/ui/menu'
+import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
+import UiKbd from '~/components/ui/UiKbd.vue'
+import UiMenu from '~/components/ui/UiMenu.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
@@ -190,6 +194,68 @@ onMounted(() => window.addEventListener('keydown', onKey, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 const isTweaked = computed(() => !!edit.channel && scripts.isTweaked(edit.channel))
+
+// ─── A bar that fits ─────────────────────────────────────────────────────────
+/**
+ * The bar is as wide as the stage, which a panel beside it narrows a lot. Save and close sit in
+ * their own group on the right and never leave; under `compact` the tools that are one click and
+ * no popover of their own (zoom, vibe track, share card, Save as) move into a menu, and under
+ * `tight` the labels go too. What still does not fit scrolls sideways inside the left group.
+ */
+const head = ref<HTMLElement | null>(null)
+const { width: headWidth } = useElementSize(head)
+// 0 before the first measure: taken as wide, so a wide window never flashes the folded bar.
+const compact = computed(() => headWidth.value > 0 && headWidth.value < 1240)
+const tight = computed(() => headWidth.value > 0 && headWidth.value < 860)
+
+const VIBE_TIP = 'A vibe script for vibrators, made from the stroke script: strength from its speed, swelling with each stroke. Adjust it here, then Save'
+const canMakeVibe = computed(() => !!edit.strokeScript && !edit.hasVibe)
+const moreItems = computed<MenuItem[]>(() => [
+  { label: 'Zoom in', icon: 'i-carbon-zoom-in', run: () => canvas.value?.zoomIn() },
+  { label: 'Zoom out', icon: 'i-carbon-zoom-out', run: () => canvas.value?.zoomOut() },
+  { label: 'Show the whole script', icon: 'i-carbon-zoom-fit', run: () => canvas.value?.fitAll() },
+  ...(canMakeVibe.value
+    ? [{ separator: true }, {
+        label: 'Make a vibe track',
+        icon: 'i-carbon-activity',
+        hint: VIBE_TIP,
+        run: () => edit.makeVibeTrack(),
+      }]
+    : []),
+  { separator: true },
+  { label: 'Share card', icon: 'i-carbon-image', disabled: !edit.target, run: () => (ui.shareCard = { kind: 'loaded' }) },
+  { label: 'Save as…', icon: 'i-carbon-document-export', kbd: `${mod} Shift S`, disabled: !edit.target || edit.saving, run: () => void edit.saveAs() },
+])
+
+// ─── Help ────────────────────────────────────────────────────────────────────
+const HELP: { title: string, rows: { keys: string[], does: string }[] }[] = [
+  {
+    title: 'Mouse',
+    rows: [
+      { keys: ['Click'], does: 'Select a point' },
+      { keys: ['Shift', 'Click'], does: 'Add to the selection' },
+      { keys: [mod, 'Click'], does: 'Add or take out one point' },
+      { keys: ['Drag'], does: 'Move points, or box-select from empty space' },
+      { keys: ['Alt', 'Drag'], does: 'Mark a stretch' },
+      { keys: ['Double-click'], does: 'Add a point' },
+      { keys: ['Wheel'], does: 'Zoom; with Shift, pan' },
+    ],
+  },
+  {
+    title: 'Keys',
+    rows: [
+      { keys: ['I'], does: 'Add a point at the playhead' },
+      { keys: ['Shift', 'I'], does: 'Fill' },
+      { keys: ['Del'], does: 'Delete the selection' },
+      { keys: ['←', '→', '↑', '↓'], does: 'Nudge the selection; with Shift, ten times as far' },
+      { keys: [',', '.'], does: 'Jump to the point before or after' },
+      { keys: [mod, 'Z'], does: 'Undo; with Shift, redo' },
+      { keys: [mod, 'A'], does: 'Select all' },
+      { keys: [mod, 'S'], does: 'Save; with Shift, save as' },
+      { keys: ['Space'], does: 'Play or pause' },
+    ],
+  },
+]
 const fpsOptions = [24, 25, 30, 60].map(v => ({ value: v, label: String(v) }))
 </script>
 
@@ -204,127 +270,152 @@ const fpsOptions = [24, 25, 30, 60].map(v => ({ value: v, label: String(v) }))
       @pointerdown="startResize"
     />
 
-    <!-- ph-strip: wider than a phone, so there it scrolls sideways. -->
-    <header class="ph-strip px-3 border-b border-edge flex shrink-0 gap-2 h-10 items-center">
-      <span class="i-carbon-edit text-[15px] text-accent-300 shrink-0" />
-      <span class="text-[13px] text-fg font-medium shrink-0">Edit script</span>
-      <UiSegmented v-if="axisOptions.length > 1" v-model="axisModel" :options="axisOptions" size="xs" class="num" />
-      <UiBadge v-else-if="edit.target" size="xs" tone="accent" class="num">
-        {{ edit.target.channel }}
-      </UiBadge>
-      <span v-if="edit.target" v-tip="edit.target.filename" class="text-[11.5px] text-fg-faint max-w-48 truncate">{{ edit.target.filename }}</span>
-      <UiBadge v-if="edit.dirty" tone="warn" size="xs" dot>
-        Unsaved
-      </UiBadge>
-      <UiBadge v-if="isTweaked" v-tip="'Tweaks from the Scripts panel play on top of these points. The dashed line is what plays.'" tone="info" size="xs">
-        Tweaked
-      </UiBadge>
+    <header ref="head" class="px-3 border-b border-edge flex shrink-0 gap-2 h-10 items-center">
+      <!-- What does not fit scrolls sideways in here; the group on the right stays put. -->
+      <div class="ed-tools flex flex-1 gap-2 h-full min-w-0 items-center">
+        <span class="i-carbon-edit text-[15px] text-accent-300" />
+        <span v-if="!tight" class="text-[13px] text-fg font-medium">Edit script</span>
+        <UiSegmented v-if="axisOptions.length > 1" v-model="axisModel" :options="axisOptions" size="xs" class="num" />
+        <UiBadge v-else-if="edit.target" size="xs" tone="accent" class="num">
+          {{ edit.target.channel }}
+        </UiBadge>
+        <span v-if="edit.target && !tight" v-tip="edit.target.filename" class="ed-name text-[11.5px] text-fg-faint max-w-48 truncate">{{ edit.target.filename }}</span>
+        <UiBadge v-if="edit.dirty" tone="warn" size="xs" dot>
+          Unsaved
+        </UiBadge>
+        <UiBadge v-if="isTweaked" v-tip="'Tweaks from the Scripts panel play on top of these points. The dashed line is what plays.'" tone="info" size="xs">
+          Tweaked
+        </UiBadge>
 
-      <div class="mx-1 divider-x" />
-      <UiIconButton icon="i-carbon-undo" label="Undo" :kbd="`${mod} Z`" size="sm" :disabled="!edit.canUndo" @click="edit.undo" />
-      <UiIconButton icon="i-carbon-redo" label="Redo" :kbd="`${mod} Shift Z`" size="sm" :disabled="!edit.canRedo" @click="edit.redo" />
-      <UiIconButton icon="i-carbon-add-alt" label="Add a point at the playhead" kbd="I" size="sm" :disabled="!edit.target" @click="edit.insertAtPlayhead" />
-      <UiIconButton icon="i-carbon-trash-can" label="Delete selected" kbd="Del" size="sm" :disabled="!selected" @click="edit.deleteSelected" />
+        <div class="mx-1 divider-x" />
+        <UiIconButton icon="i-carbon-undo" label="Undo" :kbd="`${mod} Z`" size="sm" :disabled="!edit.canUndo" @click="edit.undo" />
+        <UiIconButton icon="i-carbon-redo" label="Redo" :kbd="`${mod} Shift Z`" size="sm" :disabled="!edit.canRedo" @click="edit.redo" />
+        <UiIconButton icon="i-carbon-add-alt" label="Add a point at the playhead" kbd="I" size="sm" :disabled="!edit.target" @click="edit.insertAtPlayhead" />
+        <UiIconButton icon="i-carbon-trash-can" label="Delete selected" kbd="Del" size="sm" :disabled="!selected" @click="edit.deleteSelected" />
 
-      <div class="mx-1 divider-x" />
-      <UiPopover ref="fillPop" v-model:open="edit.fillOpen" placement="top" align="start" width="600px">
-        <template #trigger>
-          <UiButton
-            v-tip="{ text: selected >= 2 ? 'Fill between the selected points' : 'Fill a stretch, or insert a pattern at the playhead', kbd: 'Shift I' }"
-            variant="ghost"
-            size="sm"
-            icon="i-carbon-chart-line-smooth"
-            :active="edit.fillOpen"
-            :disabled="!edit.target"
-            @click="edit.fillOpen ? (edit.fillOpen = false) : edit.openFill()"
-          >
-            Fill…
-          </UiButton>
-        </template>
-        <ScriptFillPanel @close="edit.fillOpen = false" @show="(a, b) => canvas?.showSpan(a, b)" @resize="fillPop?.place()" />
-      </UiPopover>
-      <UiPopover v-model:open="edit.patternSaveOpen" placement="top" align="start" width="280px">
-        <template #trigger>
-          <UiIconButton
-            icon="i-carbon-save-series"
-            label="Save the selection as a pattern"
-            size="sm"
-            :active="edit.patternSaveOpen"
-            :disabled="selected < 2"
-            @click="edit.patternSaveOpen ? (edit.patternSaveOpen = false) : edit.openPatternSave()"
-          />
-        </template>
-        <SavePatternPanel @close="edit.patternSaveOpen = false" />
-      </UiPopover>
-      <UiButton
-        v-if="edit.strokeScript && !edit.hasVibe"
-        v-tip="'A vibe script for vibrators, made from the stroke script: strength from its speed, swelling with each stroke. Adjust it here, then Save'"
-        variant="ghost"
-        size="sm"
-        icon="i-carbon-activity"
-        @click="edit.makeVibeTrack()"
-      >
-        Make a vibe track
-      </UiButton>
-
-      <div class="mx-1 divider-x" />
-      <UiPopover placement="top" align="start" width="272px">
-        <template #trigger="{ toggle, open }">
-          <UiButton
-            variant="ghost"
-            size="sm"
-            icon="i-carbon-grid"
-            :active="open || edit.prefs.snapPositions || edit.prefs.snapFrames"
-            @click="toggle"
-          >
-            Snap
-          </UiButton>
-        </template>
-        <div class="p-1 flex flex-col gap-3">
-          <UiSwitch v-model="edit.prefs.snapPositions" size="sm" label="Whole positions" hint="Points land on 0–100 in steps of 1" />
-          <UiSwitch v-model="edit.prefs.snapFrames" size="sm" label="Video frames" hint="Points land on frame boundaries" />
-          <div v-if="edit.prefs.snapFrames" class="flex gap-2 items-center justify-between">
-            <span class="label">Frame rate</span>
-            <UiSegmented v-model="edit.prefs.fps" :options="fpsOptions" size="xs" class="num" />
-          </div>
-          <div class="pt-2.5 border-t border-edge">
-            <UiSlider
-              v-model="edit.prefs.fastLimit"
-              label="Too fast over"
-              :min="200"
-              :max="1000"
-              :step="50"
-              :reset="500"
-              :format="v => `${v} /s`"
-              tone="danger"
-              hint="Segments faster than this are marked red. Most strokers top out around 400–600."
+        <div class="mx-1 divider-x" />
+        <UiPopover ref="fillPop" v-model:open="edit.fillOpen" placement="top" align="start" width="600px">
+          <template #trigger>
+            <UiButton
+              v-tip="{ text: selected >= 2 ? 'Fill between the selected points' : 'Fill a stretch, or insert a pattern at the playhead', kbd: 'Shift I' }"
+              variant="ghost"
+              size="sm"
+              icon="i-carbon-chart-line-smooth"
+              :active="edit.fillOpen"
+              :disabled="!edit.target"
+              :aria-label="tight ? 'Fill' : undefined"
+              @click="edit.fillOpen ? (edit.fillOpen = false) : edit.openFill()"
+            >
+              <template v-if="!tight">
+                Fill…
+              </template>
+            </UiButton>
+          </template>
+          <ScriptFillPanel @close="edit.fillOpen = false" @show="(a, b) => canvas?.showSpan(a, b)" @resize="fillPop?.place()" />
+        </UiPopover>
+        <UiPopover v-model:open="edit.patternSaveOpen" placement="top" align="start" width="280px">
+          <template #trigger>
+            <UiIconButton
+              icon="i-carbon-save-series"
+              label="Save the selection as a pattern"
+              size="sm"
+              :active="edit.patternSaveOpen"
+              :disabled="selected < 2"
+              @click="edit.patternSaveOpen ? (edit.patternSaveOpen = false) : edit.openPatternSave()"
             />
-          </div>
-        </div>
-      </UiPopover>
-      <UiIconButton icon="i-carbon-zoom-out" label="Zoom out" size="sm" @click="canvas?.zoomOut()" />
-      <UiIconButton icon="i-carbon-zoom-in" label="Zoom in" size="sm" @click="canvas?.zoomIn()" />
-      <UiIconButton icon="i-carbon-zoom-fit" label="Show the whole script" size="sm" @click="canvas?.fitAll()" />
+          </template>
+          <SavePatternPanel @close="edit.patternSaveOpen = false" />
+        </UiPopover>
+        <UiButton
+          v-if="canMakeVibe && !compact"
+          v-tip="VIBE_TIP"
+          variant="ghost"
+          size="sm"
+          icon="i-carbon-activity"
+          @click="edit.makeVibeTrack()"
+        >
+          Make a vibe track
+        </UiButton>
 
-      <div class="ml-auto flex shrink-0 gap-2 items-center">
+        <div class="mx-1 divider-x" />
+        <UiPopover placement="top" align="start" width="272px">
+          <template #trigger="{ toggle, open }">
+            <UiButton
+              v-tip="tight ? 'Snap' : undefined"
+              variant="ghost"
+              size="sm"
+              icon="i-carbon-grid"
+              :active="open || edit.prefs.snapPositions || edit.prefs.snapFrames"
+              :aria-label="tight ? 'Snap' : undefined"
+              @click="toggle"
+            >
+              <template v-if="!tight">
+                Snap
+              </template>
+            </UiButton>
+          </template>
+          <div class="p-1 flex flex-col gap-3">
+            <UiSwitch v-model="edit.prefs.snapPositions" size="sm" label="Whole positions" hint="Points land on 0–100 in steps of 1" />
+            <UiSwitch v-model="edit.prefs.snapFrames" size="sm" label="Video frames" hint="Points land on frame boundaries" />
+            <div v-if="edit.prefs.snapFrames" class="flex gap-2 items-center justify-between">
+              <span class="label">Frame rate</span>
+              <UiSegmented v-model="edit.prefs.fps" :options="fpsOptions" size="xs" class="num" />
+            </div>
+            <div class="pt-2.5 border-t border-edge">
+              <UiSlider
+                v-model="edit.prefs.fastLimit"
+                label="Too fast over"
+                :min="200"
+                :max="1000"
+                :step="50"
+                :reset="500"
+                :format="v => `${v} /s`"
+                tone="danger"
+                hint="Segments faster than this are marked red. Most strokers top out around 400–600."
+              />
+            </div>
+          </div>
+        </UiPopover>
+        <template v-if="!compact">
+          <UiIconButton icon="i-carbon-zoom-out" label="Zoom out" size="sm" @click="canvas?.zoomOut()" />
+          <UiIconButton icon="i-carbon-zoom-in" label="Zoom in" size="sm" @click="canvas?.zoomIn()" />
+          <UiIconButton icon="i-carbon-zoom-fit" label="Show the whole script" size="sm" @click="canvas?.fitAll()" />
+        </template>
+      </div>
+
+      <div class="flex shrink-0 gap-2 items-center">
         <button
           v-if="fast.length"
-          v-tip="'Jump to the next one'"
+          v-tip="tight ? `${fast.length} too fast: jump to the next one` : 'Jump to the next one'"
           type="button"
           class="focusable rounded-[var(--radius-sm)] pressable"
           @click="nextFast"
         >
           <UiBadge tone="danger" size="xs" icon="i-carbon-warning-alt" class="num">
-            {{ fast.length }} too fast
+            {{ fast.length }}<template v-if="!tight">
+              too fast
+            </template>
           </UiBadge>
         </button>
-        <span class="text-[11.5px] text-fg-faint num hidden lg:inline">
+        <span v-if="!compact" class="text-[11.5px] text-fg-faint num">
           {{ edit.points.length.toLocaleString() }} pts<template v-if="selected"> · {{ selected.toLocaleString() }} selected</template>
         </span>
-        <UiIconButton icon="i-carbon-image" label="Share card" size="sm" :disabled="!edit.target" @click="ui.shareCard = { kind: 'loaded' }" />
-        <UiButton variant="ghost" size="sm" :disabled="!edit.target || edit.saving" @click="edit.saveAs()">
-          Save as…
-        </UiButton>
+        <template v-if="!compact">
+          <UiIconButton icon="i-carbon-image" label="Share card" size="sm" :disabled="!edit.target" @click="ui.shareCard = { kind: 'loaded' }" />
+          <UiButton variant="ghost" size="sm" :disabled="!edit.target || edit.saving" @click="edit.saveAs()">
+            Save as…
+          </UiButton>
+        </template>
+        <UiPopover v-else placement="top" align="end" flush>
+          <template #trigger="{ toggle, open }">
+            <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="Zoom, share card, Save as" size="sm" :active="open" @click="toggle" />
+          </template>
+          <template #default="{ close }">
+            <div class="p-1">
+              <UiMenu :items="moreItems" @done="close" />
+            </div>
+          </template>
+        </UiPopover>
         <UiButton
           v-tip="{ text: 'Save next to the video; the original is kept once as .bak', kbd: `${mod} S` }"
           variant="primary"
@@ -375,9 +466,59 @@ const fpsOptions = [24, 25, 30, 60].map(v => ({ value: v, label: String(v) }))
         <span class="divider-x" />
       </template>
       <span class="truncate">
-        Click a point to select · Shift or {{ mod }} to add · drag empty space to box-select · Alt + drag to mark a stretch · drag points to move · double-click or I to add · Shift I to fill · arrows nudge · , . jump between points
+        Click a point to select · drag to move · double-click or I to add
       </span>
       <span v-if="!player.isPlaying && player.videoUrl" class="ml-auto shrink-0">Space plays</span>
+      <UiPopover placement="top" align="end" width="min(560px, calc(100vw - 16px))">
+        <template #trigger="{ toggle, open }">
+          <UiIconButton
+            icon="i-carbon-help"
+            label="Everything the mouse and keys do here"
+            size="xs"
+            class="shrink-0"
+            :class="!player.isPlaying && player.videoUrl ? '' : 'ml-auto'"
+            :active="open"
+            @click="toggle"
+          />
+        </template>
+        <div class="ed-help p-1 gap-x-5 gap-y-3 grid">
+          <div v-for="group in HELP" :key="group.title" class="flex flex-col gap-1.5 min-w-0">
+            <div class="eyebrow">
+              {{ group.title }}
+            </div>
+            <div v-for="row in group.rows" :key="row.does" class="flex gap-2 items-baseline">
+              <span class="flex shrink-0 gap-1 w-26 items-center">
+                <UiKbd v-for="k in row.keys" :key="k" class="whitespace-nowrap">{{ k }}</UiKbd>
+              </span>
+              <span class="text-[12px] text-fg-muted leading-snug">{{ row.does }}</span>
+            </div>
+          </div>
+        </div>
+      </UiPopover>
     </footer>
   </section>
 </template>
+
+<style scoped>
+/* The left group of the bar: scrolls sideways when it must, without a scrollbar. */
+.ed-tools {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.ed-tools::-webkit-scrollbar {
+  display: none;
+}
+.ed-tools > :deep(*),
+.ed-tools :deep(button) {
+  flex-shrink: 0;
+}
+/* The file name gives way first. */
+.ed-tools > .ed-name {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.ed-help {
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+</style>

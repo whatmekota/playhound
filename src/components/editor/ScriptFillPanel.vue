@@ -15,7 +15,7 @@ import { countFast, pickTarget, planFill, STROKE_SHAPES } from '~/lib/scriptFill
 import { SHAPE_LABELS, thumbPath } from '~/lib/scriptPatterns'
 import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
-import { useScriptEditStore } from '~/stores/scriptEditStore'
+import { FILL_DEFAULTS, useScriptEditStore } from '~/stores/scriptEditStore'
 import { useScriptPatternStore } from '~/stores/scriptPatternStore'
 
 /**
@@ -378,7 +378,7 @@ watch(() => [rateKind.value, isAt.value, f.value.ramp, !!errorText.value, fast.v
             </button>
             <div
               v-if="s.pattern && !s.pattern.builtin && renaming !== s.id"
-              class="opacity-0 flex transition-opacity right-0.5 top-0.5 absolute group-focus-within:opacity-100 group-hover:opacity-100"
+              class="reveal flex right-0.5 top-0.5 absolute"
             >
               <UiIconButton icon="i-carbon-edit" label="Rename" size="xs" variant="solid" @click="startRename(s.pattern)" />
               <UiIconButton icon="i-carbon-trash-can" label="Delete" size="xs" variant="solid" @click="removePattern(s.pattern)" />
@@ -425,6 +425,7 @@ watch(() => [rateKind.value, isAt.value, f.value.ramp, !!errorText.value, fast.v
                 :min="pattern ? 1 : 10"
                 :max="pattern ? 120 : 400"
                 :step="1"
+                :reset="pattern ? FILL_DEFAULTS.patternSpm : FILL_DEFAULTS.spm"
                 :format="v => `${v}/min`"
               />
               <UiSlider
@@ -434,6 +435,7 @@ watch(() => [rateKind.value, isAt.value, f.value.ramp, !!errorText.value, fast.v
                 :min="pattern ? 1 : 10"
                 :max="pattern ? 120 : 400"
                 :step="1"
+                :reset="FILL_DEFAULTS.spmTo"
                 :format="v => `${v}/min`"
               />
             </div>
@@ -462,6 +464,7 @@ watch(() => [rateKind.value, isAt.value, f.value.ramp, !!errorText.value, fast.v
             :min="1"
             :max="pattern ? 32 : 200"
             :step="1"
+            :reset="pattern ? FILL_DEFAULTS.repeats : FILL_DEFAULTS.count"
             :format="v => (!isAt && pattern && v === 1 ? '1, stretched to fit' : String(v))"
           />
 

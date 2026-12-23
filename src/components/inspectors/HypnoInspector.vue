@@ -115,7 +115,8 @@ async function onPictures(e: Event) {
       >
         <HypnoOverlay preview />
         <div class="left-2 top-2 absolute">
-          <UiBadge :tone="hypno.enabled ? 'ok' : 'neutral'" size="xs" :dot="hypno.enabled" :pulse="hypno.enabled">
+          <!-- Over the preview's dark picture in every theme: light on dark, not the theme's own. -->
+          <UiBadge :tone="hypno.enabled ? 'ok' : 'neutral'" size="xs" :dot="hypno.enabled" :pulse="hypno.enabled" :class="hypno.enabled ? '' : 'on-preview'">
             {{ hypno.enabled ? 'On stage' : 'Preview' }}
           </UiBadge>
         </div>
@@ -319,6 +320,10 @@ async function onPictures(e: Event) {
 </template>
 
 <style scoped>
+.on-preview {
+  color: var(--on-video, #fff);
+  background: rgba(0, 0, 0, 0.55);
+}
 .preview {
   /* Stands in for a dim video frame. Fixed, not themed: the overlay is drawn over video. */
   background:
