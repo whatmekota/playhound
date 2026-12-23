@@ -4,9 +4,11 @@ import type { MenuItem } from '~/components/ui/menu'
 import type { Transport } from '~/composables/useDeviceConnect'
 import type { VibeCurve, VibeSettings, VibeSource } from '~/lib/vibeMap'
 import type { AxisConfig, DevicePreset } from '~/stores/deviceStore'
+import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import AutoblowSection from '~/components/device/AutoblowSection.vue'
 import CoyoteSection from '~/components/device/CoyoteSection.vue'
+import DeviceLastCommand from '~/components/device/DeviceLastCommand.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
@@ -586,11 +588,17 @@ async function home() {
 // Live markers are written straight to the DOM on each frame: re-rendering the
 // list through Vue sixty times a second would cost more than the device does.
 const markers = new Map<string, HTMLElement>()
+/** Where each marker was last put: a move under a thousandth of the track is not written. */
+const written: Record<string, number> = {}
 function markerRef(ch: string, el: unknown) {
-  if (el instanceof HTMLElement)
+  if (el instanceof HTMLElement) {
+    if (markers.get(ch) !== el)
+      delete written[ch]
     markers.set(ch, el)
-  else
+  }
+  else {
     markers.delete(ch)
+  }
 }
 const shown: Record<string, number> = {}
 let raf: number | null = null
@@ -605,7 +613,12 @@ function frame() {
     const cur = shown[ch] ?? target
     const next = cur + (target - cur) * 0.3
     shown[ch] = next
-    el.style.left = `${next * 100}%`
+    // By transform, which costs no layout: the element is as wide as the track, so its own
+    // width is the track's and a percentage moves the tick along it.
+    if (Math.abs(next - (written[ch] ?? -1)) < 0.001)
+      continue
+    written[ch] = next
+    el.style.transform = `translateX(${(next * 100).toFixed(2)}%)`
   }
   raf = requestPaint(frame)
 }
@@ -730,6 +743,12 @@ const moreMenu = computed<MenuItem[]>(() => [
 ])
 
 const logOpen = ref(false)
+/**
+ * How many lines the log holds, looked at once a second: read straight in the template, every
+ * command sent (dozens a second) rendered this whole panel again, with the log closed.
+ */
+const logCount = ref(serialLog.value.length)
+useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
 </script>
 
 <template>
@@ -737,15 +756,15 @@ const logOpen = ref(false)
     <!-- ─── Connection ─────────────────────────────────────────────────────── -->
     <section class="p-3 card flex shrink-0 flex-col gap-3 relative overflow-hidden">
       <div
-        class="conn-glow pointer-events-none transition-opacity duration-500 inset-0 absolute"
+        class="conn-glow pointer-events-none transition-opacity inset-0 absolute duration-500"
         :class="status.tone === 'ok' ? 'opacity-100' : 'opacity-0'"
       />
 
       <div class="flex gap-3 items-center relative">
-        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors duration-300 relative" :class="TILE[status.tone]">
+        <div class="rounded-[var(--radius-md)] center shrink-0 h-10 w-10 transition-colors relative duration-300" :class="TILE[status.tone]">
           <span :class="TRANSPORT_ICON[transport]" class="text-[19px]" />
           <span
-            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors duration-300 absolute -right-0.5 -top-0.5"
+            class="rounded-full h-2.5 w-2.5 ring-2 ring-surface-850 transition-colors absolute duration-300 -right-0.5 -top-0.5"
             :class="[DOT[status.tone], live ? 'animate-pulse-dot' : '']"
           />
         </div>
@@ -839,13 +858,8 @@ const logOpen = ref(false)
             </Transition>
           </div>
 
-          <div
-            v-if="device.connected && device.lastCommand"
-            class="text-[11px] text-fg-faint font-mono px-2 rounded-[var(--radius-sm)] bg-surface-950/60 flex gap-1.5 h-6 items-center"
-          >
-            <span class="i-carbon-arrow-up-right text-[11px] text-accent-300 shrink-0" />
-            <span class="truncate">{{ device.lastCommand }}</span>
-          </div>
+          <!-- Changes with every command: a component of its own, so only that line renders again. -->
+          <DeviceLastCommand />
         </div>
 
         <!-- A device player over the OFS WebSocket API -->
@@ -957,7 +971,7 @@ const logOpen = ref(false)
                       class="rounded-full bg-surface-700 shrink-0 h-1.5 w-12 relative overflow-hidden"
                     >
                       <span
-                        class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute"
+                        class="rounded-full bg-accent h-full transition-[width] ease-out left-0 top-0 absolute duration-100"
                         :style="{ width: pct(levelOf(d)) }"
                       />
                     </span>
@@ -1047,7 +1061,7 @@ const logOpen = ref(false)
                                   @update:model-value="v => setMotorSource(d, m.feature, v)"
                                 />
                                 <span class="rounded-full bg-surface-700 shrink-0 h-1.5 w-8 relative overflow-hidden">
-                                  <span class="rounded-full bg-accent h-full transition-[width] duration-100 ease-out left-0 top-0 absolute" :style="{ width: pct(motorLevel(d, m.feature)) }" />
+                                  <span class="rounded-full bg-accent h-full transition-[width] ease-out left-0 top-0 absolute duration-100" :style="{ width: pct(motorLevel(d, m.feature)) }" />
                                 </span>
                               </div>
                               <div v-if="canHarmony(d, m)" class="pr-10 flex gap-2 items-center">
@@ -1276,15 +1290,20 @@ const logOpen = ref(false)
               <!-- Track: the shaded band is the allowed range, the tick is where the axis was last sent -->
               <span class="rounded-full bg-surface-700 flex-1 h-1.5 min-w-8 relative" :class="axis.enabled ? '' : 'opacity-40'">
                 <span
-                  class="rounded-full h-full transition-[left,width] duration-200 absolute"
+                  class="rounded-full h-full transition-[left,width] absolute duration-200"
                   :class="axis.invert ? 'bg-warn/30' : 'bg-accent/30'"
                   :style="{ left: pct(axis.min), width: pct(axis.max - axis.min) }"
                 />
-                <span
-                  :ref="el => markerRef(axis.channel, el)"
-                  class="rounded-full h-3 w-1 shadow-[var(--shadow-sm)] top-1/2 absolute -translate-x-1/2 -translate-y-1/2"
-                  :class="axis.invert ? 'bg-warn' : 'bg-accent'"
-                />
+                <!-- The tick rides a track-wide element moved by transform; the box around it keeps
+                     that element, which slides out to the right, from widening the panel. -->
+                <span class="pointer-events-none absolute overflow-hidden -inset-x-1 -inset-y-2">
+                  <span :ref="el => markerRef(axis.channel, el)" class="inset-x-1 inset-y-0 absolute">
+                    <span
+                      class="rounded-full h-3 w-1 shadow-[var(--shadow-sm)] left-0 top-1/2 absolute -translate-x-1/2 -translate-y-1/2"
+                      :class="axis.invert ? 'bg-warn' : 'bg-accent'"
+                    />
+                  </span>
+                </span>
               </span>
             </button>
             <UiSwitch v-model="axis.enabled" size="sm" :aria-label="`Enable ${axis.label}`" />
@@ -1789,7 +1808,7 @@ const logOpen = ref(false)
       title="Serial log"
       icon="i-carbon-terminal"
       collapsible
-      :summary="serialLog.length ? `${serialLog.length}` : 'empty'"
+      :summary="logCount ? `${logCount}` : 'empty'"
     >
       <SerialLogViewer />
     </UiSection>
