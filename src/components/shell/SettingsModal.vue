@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SectionId } from './settingsSections'
 import type { LibraryPlay } from '~/components/library/useLibraryQuery'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -43,6 +44,7 @@ import EdgeSettings from './EdgeSettings.vue'
 import ForumWriteBudget from './ForumWriteBudget.vue'
 import PrivacySettings from './PrivacySettings.vue'
 import ProxySettings from './ProxySettings.vue'
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from './settingsSections'
 
 /**
  * App-wide settings. Feature settings (device, audio, hypno…) live in their
@@ -174,26 +176,8 @@ const updateLine = computed(() => {
   return ''
 })
 
-type SectionId = 'android' | 'appearance' | 'playback' | 'controls' | 'edges' | 'startup' | 'safety' | 'privacy' | 'library' | 'network' | 'keyboard' | 'discord' | 'plugins' | 'updates' | 'about'
-const ALL_SECTIONS: { id: SectionId, label: string, icon: string }[] = [
-  { id: 'android', label: 'Android app', icon: 'i-carbon-mobile' },
-  { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette' },
-  { id: 'playback', label: 'Playback', icon: 'i-carbon-play-outline' },
-  { id: 'controls', label: 'Player controls', icon: 'i-carbon-settings-adjust' },
-  { id: 'edges', label: 'Edges and finishes', icon: 'i-carbon-hourglass' },
-  { id: 'startup', label: 'Startup', icon: 'i-carbon-rocket' },
-  { id: 'safety', label: 'Safety', icon: 'i-carbon-security' },
-  { id: 'privacy', label: 'Privacy', icon: 'i-carbon-locked' },
-  { id: 'library', label: 'Library', icon: 'i-carbon-folder' },
-  { id: 'network', label: 'Network', icon: 'i-carbon-network-3' },
-  { id: 'keyboard', label: 'Keyboard', icon: 'i-carbon-keyboard' },
-  { id: 'discord', label: 'Discord', icon: 'i-carbon-logo-discord' },
-  { id: 'plugins', label: 'Plugins', icon: 'i-carbon-application' },
-  { id: 'updates', label: 'Updates', icon: 'i-carbon-renew' },
-  { id: 'about', label: 'About', icon: 'i-carbon-information' },
-]
-/** The Android app has its own section (checks, what is not there yet) and no Discord. */
-const SECTIONS = ALL_SECTIONS.filter(s => (isAndroidApp ? s.id !== 'discord' : s.id !== 'android'))
+const GROUPS = SETTINGS_GROUPS
+const SECTIONS = SETTINGS_SECTIONS
 const section = ref<SectionId>(isAndroidApp ? 'android' : 'appearance')
 /** On a phone the sections run along the top. */
 const compact = useCompactLayout()
@@ -372,18 +356,24 @@ function runSetup() {
         :class="compact ? 'border-b border-edge overflow-x-auto' : 'border-r border-edge flex-col w-[200px] scroll-y'"
         aria-label="Settings sections"
       >
-        <button
-          v-for="s in SECTIONS"
-          :key="s.id"
-          type="button"
-          class="text-[13px] px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-2.5 whitespace-nowrap transition-colors items-center"
-          :class="[compact ? 'h-10' : 'h-9', section === s.id ? 'bg-fg/8 text-fg font-medium' : 'text-fg-muted hover:text-fg hover:bg-fg/4']"
-          :aria-current="section === s.id ? 'page' : undefined"
-          @click="section = s.id"
-        >
-          <span :class="[s.icon, section === s.id ? 'text-accent-300' : '']" class="text-[16px] shrink-0" />
-          {{ s.label }}
-        </button>
+        <template v-for="(g, gi) in GROUPS" :key="g.label">
+          <!-- Headings in the column; along the top of a phone the sections just follow on. -->
+          <div v-if="g.label && !compact" class="eyebrow px-2.5 pb-1 shrink-0" :class="gi > 0 ? 'pt-3' : 'pt-1'">
+            {{ g.label }}
+          </div>
+          <button
+            v-for="s in g.items"
+            :key="s.id"
+            type="button"
+            class="text-[13px] px-2.5 focusable rounded-[var(--radius-md)] flex shrink-0 gap-2.5 whitespace-nowrap transition-colors items-center"
+            :class="[compact ? 'h-10' : 'h-9', section === s.id ? 'bg-fg/8 text-fg font-medium' : 'text-fg-muted hover:text-fg hover:bg-fg/4']"
+            :aria-current="section === s.id ? 'page' : undefined"
+            @click="section = s.id"
+          >
+            <span :class="[s.icon, section === s.id ? 'text-accent-300' : '']" class="text-[16px] shrink-0" />
+            {{ s.label }}
+          </button>
+        </template>
       </nav>
 
       <!-- Content -->
