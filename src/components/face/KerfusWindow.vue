@@ -59,7 +59,7 @@ onBeforeUnmount(() => peek(false))
  * Smaller than this, the lines are drawn plain.
  */
 const screen = ref<HTMLElement | null>(null)
-const { width } = useElementSize(screen)
+const { width, height } = useElementSize(screen)
 const pixelRatio = useDevicePixelRatio().pixelRatio
 const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1) >= (LED_MIN_PX[cfg.value.dot] ?? LED_MIN_PX.normal))
 </script>
@@ -78,7 +78,8 @@ const led = computed(() => cfg.value.led && width.value * (pixelRatio.value || 1
     :opacity-control="false"
   >
     <template #controls="{ phone }">
-      <UiPopover v-model:open="popOpen" placement="bottom" align="end" width="264px" flush>
+      <!-- Opens under the window, not over it: he stays in view while his look is changed -->
+      <UiPopover v-model:open="popOpen" placement="bottom" align="end" width="264px" :offset="Math.round(height) + 10" flush>
         <template #trigger="{ toggle, open }">
           <UiIconButton icon="i-carbon-color-palette" label="Look and mood" :size="phone ? 'lg' : 'xs'" tip="bottom" :active="open" @click="toggle" />
         </template>
