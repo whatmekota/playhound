@@ -76,6 +76,7 @@ import { useXrHost } from '~/composables/useXrHost'
 import { desktop, openVideoFile, storage } from '~/lib/browserApi'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { isTypingTarget, pressesButton } from '~/lib/hotkeys'
+import { flushOnLeave, laterWrite } from '~/lib/laterWrite'
 import { isMediaName } from '~/lib/mediaFiles'
 import { KEYS } from '~/lib/persist'
 import { videoStripHeight } from '~/lib/phonePanel'
@@ -84,6 +85,7 @@ import { setupPending } from '~/lib/setup'
 import { isSubtitleName } from '~/lib/subtitles'
 import { VIEW_COMPONENTS } from '~/lib/viewComponents'
 import { useBookmarkStore } from '~/stores/bookmarkStore'
+import { useDeviceStore } from '~/stores/deviceStore'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useHypnoStore } from '~/stores/hypnoStore'
 import { useLibraryStore } from '~/stores/libraryStore'
@@ -101,6 +103,9 @@ import { useSubtitleStore } from '~/stores/subtitleStore'
 import { useUiStore } from '~/stores/uiStore'
 
 defineOptions({ name: 'IndexPage' })
+
+/** How long the device config rests before it is saved (as the Device panel had it). */
+const DEVICE_SAVE_MS = 250
 
 // The Android app's device picker and session service: its own chunk, never loaded elsewhere.
 const AndroidDevices = isAndroidApp ? defineAsyncComponent(() => import('~/components/shell/AndroidDevices.vue')) : null
@@ -248,13 +253,30 @@ watch(() => safety.panicked, p => p && sessionControl.reset())
 // Device axes and motion settings have to be in place before anything moves,
 // not only once their inspector has been opened.
 const motion = useMotionStore()
-useSettings().load()
+const deviceSettings = useSettings()
+deviceSettings.load()
 {
   const saved = storage.get<unknown>(KEYS.motionConfig.key)
   if (saved)
     motion.deserialize(saved)
 }
 watch(() => motion.serialize(), v => storage.set(KEYS.motionConfig.key, v), { deep: true })
+// The device's axes, port and presets are saved from here, whatever is open:
+// an axis switched on by Motion's linked axes, a script, a rule or a plugin
+// used to be kept only while the Device panel happened to be mounted. The
+// watcher starts after the load above (which is synchronous) and never runs
+// on its own, so what it writes is always the loaded config plus a change.
+const deviceSave = laterWrite(() => deviceSettings.save(), DEVICE_SAVE_MS)
+const deviceStore = useDeviceStore()
+watch(() => deviceStore.serialize(), deviceSave.touch, { deep: true })
+// The Device panel reads the saved config when it first mounts: have it
+// current by then, so a change from the last moment is not read back as old.
+watch(() => [ui.inspector, ui.pinned], deviceSave.flush, { flush: 'sync' })
+const stopDeviceSaveOnLeave = flushOnLeave(deviceSave)
+onBeforeUnmount(() => {
+  stopDeviceSaveOnLeave()
+  deviceSave.flush()
+})
 
 onMounted(() => {
   // Bring the last folder back at startup, whichever view is open.
