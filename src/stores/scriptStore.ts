@@ -8,6 +8,7 @@ import { isEstimChannel } from '~/lib/axisMap'
 import { videoMetaDb } from '~/lib/idb'
 import { activeMainTake, cleanTakeName, playMainTake, readTakeChoice, takeIdOf, withTakeChoice } from '~/lib/scriptTakes'
 import { applyTweaks, DEFAULT_TWEAKS, isDefaultTweaks, normaliseTweaks, repeats, shapeIsIdentity } from '~/lib/scriptTweaks'
+import { useMotionStore } from '~/stores/motionStore'
 import { usePlayerStore } from '~/stores/playerStore'
 
 export interface ScriptFile {
@@ -130,6 +131,11 @@ export const useScriptStore = defineStore('script', () => {
       videoMs: videoMs.value,
       // Humanising plays the same every time for this video and axis.
       seed: `${tweakVideo.value ?? ''}\u0000${s.channel}`,
+      // What Filler and Rebound add stays under the speed ceiling as it is
+      // now. Read here only (when a script loads, or a tweak or the script
+      // changes), never watched: a programme moves the ceiling at every
+      // phase, and a Handy would be sent the whole script again mid-play.
+      maxSpm: t.filler || t.rebound ? useMotionStore().maxSpm : undefined,
     }) as FunscriptAction[]
     return frozen({
       ...src,

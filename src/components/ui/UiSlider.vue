@@ -21,6 +21,8 @@ const props = withDefaults(defineProps<{
   reset?: number
   disabled?: boolean
   tone?: 'accent' | 'info' | 'ok' | 'warn' | 'danger'
+  /** `glass` is for sliders drawn over video: white on a see-through track, the same in every theme. */
+  variant?: 'default' | 'glass'
   /** Hide the value readout. */
   hideValue?: boolean
   hint?: string
@@ -29,6 +31,7 @@ const props = withDefaults(defineProps<{
   max: 1,
   step: 0.01,
   tone: 'accent',
+  variant: 'default',
 })
 
 const model = defineModel<number>({ required: true })
@@ -60,12 +63,13 @@ function onReset() {
 <template>
   <label class="flex flex-col gap-1 min-w-0" :class="disabled ? 'opacity-45' : ''">
     <div v-if="label || !hideValue" class="flex gap-2 items-baseline justify-between">
-      <span v-if="label" class="label truncate">{{ label }}</span>
-      <span v-if="!hideValue" class="text-[11.5px] text-fg num shrink-0">{{ display }}</span>
+      <span v-if="label" class="label truncate" :class="variant === 'glass' ? 'ui-slider-on-video opacity-80' : ''">{{ label }}</span>
+      <span v-if="!hideValue" class="text-[11.5px] num shrink-0" :class="variant === 'glass' ? 'ui-slider-on-video' : 'text-fg'">{{ display }}</span>
     </div>
     <input
       type="range"
       class="ui-slider w-full"
+      :class="variant === 'glass' ? 'is-glass' : ''"
       :min="min" :max="max" :step="step"
       :value="model"
       :disabled="disabled"
@@ -86,5 +90,20 @@ function onReset() {
     var(--bg-700) var(--pct),
     var(--bg-700) 100%
   );
+}
+.ui-slider.is-glass::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--on-video, #fff) 0%,
+    var(--on-video, #fff) var(--pct),
+    rgba(255, 255, 255, 0.25) var(--pct),
+    rgba(255, 255, 255, 0.25) 100%
+  );
+}
+.ui-slider.is-glass::-webkit-slider-thumb {
+  background: var(--on-video, #fff);
+}
+.ui-slider-on-video {
+  color: var(--on-video, #fff);
 }
 </style>

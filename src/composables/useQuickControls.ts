@@ -49,6 +49,7 @@ export function useQuickControls() {
       case 'edge': return control.settings.enabled
       case 'chapters': return session.chapters.value.length > 1
       case 'reel': return inReel.value
+      case 'reelBan': return prog.active && (prog.canBan.clip || prog.canBan.video)
       case 'star': return playback.canStar
       case 'tempo': return !!scripts.primaryScript
       default: return true
@@ -124,6 +125,13 @@ export function useQuickControls() {
     void prog.nextClip()
   }
 
+  /** Never use what plays in the programme: the clip of a reel, the video when it plays whole videos. */
+  function banClip() {
+    const what = prog.mode === 'reel' ? 'clip' : 'video'
+    if (prog.banCurrent(what))
+      session.notify({ icon: 'i-carbon-view-off', text: what === 'clip' ? 'Never again: this clip' : 'Never again: this video' }, 'reel')
+  }
+
   function toggleStar() {
     if (!playback.canStar)
       return
@@ -151,6 +159,7 @@ export function useQuickControls() {
     toggleMood,
     keepLonger,
     nextClip,
+    banClip,
     toggleStar,
     nudge: (dir: -1 | 1) => session.nudgeIntensity(dir * KNOB_STEP),
   }

@@ -18,6 +18,23 @@ useOccluder(() => toasts.length > 0, () => stack.value)
  */
 const shown = computed(() => (webviewPlaced.value ? toasts.slice(-1) : toasts))
 
+/**
+ * A leaving card steps out of the flow so the others can glide into its place
+ * (t-toast's move). It is pinned from the stack's bottom edge, the edge that
+ * stays put while the stack gets shorter.
+ */
+function pinLeaving(el: Element) {
+  const card = el as HTMLElement
+  const box = stack.value
+  if (!box)
+    return
+  const bottom = box.clientHeight - card.offsetTop - card.offsetHeight
+  const { offsetLeft, offsetWidth } = card
+  card.style.bottom = `${bottom}px`
+  card.style.left = `${offsetLeft}px`
+  card.style.width = `${offsetWidth}px`
+}
+
 const KIND_ICON: Record<Toast['kind'], string> = {
   info: 'i-carbon-information-filled',
   success: 'i-carbon-checkmark-filled',
@@ -35,15 +52,15 @@ const KIND_TONE: Record<Toast['kind'], string> = {
 <template>
   <div
     ref="stack"
-    class="flex flex-col-reverse gap-2 max-w-[calc(100vw-32px)] w-[360px] pointer-events-none items-center left-1/2 fixed z-[1200] -translate-x-1/2"
-    :class="webviewPlaced ? 'bottom-[6px]' : 'bottom-[calc(var(--dock-h)+44px)]'"
+    class="ph-toasts flex flex-col-reverse gap-2 pointer-events-none items-stretch fixed z-[1200]"
+    :class="webviewPlaced ? 'is-low' : ''"
     aria-live="polite"
   >
-    <TransitionGroup name="t-slide-up">
+    <TransitionGroup name="t-toast" @before-leave="pinLeaving">
       <div
         v-for="t in shown"
         :key="t.id"
-        class="p-2 pr-2.5 pop flex gap-2.5 max-w-full pointer-events-auto items-center"
+        class="p-2 pr-2.5 text-left pop flex gap-2.5 min-w-0 pointer-events-auto items-center"
         @pointerenter="hold(t.id)"
         @pointerleave="release(t.id)"
       >
@@ -79,3 +96,61 @@ const KIND_TONE: Record<Toast['kind'], string> = {
     </TransitionGroup>
   </div>
 </template>
+
+<!-- Not scoped: the position answers to classes on <html>, and the transition
+     classes are put on by TransitionGroup. The t-toast rules are written
+     under .ph-toasts so they hold whatever the shared stylesheet says for the
+     same name. -->
+<style>
+/* One width for the whole stack: every card is as wide as the widest. */
+.ph-toasts {
+  left: 50%;
+  bottom: calc(var(--dock-h) + 44px);
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: min(280px, calc(100vw - 32px));
+  max-width: min(360px, calc(100vw - 32px));
+}
+/* Over the player bar, clear of a plugin's web page on the stage. */
+.ph-toasts.is-low {
+  bottom: 6px;
+}
+/* The phone layout: above its player bar and nav, whatever the nav's height
+   (none when the phone is held sideways or in fullscreen). */
+.ph-compact .ph-toasts:not(.is-low) {
+  bottom: calc(var(--mobile-nav-h, 0px) + 140px);
+}
+/* A narrow window with the mini player in the stage's corner: to the left, clear of it. */
+@media (max-width: 1099px) {
+  html.ph-mini:not(.ph-compact) .ph-toasts:not(.is-low) {
+    left: calc(var(--nav-w) + 16px);
+    transform: none;
+    max-width: min(360px, calc((100vw - var(--nav-w) - var(--rail-w)) * 0.6 - 48px));
+    min-width: min(240px, calc((100vw - var(--nav-w) - var(--rail-w)) * 0.6 - 48px));
+  }
+}
+
+.ph-toasts > .t-toast-enter-active {
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+}
+.ph-toasts > .t-toast-leave-active {
+  position: absolute;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-exit, 100ms) var(--ease-in, ease-in),
+    transform var(--dur-exit, 100ms) var(--ease-in, ease-in);
+}
+.ph-toasts > .t-toast-move {
+  transition: transform var(--dur) var(--ease-out);
+}
+.ph-toasts > .t-toast-enter-from {
+  opacity: 0;
+  transform: translateY(calc(12px * var(--shift, 1)));
+}
+.ph-toasts > .t-toast-leave-to {
+  opacity: 0;
+  transform: translateY(calc(6px * var(--shift, 1))) scale(0.98);
+}
+</style>
