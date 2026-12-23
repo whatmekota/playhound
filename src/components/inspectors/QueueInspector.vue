@@ -12,8 +12,8 @@ import UiPanel from '~/components/ui/UiPanel.vue'
 import UiPopover from '~/components/ui/UiPopover.vue'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { toast } from '~/composables/useToast'
-import { formatTotal, scriptBadge } from '~/lib/entryInfo'
-import { ensureDurations, ensureThumb, vLazyThumb } from '~/lib/thumbs'
+import { formatTotal } from '~/lib/entryInfo'
+import { ensureDurations, vLazyThumb } from '~/lib/thumbs'
 import { formatTime } from '~/lib/time'
 import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
@@ -21,6 +21,7 @@ import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
 import { useUiStore } from '~/stores/uiStore'
+import QueueNowPlaying from './QueueNowPlaying.vue'
 import { restoreUpcoming } from './queueUndo'
 
 const hotkeys = useHotkeyStore()
@@ -32,15 +33,8 @@ const director = useAutoDirector()
 const ui = useUiStore()
 
 // ─── Now playing ──────────────────────────────────────────────────────────────
+// The card itself is QueueNowPlaying; here only whether there is anything at all.
 const nowEntry = computed(() => queue.current ?? playback.currentEntry)
-/** A loose file (opened or dropped) has no library entry, only a name. */
-const nowTitle = computed(() => nowEntry.value?.basename ?? player.videoPath?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') ?? '')
-const progress = computed(() => player.videoDuration > 0 ? player.currentTime / player.videoDuration : 0)
-
-watch(nowEntry, (e) => {
-  if (e)
-    void ensureThumb(e)
-}, { immediate: true })
 
 // ─── Up next ──────────────────────────────────────────────────────────────────
 // A queue built from a big library can hold thousands; render a page at a time.
@@ -265,46 +259,8 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
         <div class="eyebrow mb-2 px-0.5">
           Now playing
         </div>
-        <div
-          :key="playback.trackSeq"
-          class="p-2.5 card flex gap-3 animate-rise items-center"
-          @contextmenu.prevent="queue.currentItem && openItemMenu($event, queue.currentItem, 'current')"
-        >
-          <div class="rounded-[var(--radius-sm)] bg-surface-800 shrink-0 h-[54px] w-24 relative overflow-hidden">
-            <img v-if="nowEntry?.thumbnailUrl" :src="nowEntry.thumbnailUrl" alt="" class="h-full w-full animate-fade-in object-cover">
-            <div v-else-if="nowEntry" class="skeleton inset-0 absolute" />
-            <div v-else class="text-fg-faint center inset-0 absolute">
-              <span class="i-carbon-video text-[18px]" />
-            </div>
-            <div class="now-eq px-1 rounded-[var(--radius-xs)] flex h-4 items-center bottom-1 left-1 absolute">
-              <span class="eq text-white" :class="player.isPlaying ? '' : 'paused'"><i /><i /><i /></span>
-            </div>
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-[13px] text-fg leading-snug font-medium truncate" :title="nowTitle">
-              {{ nowTitle || 'Nothing loaded' }}
-            </p>
-            <p class="text-[11.5px] text-fg-faint mt-0.5 truncate">
-              <template v-if="queue.sourceLabel">
-                Playing from <span class="text-fg-muted">{{ queue.sourceLabel }}</span>
-              </template>
-              <template v-else-if="nowEntry && nowEntry.scriptType !== 'none'">
-                {{ scriptBadge(nowEntry).long }}
-              </template>
-              <template v-else>
-                Single video
-              </template>
-            </p>
-            <div class="mt-2 flex gap-2 items-center">
-              <div class="rounded-full bg-surface-700 flex-1 h-1 overflow-hidden">
-                <div class="rounded-full bg-accent h-full transition-[width] duration-300 ease-linear" :style="{ width: `${progress * 100}%` }" />
-              </div>
-              <span class="text-[10.5px] text-fg-faint num shrink-0">
-                {{ formatTime(player.currentTime) }} / {{ formatTime(player.videoDuration) }}
-              </span>
-            </div>
-          </div>
-        </div>
+        <!-- Moves with the playhead: a component of its own, so the list below is left alone. -->
+        <QueueNowPlaying @menu="queue.currentItem && openItemMenu($event, queue.currentItem, 'current')" />
       </section>
 
       <!-- Up next -->
@@ -456,33 +412,5 @@ const empty = computed(() => !nowEntry.value && !player.videoUrl && !queue.lengt
 /* Over a thumbnail, so white on a dark scrim in every theme. */
 .play-hover {
   background: rgba(0, 0, 0, 0.45);
-}
-.now-eq {
-  background: rgba(0, 0, 0, 0.6);
-}
-
-.eq {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 9px;
-}
-.eq i {
-  display: block;
-  width: 2px;
-  height: 100%;
-  border-radius: 1px;
-  background: currentColor;
-  transform-origin: bottom;
-  animation: ph-eq 0.9s ease-in-out infinite;
-}
-.eq i:nth-child(2) {
-  animation-delay: -0.3s;
-}
-.eq i:nth-child(3) {
-  animation-delay: -0.6s;
-}
-.eq.paused i {
-  animation-play-state: paused;
 }
 </style>
