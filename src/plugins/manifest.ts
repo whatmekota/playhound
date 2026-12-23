@@ -44,30 +44,54 @@ export interface PermissionInfo {
   label: string
   /** Which parts of ctx it opens, for plugin authors. */
   api: string
+  /**
+   * How much it matters, for the install screen: `device` moves the device or
+   * changes what it is told, `data` sends something out of playhound, takes
+   * something in from outside or changes what the user keeps, `ui` (also when
+   * absent) only shows things and reads what is here.
+   */
+  level?: PermissionLevel
 }
 
-/** Every permission, in the order the install screen lists them. */
+export type PermissionLevel = 'device' | 'data' | 'ui'
+const LEVEL_ORDER: Record<PermissionLevel, number> = { device: 0, data: 1, ui: 2 }
+export const levelOf = (p: PermissionInfo): PermissionLevel => p.level ?? 'ui'
+
+/** Every permission, in the order the docs list them (the install screen sorts by level, see permissionRows). */
 export const PERMISSIONS: PermissionInfo[] = [
-  { id: 'device', label: 'Move your device, and reshape scripts on their way to it', api: 'motion.take, motion.direct, motion.filter' },
+  { id: 'device', label: 'Move your device, and reshape scripts on their way to it', api: 'motion.take, motion.direct, motion.filter', level: 'device' },
   { id: 'scripts', label: 'Read the loaded scripts and load its own', api: 'scripts.*' },
   { id: 'player', label: 'See what is playing, where, the picture, and your edges and intensity', api: 'player.state, player.onChange, player.script, player.frame, player.video, player.clock, playback.onEnded, session.edgeState, session.onEdge, session.intensity.get / max / onChange' },
   { id: 'playback', label: 'Play, pause, seek and change the speed of videos', api: 'playback.play, pause, resume, playFingerprint, player.seek, player.setRate' },
   { id: 'library', label: 'Read your library: videos, their scripts, stats, playlists and clips', api: 'library.list, analyse, onChange, fingerprint, info, media, thumbnail, scripts, open, strokes, clips, clipLists, onClipsChange; music.analyse of a library video' },
-  { id: 'library-edit', label: 'Change your videos\' tags, source links and creators', api: 'library.tag, library.setSource, library.setCreator' },
-  { id: 'network', label: 'Connect to servers through playhound', api: 'net.fetch' },
+  { id: 'library-edit', label: 'Change your videos\' tags, source links and creators', api: 'library.tag, library.setSource, library.setCreator', level: 'data' },
+  { id: 'network', label: 'Connect to servers through playhound', api: 'net.fetch', level: 'data' },
   { id: 'stage', label: 'Show its own page, draw over the video and change how the picture looks', api: 'ui.page, ui.openPage, ui.showStage, ui.overlay, player.effects' },
   // Any site, including one made to look like something else: the pages
   // themselves can't reach playhound, but what they show is the plugin's pick.
-  { id: 'web', label: 'Open web pages inside playhound', api: 'webview.create, music.pageHits, music.pageState' },
+  { id: 'web', label: 'Open web pages inside playhound', api: 'webview.create, music.pageHits, music.pageState', level: 'data' },
   // API 3.
-  { id: 'external', label: 'Follow a video playing in another app, such as a VR headset, and move your device with it', api: 'playback.external' },
-  { id: 'session', label: 'Call edges, change the intensity and know when you finish', api: 'session.edge, endEdge, onFinish, intensity.set (and what player reads)' },
-  { id: 'library-source', label: 'Add videos to your library from another app', api: 'library.provide' },
-  { id: 'socket', label: 'Connect to apps and devices on your network', api: 'net.socket' },
-  { id: 'serve', label: 'Share your library with devices on your network', api: 'http.serve, library.mediaUrl, library.scriptUrl' },
+  { id: 'external', label: 'Follow a video playing in another app, such as a VR headset, and move your device with it', api: 'playback.external', level: 'device' },
+  { id: 'session', label: 'Call edges, change the intensity and know when you finish', api: 'session.edge, endEdge, onFinish, intensity.set (and what player reads)', level: 'device' },
+  { id: 'library-source', label: 'Add videos to your library from another app', api: 'library.provide', level: 'data' },
+  { id: 'socket', label: 'Connect to apps and devices on your network', api: 'net.socket', level: 'data' },
+  { id: 'serve', label: 'Share your library with devices on your network', api: 'http.serve, library.mediaUrl, library.scriptUrl', level: 'data' },
   // API 6.
-  { id: 'heart', label: 'Read your heart rate, and supply it from another app or device', api: 'heart.reading, heart.onReading, heart.provide' },
+  { id: 'heart', label: 'Read your heart rate, and supply it from another app or device', api: 'heart.reading, heart.onReading, heart.provide', level: 'data' },
 ]
+
+/**
+ * The permissions a plugin has, as the install screen lists them: the ones
+ * that reach the device first, then the ones that reach out or change data,
+ * then the rest, each group in PERMISSIONS' own order.
+ */
+export function permissionRows(granted: ReadonlySet<PluginPermission>): PermissionInfo[] {
+  return PERMISSIONS
+    .filter(p => granted.has(p.id))
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => LEVEL_ORDER[levelOf(a.p)] - LEVEL_ORDER[levelOf(b.p)] || a.i - b.i)
+    .map(x => x.p)
+}
 
 const KNOWN = new Set<string>(PERMISSIONS.map(p => p.id))
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/
