@@ -50,7 +50,7 @@ defineExpose({
         type="button"
         role="radio"
         :aria-checked="enabled === o.on"
-        class="p-3 text-left focusable rounded-[var(--radius-lg)] flex gap-2.5 transition-[box-shadow,background-color] duration-200 items-center"
+        class="p-3 text-left focusable rounded-[var(--radius-lg)] flex gap-2.5 transition-[box-shadow,background-color] items-center duration-200"
         :class="enabled === o.on ? 'ring-2 ring-accent bg-accent-soft' : 'ring-1 ring-edge-strong hover:ring-fg/25'"
         @click="enabled = o.on"
       >

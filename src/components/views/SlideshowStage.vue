@@ -99,7 +99,7 @@ function randomizeVideoStart(e: Event) {
 
     <!-- Audio-reactive brightness -->
     <div
-      class="bg-black pointer-events-none transition-opacity duration-500 inset-0 absolute z-10"
+      class="bg-black pointer-events-none transition-opacity inset-0 absolute z-10 duration-500"
       :style="{ opacity: dim ?? 0 }"
     />
 

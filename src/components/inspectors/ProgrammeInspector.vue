@@ -729,7 +729,7 @@ const edgeLine = computed(() => {
         >
           <span class="rounded-full bg-surface-700 h-1.5 w-full block overflow-hidden">
             <span
-              class="rounded-full h-full block transition-[width] duration-300 ease-linear"
+              class="rounded-full h-full block transition-[width] ease-linear duration-300"
               :style="{
                 width: `${showingRun
                   ? Math.min(1, Math.max(0, (prog.elapsed - shownBounds[i].start) / shownBounds[i].dur)) * 100

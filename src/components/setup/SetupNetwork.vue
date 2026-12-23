@@ -30,7 +30,7 @@ defineExpose({
         type="button"
         role="radio"
         :aria-checked="viaProxy === o.proxy"
-        class="p-3 text-left focusable rounded-[var(--radius-lg)] flex gap-2.5 transition-[box-shadow,background-color] duration-200 items-center"
+        class="p-3 text-left focusable rounded-[var(--radius-lg)] flex gap-2.5 transition-[box-shadow,background-color] items-center duration-200"
         :class="viaProxy === o.proxy ? 'ring-2 ring-accent bg-accent-soft' : 'ring-1 ring-edge-strong hover:ring-fg/25'"
         @click="viaProxy = o.proxy"
       >

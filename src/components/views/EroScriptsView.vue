@@ -2173,7 +2173,7 @@ onBeforeUnmount(() => {
                 @click="openDetail(t)"
               >
                 <div
-                  class="rounded-[var(--radius-lg)] bg-surface-800 w-full aspect-video ring-1 transition-[box-shadow,transform] duration-200 relative overflow-hidden group-hover:shadow-[var(--shadow-lg)] group-hover:-translate-y-0.5"
+                  class="rounded-[var(--radius-lg)] bg-surface-800 w-full aspect-video ring-1 transition-[box-shadow,transform] relative overflow-hidden duration-200 group-hover:shadow-[var(--shadow-lg)] group-hover:-translate-y-0.5"
                   :class="openTopic?.id === t.id ? 'ring-2 ring-accent' : 'ring-edge'"
                 >
                   <img
@@ -2182,7 +2182,7 @@ onBeforeUnmount(() => {
                     alt=""
                     loading="lazy"
                     decoding="async"
-                    class="h-full w-full transition-transform duration-500 object-cover group-hover:scale-[1.03]"
+                    class="h-full w-full transition-transform object-cover duration-500 group-hover:scale-[1.03]"
                     @error="brokenCovers.add(t.id)"
                   >
                   <div v-else class="text-fg-faint center h-full w-full">
@@ -2767,7 +2767,7 @@ onBeforeUnmount(() => {
                           :src="s.image_url"
                           alt=""
                           loading="lazy"
-                          class="h-full w-full transition-transform duration-500 object-cover group-hover:scale-[1.03]"
+                          class="h-full w-full transition-transform object-cover duration-500 group-hover:scale-[1.03]"
                           @error="brokenCovers.add(s.id)"
                         >
                         <div v-else class="text-fg-faint center h-full w-full">

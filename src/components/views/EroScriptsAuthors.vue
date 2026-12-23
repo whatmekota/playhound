@@ -120,7 +120,7 @@ function pickFromForum(name: string) {
               type="button"
               role="option"
               :aria-selected="isPicked(a.value)"
-              class="text-[12.5px] px-1.5 py-1 text-left focusable rounded-[var(--radius-sm)] flex gap-2 w-full transition-colors duration-150 items-center hover:bg-fg/7"
+              class="text-[12.5px] px-1.5 py-1 text-left focusable rounded-[var(--radius-sm)] flex gap-2 w-full transition-colors items-center duration-150 hover:bg-fg/7"
               :class="isPicked(a.value) ? 'text-accent-300 bg-accent-soft' : 'text-fg'"
               @click="pick(a.value)"
             >
@@ -134,7 +134,7 @@ function pickFromForum(name: string) {
               type="button"
               role="option"
               :aria-selected="isPicked(n.toLowerCase())"
-              class="text-[12.5px] px-1.5 py-1 text-left focusable rounded-[var(--radius-sm)] flex gap-2 w-full transition-colors duration-150 items-center hover:bg-fg/7"
+              class="text-[12.5px] px-1.5 py-1 text-left focusable rounded-[var(--radius-sm)] flex gap-2 w-full transition-colors items-center duration-150 hover:bg-fg/7"
               :class="isPicked(n.toLowerCase()) ? 'text-accent-300 bg-accent-soft' : 'text-fg'"
               @click="pickFromForum(n)"
             >
