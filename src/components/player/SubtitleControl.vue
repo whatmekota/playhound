@@ -43,6 +43,7 @@ function openSettings(close: () => void) {
         size="sm"
         :active="!!subs.activeId || open"
         :class="subs.tracks.length ? '' : 'opacity-60'"
+        :aria-expanded="open"
         @click="onClick(toggle)"
       />
     </template>

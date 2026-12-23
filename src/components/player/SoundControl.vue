@@ -66,6 +66,7 @@ const label = computed(() => {
         :label="label"
         size="sm"
         :active="open || sound.normalise.value"
+        :aria-expanded="open"
         @click="toggle"
       />
     </template>

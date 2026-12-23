@@ -517,7 +517,7 @@ function onDockMenu(e: MouseEvent) {
       @pointerenter="scrubHover = true"
       @pointerleave="scrubHover = false"
     >
-      <div class="bg-fg/10 h-[2px] transition-[height] duration-150 inset-x-0 top-1/2 absolute group-hover/scrub:h-1.5 -translate-y-1/2">
+      <div class="bg-fg/10 h-[2px] transition-[height] inset-x-0 top-1/2 absolute duration-150 group-hover/scrub:h-1.5 -translate-y-1/2">
         <div v-if="scrubHover" class="bg-fg/12 inset-y-0 left-0 absolute" :style="{ width: `${scrubX}px` }" />
         <div class="np-fill bg-accent h-full w-full origin-left inset-y-0 left-0 absolute" />
       </div>
@@ -560,6 +560,7 @@ function onDockMenu(e: MouseEvent) {
                       class="text-[11.5px] px-2 focusable rounded-[var(--radius-sm)] flex gap-1.5 h-6 max-w-36 pressable items-center"
                       :class="open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
                       :aria-label="`Chapters: ${currentChapter?.name ?? 'none'}`"
+                      :aria-expanded="open"
                       @click="toggle"
                     >
                       <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="currentChapter ? KIND_DOT[currentChapter.kind] : 'bg-fg-faint'" />
@@ -925,6 +926,7 @@ function onDockMenu(e: MouseEvent) {
                 class="text-[11.5px] font-semibold num px-2 focusable rounded-[var(--radius-sm)] h-7 pressable"
                 :class="player.sbs180 ? 'text-accent-300 bg-accent-soft' : open ? 'bg-fg/8 text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
                 :aria-pressed="player.sbs180"
+                :aria-expanded="open"
                 @click="toggle"
               >
                 {{ vrFormat(player.vrFormat).short }}
@@ -987,7 +989,7 @@ function onDockMenu(e: MouseEvent) {
         <!-- Overflow: whatever the width could not fit -->
         <UiPopover v-if="needsOverflow" placement="top" align="end" width="296px">
           <template #trigger="{ toggle, open }">
-            <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="sm" :active="open" @click="toggle" />
+            <UiIconButton icon="i-carbon-overflow-menu-horizontal" label="More" size="sm" :active="open" :aria-expanded="open" @click="toggle" />
           </template>
           <div class="np-more p-1 flex flex-col gap-3 max-h-[70vh] overflow-y-auto">
             <section v-if="more.modes" class="flex flex-col gap-1.5">
