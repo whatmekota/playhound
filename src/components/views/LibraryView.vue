@@ -301,6 +301,16 @@ const win = useWindowedRows({
 })
 const { rows, totalH, cols, onScroll } = win
 const cardW = computed(() => cardWidth(win.width.value, cols.value))
+
+/**
+ * The scrollbar's width: the list's header sits above the scroller, and has
+ * to give up the same room or its columns stand that far right of the rows'.
+ */
+const barW = ref(0)
+watch([win.width, totalH, viewMode], () => {
+  const el = scroller.value
+  barW.value = el ? Math.max(0, el.offsetWidth - el.clientWidth) : 0
+}, { flush: 'post' })
 const narrowCards = computed(() => cardW.value < NARROW_CARD)
 
 // A new search or sort starts at the top.
@@ -712,12 +722,13 @@ function onBackgroundClick(e: MouseEvent) {
 
       <template v-else>
         <!-- List header -->
-        <div v-if="viewMode === 'list'" class="list-cols eyebrow px-2 border-b border-edge shrink-0 h-8 items-center" :class="compact ? 'mx-4 phone-cols' : 'mx-6'">
+        <div v-if="viewMode === 'list'" class="list-cols eyebrow px-2 border-b border-edge shrink-0 h-8 items-center" :class="compact ? 'mx-4 phone-cols' : 'mx-6'" :style="barW ? { paddingRight: `calc(0.5rem + ${barW}px)` } : undefined">
           <span class="col-index" />
           <span />
           <button type="button" class="sort-head" :class="lq.sort.key === 'name' ? 'text-fg' : ''" @click="lq.setSort('name')">
             Name<span v-if="lq.sort.key === 'name'" :class="lq.sort.asc ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" />
           </button>
+          <span class="col-actions" />
           <button v-tip="'Sort by intensity'" type="button" class="sort-head col-script" :class="lq.sort.key === 'intensity' ? 'text-fg' : ''" @click="lq.setSort('intensity')">
             Script<span v-if="lq.sort.key === 'intensity'" :class="lq.sort.asc ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" />
           </button>
@@ -730,7 +741,6 @@ function onBackgroundClick(e: MouseEvent) {
           <button type="button" class="sort-head col-date justify-end" :class="lq.sort.key === 'date' ? 'text-fg' : ''" @click="lq.setSort('date')">
             <span v-if="lq.sort.key === 'date'" :class="lq.sort.asc ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" />Modified
           </button>
-          <span class="col-actions" />
         </div>
 
         <div
@@ -899,7 +909,7 @@ function onBackgroundClick(e: MouseEvent) {
                   @keydown.enter="lq.playEntry(entry)"
                   @contextmenu.prevent="openCtx($event, entry)"
                 >
-                  <span class="col-index text-[11.5px] text-fg-faint num text-right">
+                  <span class="col-index text-[11.5px] text-fg-faint num">
                     <Equaliser v-if="entry.name === currentName" class="text-accent-300" :playing="player.isPlaying" />
                     <button
                       v-else
@@ -931,23 +941,7 @@ function onBackgroundClick(e: MouseEvent) {
                       <span v-if="effectiveMeta(entry).rating" class="text-warn shrink-0">{{ '★'.repeat(effectiveMeta(entry).rating ?? 0) }}</span>
                     </span>
                   </span>
-                  <span class="col-script flex gap-2 min-w-0 items-center">
-                    <UiBadge
-                      v-if="entry.scriptType !== 'none'"
-                      v-tip="scriptBadge(entry).title"
-                      size="xs"
-                      :tone="entry.scriptType === 'merged' ? 'info' : 'accent'"
-                      :icon="entry.scriptType === 'single' ? 'i-carbon-chart-line-smooth' : 'i-carbon-chart-multi-line'"
-                    >
-                      {{ scriptBadge(entry).long }}
-                    </UiBadge>
-                    <span v-else class="text-[11.5px] text-fg-faint">—</span>
-                    <IntensityMeter :summary="scripts.summaryOf(entry)" />
-                  </span>
-                  <span class="text-[12px] text-fg-muted num text-right">{{ entry.duration ? formatTime(entry.duration) : '' }}</span>
-                  <span v-if="entry.remote" class="col-size text-[12px] text-fg-muted text-right truncate" :title="`From ${entry.remote.label}, added by a plugin`">{{ entry.remote.label }}</span>
-                  <span v-else class="col-size text-[12px] text-fg-muted num text-right">{{ formatSize(entry.file.size) }}</span>
-                  <span class="col-date text-[12px] text-fg-faint text-right">{{ entry.remote ? '' : formatDate(entry.file.lastModified) }}</span>
+                  <!-- Beside the name, so the numbers run to the edge -->
                   <span class="col-actions flex items-center justify-end">
                     <button
                       v-if="entry.hasScript"
@@ -969,6 +963,23 @@ function onBackgroundClick(e: MouseEvent) {
                       <span :class="entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'" class="text-[14px]" />
                     </button>
                   </span>
+                  <span class="col-script flex gap-2 min-w-0 items-center">
+                    <UiBadge
+                      v-if="entry.scriptType !== 'none'"
+                      v-tip="scriptBadge(entry).title"
+                      size="xs"
+                      :tone="entry.scriptType === 'merged' ? 'info' : 'accent'"
+                      :icon="entry.scriptType === 'single' ? 'i-carbon-chart-line-smooth' : 'i-carbon-chart-multi-line'"
+                    >
+                      {{ scriptBadge(entry).long }}
+                    </UiBadge>
+                    <span v-else class="text-[11.5px] text-fg-faint">—</span>
+                    <IntensityMeter :summary="scripts.summaryOf(entry)" />
+                  </span>
+                  <span class="text-[12px] text-fg-muted num text-right">{{ entry.duration ? formatTime(entry.duration) : '' }}</span>
+                  <span v-if="entry.remote" class="col-size text-[12px] text-fg-muted text-right truncate" :title="`From ${entry.remote.label}, added by a plugin`">{{ entry.remote.label }}</span>
+                  <span v-else class="col-size text-[12px] text-fg-muted num text-right">{{ formatSize(entry.file.size) }}</span>
+                  <span class="col-date text-[12px] text-fg-faint text-right">{{ entry.remote ? '' : formatDate(entry.file.lastModified) }}</span>
                 </div>
               </div>
             </template>
@@ -1183,8 +1194,18 @@ function onBackgroundClick(e: MouseEvent) {
 }
 .list-cols {
   display: grid;
-  grid-template-columns: 28px 64px minmax(0, 1fr) 156px 64px 72px 110px 64px;
+  grid-template-columns: 28px 64px minmax(0, 1fr) 56px 156px 56px 64px 92px;
   column-gap: 12px;
+}
+/* The number, the tick box and the now-playing bars share the one spot, level
+   with the middle of the picture. */
+.col-index {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+}
+.col-index > * {
+  grid-area: 1 / 1;
 }
 @container (max-width: 820px) {
   .col-date {
