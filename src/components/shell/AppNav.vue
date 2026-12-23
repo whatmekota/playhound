@@ -83,8 +83,8 @@ const dlSummary = computed(() => downloadsSummary(downloads.values()))
 
 <template>
   <nav
-    class="border-r border-edge bg-surface-900 flex shrink-0 flex-col select-none transition-[width] duration-300 ease-[var(--ease-out)] relative z-20"
-    :style="{ width: ui.navExpanded ? '196px' : 'var(--nav-w)' }"
+    class="border-r border-edge bg-surface-900 flex shrink-0 flex-col select-none transition-[width] ease-[var(--ease-out)] relative z-20 duration-300"
+    :style="{ width: ui.navExpanded ? 'var(--nav-w-open)' : 'var(--nav-w)' }"
     aria-label="Views"
   >
     <!-- Brand -->
@@ -99,12 +99,12 @@ const dlSummary = computed(() => downloadsSummary(downloads.values()))
     <!-- Views -->
     <div ref="listEl" class="px-2.5 pb-2 scroll-y flex flex-1 flex-col gap-0.5 relative overflow-x-hidden" :class="showBrand ? '' : 'pt-2.5'">
       <span
-        class="rounded-[var(--radius-md)] bg-fg/8 transition-all duration-300 ease-[var(--ease-out)] left-2.5 right-2.5 absolute"
+        class="rounded-[var(--radius-md)] bg-fg/8 transition-all ease-[var(--ease-out)] left-2.5 right-2.5 absolute duration-300"
         :style="{ top: `${indicator.top}px`, height: `${indicator.height}px`, opacity: indicator.show ? 1 : 0 }"
       />
       <template v-for="(group, gi) in groups" :key="group.id">
         <div
-          class="text-[10px] tracking-[0.08em] font-semibold px-2 whitespace-nowrap uppercase transition-all duration-200 overflow-hidden"
+          class="text-[10px] tracking-[0.08em] font-semibold px-2 whitespace-nowrap uppercase transition-all overflow-hidden duration-200"
           :class="[gi === 0 ? 'mt-0' : 'mt-3', ui.navExpanded ? 'text-fg-faint h-5 opacity-100' : 'h-0 opacity-0']"
         >
           {{ group.label }}
@@ -141,7 +141,7 @@ const dlSummary = computed(() => downloadsSummary(downloads.values()))
       <!-- Plugins' pages, each with the plugin's own icon -->
       <template v-if="pluginStore.pages.length">
         <div
-          class="text-[10px] tracking-[0.08em] font-semibold mt-3 px-2 whitespace-nowrap uppercase transition-all duration-200 overflow-hidden"
+          class="text-[10px] tracking-[0.08em] font-semibold mt-3 px-2 whitespace-nowrap uppercase transition-all overflow-hidden duration-200"
           :class="ui.navExpanded ? 'text-fg-faint h-5 opacity-100' : 'h-0 opacity-0'"
         >
           Plugins

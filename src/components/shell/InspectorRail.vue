@@ -176,7 +176,7 @@ onBeforeUnmount(() => ro?.disconnect())
             <span v-else :class="item.icon" class="text-[17px] transition-transform duration-200 group-active:scale-90" />
             <!-- active edge marker -->
             <span
-              class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-5px] absolute"
+              class="rounded-full bg-accent w-[3px] transition-all ease-[var(--ease-out)] right-[-5px] absolute duration-300"
               :class="ui.inspector === item.id ? 'h-4 opacity-100' : 'h-0 opacity-0'"
             />
             <!-- pinned -->
@@ -225,7 +225,7 @@ onBeforeUnmount(() => ro?.disconnect())
               :class="[NOTE_DOT[p.note.tone ?? 'neutral'], p.note.tone === 'busy' && 'animate-pulse']"
             />
             <span
-              class="rounded-full bg-accent w-[3px] transition-all duration-300 ease-[var(--ease-out)] right-[-5px] absolute"
+              class="rounded-full bg-accent w-[3px] transition-all ease-[var(--ease-out)] right-[-5px] absolute duration-300"
               :class="ui.inspector === 'plugins' && showsPlugin(p.manifest.id) ? 'h-4 opacity-100' : 'h-0 opacity-0'"
             />
           </button>

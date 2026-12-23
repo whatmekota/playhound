@@ -18,7 +18,7 @@ useAndroidBack(() => open.value, () => (open.value = false))
 
 <template>
   <Teleport to="body">
-    <Transition name="t-fade">
+    <Transition name="t-sheet">
       <div
         v-if="open"
         class="mobile-sheet-backdrop inset-0 fixed z-[640]"
