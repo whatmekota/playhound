@@ -80,6 +80,7 @@ export const KEYS = {
   appearance: def('ph:ui.appearance', 'setting', 'Accent colour, corners, animation and frosted glass'),
   playerBehaviour: def('ph:ui.player.behaviour', 'setting', 'Player: when the controls hide, seek steps and the clock'),
   libraryAllAudio: def('ph:library.allAudio', 'setting', 'List audio files without a script'),
+  deleteForGood: def('ph:library.deleteForGood', 'setting', 'Delete files for good, without the Recycle Bin'),
   librarySnapshot: def('ph:library.snapshot', 'setting', 'Android: open with the last library listing'),
   logo: def('ph:ui.logo', 'setting', 'Logo'),
   logoTongue: def('ph:ui.logoTongue', 'setting', 'Logo with the tongue out'),

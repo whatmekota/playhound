@@ -748,7 +748,7 @@ is wide enough for it.
   settings and data are waiting for them.
 - **Library:** one folder or several (a collection split across drives),
   search (`tag:name`, `creator:name` and `type:audio` too), filter chips, tags and
-  creators, rename or delete a video (its scripts and subtitles go with it),
+  creators, rename or delete a video (its scripts and subtitles go with it; in the desktop app into the Recycle Bin, or for good with **Settings → Library → Delete files for good**, for drives that have no bin),
   **convert videos that can't play here** (WMV, AVI, MPEG-2, HEVC your graphics
   card can't decode) to H.264 MP4 in one go, under the same names, the originals
   into the Recycle Bin (desktop app; it fetches ffmpeg once, with your OK), sort by folder, script intensity and speed sparklines,

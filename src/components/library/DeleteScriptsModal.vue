@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiModal from '~/components/ui/UiModal.vue'
+import { reportDeleteFailure } from '~/composables/useDeleteFailure'
 import { toast } from '~/composables/useToast'
 import { formatSize, plural } from '~/lib/entryInfo'
 import { deletesToBin } from '~/lib/fsDelete'
@@ -122,7 +123,7 @@ async function confirm() {
   try {
     const r = await deleteScripts(e, files.value)
     if (r.failed.length) {
-      toast.error(`Could not delete ${plural(r.failed.length, 'file')}`, { detail: r.failed.map(f => `${f.name}: ${f.error}`).join('\n') })
+      reportDeleteFailure(r)
     }
     else {
       const main = hadMain ? scriptTakesOf(e).find(t => t.main) : null

@@ -1,4 +1,12 @@
+import { useLocalStorage } from '@vueuse/core'
 import { desktop } from './browserApi'
+import { KEYS } from './persist'
+
+/**
+ * Settings → Library: delete for good even where there is a Recycle Bin. For
+ * drives that have none (a mapped network drive), where the bin refuses every file.
+ */
+export const deleteForGood = useLocalStorage<boolean>(KEYS.deleteForGood.key, false)
 
 /** A file to delete: its name, where it is on disk ('' when not known), and how to remove it for good. */
 export interface DeleteItem {
@@ -14,9 +22,9 @@ export interface DeleteResult {
   toBin: boolean
 }
 
-/** Whether deleting these goes to the Recycle Bin: the desktop app, knowing where every one is. */
+/** Whether deleting these goes to the Recycle Bin: the desktop app, knowing where every one is, unless the user chose deleting for good. */
 export function deletesToBin(items: readonly Pick<DeleteItem, 'path'>[]): boolean {
-  return !!desktop?.files?.trash && items.every(i => !!i.path)
+  return !deleteForGood.value && !!desktop?.files?.trash && items.every(i => !!i.path)
 }
 
 /**

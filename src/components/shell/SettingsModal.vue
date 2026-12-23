@@ -26,6 +26,7 @@ import { toast } from '~/composables/useToast'
 import { useUpdates } from '~/composables/useUpdates'
 import { useVideoSound } from '~/composables/useVideoSound'
 import { desktop } from '~/lib/browserApi'
+import { deleteForGood } from '~/lib/fsDelete'
 import { createPartyCounter, partyOpen } from '~/lib/party'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
@@ -656,6 +657,12 @@ function runSetup() {
                   label="List audio files without a script"
                   hint="Audio is normally listed only with a script next to it, so a folder that also holds music does not fill the library. On, every audio file is listed."
                   @update:model-value="library.setAllAudio($event)"
+                />
+                <UiSwitch
+                  v-if="desktop?.files?.trash"
+                  v-model="deleteForGood"
+                  label="Delete files for good"
+                  hint="Deleting normally moves files to the Recycle Bin, where they can be restored. A drive without a bin (a mapped network drive, for one) refuses that; on, files are deleted straight off the disk, everywhere."
                 />
               </div>
               <p class="hint m-0">

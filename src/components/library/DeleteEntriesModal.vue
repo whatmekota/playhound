@@ -3,6 +3,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { computed, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiModal from '~/components/ui/UiModal.vue'
+import { reportDeleteFailure } from '~/composables/useDeleteFailure'
 import { toast } from '~/composables/useToast'
 import { formatSize, plural } from '~/lib/entryInfo'
 import { isAndroidApp } from '~/lib/platform'
@@ -56,7 +57,7 @@ async function confirm() {
     if (r.cancelled)
       return
     if (r.failed.length)
-      toast.error(`Could not delete ${plural(r.failed.length, 'file')}`, { detail: r.failed.map(f => `${f.name}: ${f.error}`).join('\n') })
+      reportDeleteFailure(r)
     else
       toast.success(`${r.toBin ? 'Moved to the Recycle Bin' : 'Deleted'}: ${plural(r.ok, 'file')}`, { icon: 'i-carbon-trash-can', key: 'delete' })
     entries.value = null

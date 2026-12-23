@@ -6,6 +6,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { reportDeleteFailure } from '~/composables/useDeleteFailure'
 import { useKeptScroll } from '~/composables/useKeptScroll'
 import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
@@ -398,7 +399,7 @@ async function confirmDelete() {
     if (openKey.value && !organizer.pairs.some(p => p.key === openKey.value))
       openKey.value = null
     if (r.failed.length)
-      toast.error(`Could not delete ${r.failed.length} file${r.failed.length === 1 ? '' : 's'}`, { detail: r.failed.map(f => `${f.name}: ${f.error}`).join('\n') })
+      reportDeleteFailure(r)
     else
       toast.success(`${r.toBin ? 'Moved to the Recycle Bin' : 'Deleted'}: ${r.ok} file${r.ok === 1 ? '' : 's'}`, { icon: 'i-carbon-trash-can' })
   }
