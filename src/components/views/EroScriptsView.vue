@@ -202,29 +202,47 @@ function useKeptTopic(box: Ref<HTMLElement | null>) {
       requestAnimationFrame(read)
     }
   }, { passive: true })
-  function restore() {
+  /** Puts the kept topic back where it sat; false when it already is there (or cannot be found). */
+  function restore(): boolean {
     const el = box.value
     const card = anchor && el?.querySelector<HTMLElement>(`[data-topic-id="${anchor.id}"]`)
     if (!el || !anchor || !card)
-      return
+      return false
     const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
-    if (Math.abs(off) >= 1)
-      el.scrollTop += off
+    if (Math.abs(off) < 1)
+      return false
+    el.scrollTop += off
+    return true
   }
-  // After useKeptScroll's own return (set up first, so run first). Cards coming into view are
-  // measured again, which moves things once more: twice more, a frame apart, settles it.
+  /** Frames the topic has to stay put before the return counts as settled, and the most it is watched for. */
+  const SETTLED = 4
+  const WATCHED = 40
+  // After useKeptScroll's own return (set up first, so run first). The cards near the screen are
+  // measured again over the next frames, a few more each time, and each round moves the list
+  // (seen in the built app, most on a phone's long list): it is put back until it stays, or the
+  // user takes over.
   onActivated(() => {
-    if (!anchor)
+    const el = box.value
+    if (!anchor || !el)
       return
     restoring = true
-    restore()
-    requestAnimationFrame(() => {
-      restore()
-      requestAnimationFrame(() => {
-        restore()
-        restoring = false
-      })
-    })
+    let still = 0
+    let frames = 0
+    const stop = () => {
+      still = SETTLED
+    }
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+    events.forEach(e => el.addEventListener(e, stop, { passive: true, once: true }))
+    const step = () => {
+      if (still < SETTLED && frames++ < WATCHED && onScreen.value) {
+        still = restore() ? 0 : still + 1
+        requestAnimationFrame(step)
+        return
+      }
+      events.forEach(e => el.removeEventListener(e, stop))
+      restoring = false
+    }
+    step()
   })
   return { reset: () => (anchor = null) }
 }
