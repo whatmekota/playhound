@@ -69,9 +69,9 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .hair {
   height: 100%;
-  background: var(--accent-light);
+  background: var(--accent-on-video, #f0abfc);
   transform-origin: left;
-  box-shadow: 0 0 6px var(--accent);
+  box-shadow: 0 0 6px #d946ef;
 }
 .stamp {
   background: rgba(0, 0, 0, 0.72);

@@ -16,6 +16,7 @@ import NewPlaylistModal from '~/components/library/NewPlaylistModal.vue'
 import RenameEntryModal from '~/components/library/RenameEntryModal.vue'
 import TagPill from '~/components/library/TagPill.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
+import { vThumbFade } from '~/components/library/thumbFade'
 import { useEntryActions } from '~/components/library/useEntryActions'
 import { useLibraryQueryState } from '~/components/library/useLibraryQuery'
 import { creatorFilterRequest, revealRequest, tagFilterRequest, useLibraryTags } from '~/components/library/useLibraryTags'
@@ -754,21 +755,25 @@ function onBackgroundClick(e: MouseEvent) {
                   <div class="thumb rounded-[var(--radius-md)] bg-surface-800 aspect-video relative overflow-hidden" :class="`kind-${entry.scriptType}`">
                     <img
                       v-if="entry.thumbnailUrl"
+                      v-thumb-fade
                       :src="entry.thumbnailUrl"
-                      class="thumb-img h-full w-full animate-fade-in inset-0 absolute object-cover"
+                      class="thumb-img h-full w-full inset-0 absolute object-cover"
                       alt=""
+                      decoding="async"
                       draggable="false"
                     >
                     <div v-else-if="thumbFailed.has(entry.name)" class="text-fg-faint flex flex-col gap-1.5 items-center inset-0 justify-center absolute">
                       <span :class="entry.kind === 'audio' ? 'i-carbon-music' : 'i-carbon-video-off'" class="text-[22px]" />
                       <CodecNote v-if="entry.kind !== 'audio'" :entry="entry" />
                     </div>
-                    <div v-else class="skeleton inset-0 absolute" :class="thumbBusy.has(entry.name) ? '' : 'opacity-60'" />
+                    <!-- Shimmer only while this one is being made; one still in the queue is a plain tile -->
+                    <div v-else-if="thumbBusy.has(entry.name)" class="skeleton inset-0 absolute" />
 
                     <!-- Hover: scrub through the video by moving across the card -->
                     <CardScrub :entry="entry" />
 
-                    <div class="shade inset-0 absolute" />
+                    <!-- The scrim is for a picture: on an empty tile it read as a smudge -->
+                    <div v-if="entry.thumbnailUrl" class="shade inset-0 absolute" />
 
                     <!-- Hover: play -->
                     <div class="hover-play opacity-0 center pointer-events-none transition-opacity duration-200 inset-0 absolute group-hover:opacity-100">
@@ -813,7 +818,7 @@ function onBackgroundClick(e: MouseEvent) {
 
                     <!-- Bottom row: playing, script, duration -->
                     <div class="bottom-row flex gap-1 transition-opacity items-center bottom-1.5 left-1.5 right-1.5 absolute">
-                      <span v-if="entry.name === currentName" class="chip-over text-accent-300 gap-1 animate-scale-in">
+                      <span v-if="entry.name === currentName" class="chip-over on-pic-accent gap-1 animate-scale-in">
                         <Equaliser :playing="player.isPlaying" />
                       </span>
                       <span v-if="entry.kind === 'audio'" v-tip="'Audio: plays with the slideshow, the media wall or the hypno overlay'" class="chip-over text-white">
@@ -824,7 +829,7 @@ function onBackgroundClick(e: MouseEvent) {
                         v-if="entry.scriptType !== 'none'"
                         v-tip="scriptBadge(entry).title"
                         class="chip-over"
-                        :class="entry.scriptType === 'merged' ? 'text-info' : 'text-accent-300'"
+                        :class="entry.scriptType === 'merged' ? 'on-pic-info' : 'on-pic-accent'"
                       >
                         <span :class="entry.scriptType === 'single' ? 'i-carbon-chart-line-smooth' : 'i-carbon-chart-multi-line'" class="text-[12px]" />
                         <span v-if="scriptBadge(entry).short" class="text-white num">{{ scriptBadge(entry).short }}</span>
@@ -898,9 +903,9 @@ function onBackgroundClick(e: MouseEvent) {
                     <span v-if="entry.name !== currentName && !selected.has(entry.name)" class="group-hover:hidden">{{ index + 1 }}</span>
                   </span>
                   <span class="rounded-[var(--radius-xs)] bg-surface-800 h-9 w-16 relative overflow-hidden">
-                    <img v-if="entry.thumbnailUrl" :src="entry.thumbnailUrl" class="h-full w-full animate-fade-in object-cover" alt="" draggable="false">
-                    <span v-else-if="!thumbFailed.has(entry.name)" class="skeleton inset-0 absolute" />
-                    <span v-else-if="entry.kind !== 'audio'" class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
+                    <img v-if="entry.thumbnailUrl" v-thumb-fade :src="entry.thumbnailUrl" class="h-full w-full object-cover" alt="" decoding="async" draggable="false">
+                    <span v-else-if="thumbBusy.has(entry.name)" class="skeleton inset-0 absolute" />
+                    <span v-else-if="thumbFailed.has(entry.name) && entry.kind !== 'audio'" class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
                     <!-- A phone's list has no tick column: the tick goes on the picture -->
                     <span v-if="compact && selected.has(entry.name)" class="list-tick center inset-0 absolute">
                       <span class="i-carbon-checkmark text-[16px]" />
@@ -1079,7 +1084,14 @@ function onBackgroundClick(e: MouseEvent) {
 .card-item:has(.scrub.is-on) .bottom-row {
   opacity: 0;
 }
-/* Over the picture: white on dark is right regardless of theme. */
+/* Over the picture: white on dark is right regardless of theme, and so are
+   the colours on the dark chips (a light theme's accent is a dark one). */
+.on-pic-accent {
+  color: var(--accent-on-video, #f0abfc);
+}
+.on-pic-info {
+  color: #2dd4bf;
+}
 .shade {
   background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 45%);
   pointer-events: none;
@@ -1125,7 +1137,7 @@ function onBackgroundClick(e: MouseEvent) {
   background: rgba(0, 0, 0, 0.78);
 }
 .star-btn.is-on {
-  color: var(--warn);
+  color: #fbbf24;
 }
 .select-dot {
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
