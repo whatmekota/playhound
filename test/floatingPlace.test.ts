@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampDesktop, clearOf, contentRatio, FLOATING_EDGE, FLOATING_OPACITY_MIN, FLOATING_PHONE_MAX_W, FLOATING_PHONE_MIN_W, floatingOpacity, floatingPlaces, normalisePlaces, phoneSize, resizeBy, setFloatingOpacity, specSize } from '~/lib/floatingPlace'
+import { clampDesktop, clearOf, contentRatio, firstPlace, FLOATING_EDGE, FLOATING_OPACITY_MIN, FLOATING_PHONE_MAX_W, FLOATING_PHONE_MIN_W, floatingOpacity, floatingPlaces, normalisePlaces, phoneSize, resizeBy, setFloatingOpacity, specSize } from '~/lib/floatingPlace'
 
 describe('floating window places', () => {
   const free = { size: { w: 280, h: 200 } }
@@ -38,6 +38,15 @@ describe('floating window places', () => {
     expect(clearOf({ x: 900, y: 60, w: 280, h: 236 }, [kerfus], 800)).toEqual({ x: 900, y: 60 + 144 + 12 })
     expect(clearOf({ x: 900, y: 60, w: 280, h: 700 }, [kerfus], 800)).toEqual({ x: 900 - 280 - 12, y: 60 })
     expect(clearOf({ x: 100, y: 60, w: 280, h: 200 }, [kerfus], 800)).toEqual({ x: 100, y: 60 })
+  })
+
+  it('first opens below the player\'s title strip in a top corner, clear of the edges', () => {
+    const stage = { left: 60, top: 0, width: 1000, height: 700 }
+    expect(firstPlace('tr', 288, 144, stage)).toEqual({ x: 60 + 1000 - 288 - 12, y: 52 })
+    expect(firstPlace('tl', 288, 144, stage)).toEqual({ x: 72, y: 52 })
+    expect(firstPlace('br', 288, 144, stage)).toEqual({ x: 60 + 1000 - 288 - 12, y: 700 - 144 - 12 })
+    // A stage too short for that: the corner as it was.
+    expect(firstPlace('tl', 288, 144, { ...stage, height: 180 })).toEqual({ x: 72, y: 12 })
   })
 
   it('fits a phone\'s stage, keeping the content\'s shape under the bar', () => {

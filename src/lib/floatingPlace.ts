@@ -53,6 +53,8 @@ export interface FloatingSpec {
 export const FLOATING_EDGE = 8
 /** Gap from the stage's edges where a window first opens. */
 export const FLOATING_INSET = 12
+/** Gap from the stage's top where a window first opens in a top corner: the player's title strip is there. */
+export const FLOATING_TOP_CLEAR = 52
 /** Title bar heights: a desktop's, and a phone's (a finger holds it). */
 export const FLOATING_BAR = 36
 export const FLOATING_BAR_PHONE = 44
@@ -130,9 +132,17 @@ export function resizeBy(start: { w: number, h: number }, dx: number, dy: number
   return { w, h: w / spec.aspect }
 }
 
-/** Where a desktop window first opens: in `corner` of the stage, clear of its edges. */
+/**
+ * Where a desktop window first opens: in `corner` of the stage, clear of its
+ * edges. In a top corner it opens below the strip along the top of the
+ * player (the title, the axis badges, the row of buttons) rather than over
+ * it, when the stage is tall enough for that.
+ */
 export function firstPlace(corner: Corner, w: number, h: number, stage: Area): { x: number, y: number } {
-  return cornerPosition(corner, w, h, stage, FLOATING_INSET)
+  const at = cornerPosition(corner, w, h, stage, FLOATING_INSET)
+  if (corner[0] === 't' && FLOATING_TOP_CLEAR + h + FLOATING_INSET <= stage.height)
+    at.y = stage.top + FLOATING_TOP_CLEAR
+  return at
 }
 
 interface Box { x: number, y: number, w: number, h: number }
