@@ -117,6 +117,26 @@ none flicker at a band edge:
 The firmware can render `expr` as given and use `intensity`/`spm`/`strokePos`
 for continuous motion within an expression (colour warmth, bob rate, gaze).
 
+The table and the numbers above are the defaults. The user can change the mood
+in the app (Face panel → Mood), and the frame stays as it is, version 1, with
+nothing for the firmware to do:
+
+- **Expressions switched off** are never sent: the app sends the nearest one
+  still allowed (the calmer of two equally near), and with `sleepy` off the
+  face stays awake on the calmest allowed one. `shocked` cannot be switched
+  off. A face that falls back to its own ladder when frames stop (see below)
+  knows nothing of this.
+- **How lively** changes the two hysteresis numbers: 3 s and 0.12 for steady,
+  0.5 s and 0.04 for lively.
+- **Falls asleep after** changes the 45 s to 20 s, 2 min or 5 min.
+- **A finish**, when the user asks for it on the board too (off by default), is
+  sent as about 6 s of `flustered` (or the nearest allowed expression).
+
+The screen faces' own look (colour, eye size, pupils, hearts, blinking, dot
+size) and their reactions to an edge and a finish are not in the frame at all.
+A board still takes the edge from the `state` frame, whatever the app's
+"React to an edge" says.
+
 ### Face → app
 
 The relay counts a face and a phone the same (`remotes`), so the panel can only

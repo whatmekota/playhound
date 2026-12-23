@@ -55,6 +55,14 @@ describe('the face channel', () => {
     expect(inline.connected.value).toBe(true)
     expect(inline.msg.value).toEqual(frame)
     expect(inline.edging.value).toBe(true)
+    expect(inline.celebrate.value).toBe(false)
+
+    // A finish: the frame says so for as long as it lasts, and no longer.
+    face.publishFaceFrame(frame, false, true)
+    expect(inline.celebrate.value).toBe(true)
+    expect(inline.edging.value).toBe(false)
+    face.publishFaceFrame(frame, false)
+    expect(inline.celebrate.value).toBe(false)
 
     // Rules' lines reach it too.
     expect(face.sayOnFaceScreen('good boy')).toBe(true)

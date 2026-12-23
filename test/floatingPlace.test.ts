@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampDesktop, clearOf, contentRatio, FLOATING_EDGE, FLOATING_PHONE_MAX_W, FLOATING_PHONE_MIN_W, phoneSize, resizeBy, specSize } from '~/lib/floatingPlace'
+import { clampDesktop, clearOf, contentRatio, firstPlace, FLOATING_EDGE, FLOATING_OPACITY_MIN, FLOATING_PHONE_MAX_W, FLOATING_PHONE_MIN_W, floatingOpacity, floatingPlaces, normalisePlaces, phoneSize, resizeBy, setFloatingOpacity, specSize } from '~/lib/floatingPlace'
 
 describe('floating window places', () => {
   const free = { size: { w: 280, h: 200 } }
@@ -40,6 +40,15 @@ describe('floating window places', () => {
     expect(clearOf({ x: 100, y: 60, w: 280, h: 200 }, [kerfus], 800)).toEqual({ x: 100, y: 60 })
   })
 
+  it('first opens below the player\'s title strip in a top corner, clear of the edges', () => {
+    const stage = { left: 60, top: 0, width: 1000, height: 700 }
+    expect(firstPlace('tr', 288, 144, stage)).toEqual({ x: 60 + 1000 - 288 - 12, y: 52 })
+    expect(firstPlace('tl', 288, 144, stage)).toEqual({ x: 72, y: 52 })
+    expect(firstPlace('br', 288, 144, stage)).toEqual({ x: 60 + 1000 - 288 - 12, y: 700 - 144 - 12 })
+    // A stage too short for that: the corner as it was.
+    expect(firstPlace('tl', 288, 144, { ...stage, height: 180 })).toEqual({ x: 72, y: 12 })
+  })
+
   it('fits a phone\'s stage, keeping the content\'s shape under the bar', () => {
     const stage = { left: 0, top: 40, width: 390, height: 600 }
     expect(phoneSize(200, stage, 0.5, 44)).toEqual({ w: 200, h: 100 + 44 })
@@ -49,5 +58,40 @@ describe('floating window places', () => {
     expect(phoneSize(5000, { ...stage, width: 2000 }, 0.5, 44).w).toBe(FLOATING_PHONE_MAX_W)
     // A tall window on a short stage: the height decides.
     expect(phoneSize(400, { left: 0, top: 0, width: 800, height: 300 }, 1, 44)).toEqual({ w: 300 - 16 - 44, h: 300 - 16 })
+  })
+
+  it('keeps a window\'s opacity where it can still be found, and solid when there is none', () => {
+    expect(floatingOpacity(undefined)).toBe(1)
+    expect(floatingOpacity('0.5')).toBe(1)
+    expect(floatingOpacity(Number.NaN)).toBe(1)
+    expect(floatingOpacity(0.7)).toBe(0.7)
+    expect(floatingOpacity(0)).toBe(FLOATING_OPACITY_MIN)
+    expect(floatingOpacity(-3)).toBe(FLOATING_OPACITY_MIN)
+    expect(floatingOpacity(4)).toBe(1)
+  })
+
+  it('loads places saved before windows had an opacity, and tidies one that is out of range', () => {
+    const old = { kerfus: { x: 900, y: 60, w: 288, h: 144, bare: true, corner: 'tl', pw: 168 } }
+    expect(normalisePlaces(old)).toEqual(old)
+    expect(normalisePlaces({ a: { x: 1, opacity: 0.05 }, b: { x: 2, opacity: 1 }, c: { x: 3, opacity: 'half' }, d: { x: 4, opacity: 0.55 } }))
+      .toEqual({ a: { x: 1, opacity: FLOATING_OPACITY_MIN }, b: { x: 2 }, c: { x: 3 }, d: { x: 4, opacity: 0.55 } })
+    expect(normalisePlaces(null)).toEqual({})
+    expect(normalisePlaces([1, 2])).toEqual({})
+    expect(normalisePlaces({ a: 5, b: null, c: { x: 1 } })).toEqual({ c: { x: 1 } })
+  })
+
+  it('sets a window\'s opacity without touching where it is', () => {
+    const places = floatingPlaces()
+    places.value = { kerfus: { x: 10, y: 20, w: 288, h: 144 } }
+    setFloatingOpacity('kerfus', 0.6)
+    expect(places.value.kerfus).toEqual({ x: 10, y: 20, w: 288, h: 144, opacity: 0.6 })
+    setFloatingOpacity('kerfus', 0.1)
+    expect(places.value.kerfus.opacity).toBe(FLOATING_OPACITY_MIN)
+    // Solid again: nothing is written down.
+    setFloatingOpacity('kerfus', 1)
+    expect(places.value.kerfus).toEqual({ x: 10, y: 20, w: 288, h: 144 })
+    // A window that was never opened can have one set too.
+    setFloatingOpacity('plugin:x', 0.8)
+    expect(places.value['plugin:x']).toEqual({ opacity: 0.8 })
   })
 })
