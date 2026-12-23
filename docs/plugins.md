@@ -80,7 +80,7 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 | `scripts`        | Read the loaded scripts and load its own                                                  | `scripts.*`                                                                                                                                                                             |
 | `player`         | See what is playing, where, the picture, and your edges and intensity                     | `player.state / onChange / script / frame / clock / picture / onPicture / video`, `playback.onEnded`, `session.edgeState / onEdge / onFinish`, `session.intensity.get / max / onChange` |
 | `playback`       | Play, pause, seek and change the speed of videos                                          | `playback.play / pause / resume / playFingerprint / next / previous`, `player.seek / setRate`                                                                                           |
-| `library`        | Read your library: videos, their scripts, stats, playlists and clips                      | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes / clips / clipLists / onClipsChange`, `music.analyse({ video })`                 |
+| `library`        | Read your library: videos, their scripts, stats, playlists and clips                      | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes / clips / clipLists / onClipsChange / menu`, `music.analyse({ video })`          |
 | `library-edit`   | Change your videos' tags, source links and creators                                       | `library.tag`, `library.setSource`, `library.setCreator`                                                                                                                                |
 | `network`        | Connect to servers through playhound                                                      | `net.fetch`                                                                                                                                                                             |
 | `stage`          | Show its own page, draw over the video and change how the picture looks                   | `ui.page / openPage / showStage / overlay`, `player.effects`                                                                                                                            |
@@ -174,6 +174,8 @@ The full contract, with comments, is in
 | `net.socket({ host, port })` _(3)_                                                 | a TCP connection to an app on the local network (desktop app only); see [Sockets](#sockets)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `http.serve / url / stop`, `library.mediaUrl / scriptUrl` _(3)_                    | answer devices on the network from the desktop app's server, and links that stream library videos and scripts; see [Serving on the network](#serving-on-the-network)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `library.provide({ label, videos, scripts })` _(3)_                                | add videos from another app to the library; see [Library sources](#library-sources)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `library.menu(items)` _(19)_                                                       | items of the plugin's own in a library video's menu (right-click, long press, "…"), run with the videos it was opened on. Permission `library`. See [API 19](#api-19)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `library.maxProvided` _(19)_                                                       | how many videos one `library.provide` source can hold, a number (100000); absent before API 19, where it was 20000                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `session.*` _(3)_                                                                  | edges, the intensity knob, finishes; see [Session control](#session-control)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.theme / onThemeChange` _(3)_                                                   | the theme's id (also `data-theme` on `<html>`), and a call when it changes, after its CSS variables have the new colours: read them with `getComputedStyle(document.documentElement)` to repaint a canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `commands.keyFree(kbd)` _(3)_                                                      | whether a shortcut could be had: not the browser's, not one of playhound's (as the user set them), not one the user gave another plugin's command, not another plugin's. `kbd` in `register` may also be a list (`['Shift+B', 'Alt+B']`): the first free one is taken, and only when none is free is that logged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -642,6 +644,9 @@ const stash = await ctx.library.provide({
   out, as switching the plugin off does (and its videos leave the queue).
 - `thumbnail` must load without headers (or be a `data:` image). No preview
   strips or fingerprints for these: there is no file.
+- One source holds up to 100,000 videos (20,000 before playhound 2.5.1);
+  the rest are left out, and `problems` says so. `ctx.library.maxProvided`
+  is the limit of the app the plugin runs in ([API 19](#api-19)).
 
 ## Session control
 
@@ -1546,6 +1551,57 @@ ctx.ui.settings([
   { type: 'button', key: 'wipe', label: 'Remove all sounds', tone: 'danger', confirm: 'Remove them all?', run: () => wipe() },
 ])
 ctx.ui.onThemeChange(() => repaint()) // a new theme, or a new accent
+```
+
+## API 19
+
+API 19 (playhound 2.5.1) lets a plugin put **its own items in a library
+video's menu**: the one a right-click, a long press or the "…" button opens,
+in the library, the drawer's list and playlists.
+
+- **`library.menu(items)`** (permission `library`) sets the plugin's items.
+  Each is `{ id, label, icon?, multiple?, run(videos) }`: `icon` an inline
+  SVG like a command's, `label` 60 characters at most (a longer one is cut).
+  Every call replaces the items from the call before; `library.menu([])`
+  (or `null`) takes them away, and so does switching the plugin off.
+- **`run(videos)`** gets the videos the menu was opened on, as
+  `library.list()` gives them (`id`, `title`, `path`, `tags`,
+  `sourceUrl`…). It is always a list: of one video, unless the item says
+  `multiple: true`, which shows it for a selection of several videos too.
+  Without `multiple` the item is only there for one video.
+- They come last in the menu, under the plugin's name. With three or more
+  (for the videos in question) the plugin's name is a submenu instead. A
+  plugin has eight items at most: the rest are left out, with a line in the
+  console.
+- Videos a plugin provides (`library.provide`) get the items like any other;
+  their `id` is `<plugin id>:<its id>`.
+- A `run` that throws or rejects shows as an error toast with the plugin's
+  name; it can return a promise.
+- **`library.maxProvided`** is how many videos one `library.provide` source
+  can hold: 100000 now (it was 20000 up to playhound 2.5.0, where the
+  property is absent). It needs no permission.
+
+Write `"api": 19` and `"minPlayhound": "2.5.1"`, or keep the plugin open to
+older apps and look first (`ctx.library.menu?.(…)`, or `(ctx.api ?? 0) >=
+19`).
+
+```js
+ctx.library.menu([
+  {
+    id: 'open',
+    label: 'Open in my app',
+    async run([video]) {
+      await ctx.net.fetch(`http://localhost:9000/open?path=${encodeURIComponent(video.path)}`)
+    },
+  },
+  {
+    id: 'send',
+    label: 'Send to my app',
+    multiple: true, // also for a selection of several videos
+    run: videos => send(videos.map(v => v.id)),
+  },
+])
+const max = ctx.library.maxProvided ?? 20000
 ```
 
 ## An example

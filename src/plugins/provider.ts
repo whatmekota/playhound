@@ -16,7 +16,7 @@ import { axisKeyFor } from './scripts'
  */
 
 /** A plugin can't add more than this many at once. */
-export const MAX_PROVIDED = 20_000
+export const MAX_PROVIDED = 100_000
 
 function httpUrl(u: unknown): string | null {
   if (typeof u !== 'string')

@@ -483,6 +483,29 @@ export interface DirectControl {
   readonly active: boolean
 }
 
+/**
+ * An item in a library video's menu (library.menu, API 19): right-click, a
+ * long press or its "…" button, wherever library videos are listed.
+ */
+export interface LibraryMenuItemDef {
+  /** Unique within the plugin. */
+  id: string
+  /** What the row says, 60 characters at most (a longer one is cut). */
+  label: string
+  /** An inline SVG in currentColor, about 16×16. A generic icon stands in without one. */
+  icon?: string
+  /**
+   * Show it for a selection of several videos too. Without it (the default)
+   * the item is there only when the menu is opened on one video.
+   */
+  multiple?: boolean
+  /**
+   * The user picked it: the videos the menu was opened on, as library.list()
+   * gives them. Always a list, of one unless `multiple`.
+   */
+  run: (videos: LibraryVideo[]) => void | Promise<void>
+}
+
 /** A command in the palette (Ctrl K), listed under the plugin's name. */
 export interface CommandDef {
   /** Unique within the plugin; registering the same id again replaces it. */
@@ -1131,6 +1154,19 @@ export interface PluginContext {
      * once the first list is in.
      */
     provide: (def: LibrarySourceDef) => Promise<LibrarySourceHandle>
+    /**
+     * How many videos one source can hold (API 19): library.provide keeps
+     * the first this many and says so in `problems`. 100000 from playhound
+     * 2.5.1; absent before, where the limit was 20000.
+     */
+    readonly maxProvided: number
+    /**
+     * This plugin's items in a library video's menu (permission `library`;
+     * API 19). Each call replaces the ones before; an empty list or null
+     * takes them away, as switching the plugin off does. Eight items at
+     * most. See LibraryMenuItemDef.
+     */
+    menu: (items: LibraryMenuItemDef[] | null) => void
     /**
      * A link that streams this library video to devices on the network
      * (with seeking), for as long as the plugin is on; null if there is no

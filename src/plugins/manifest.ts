@@ -36,10 +36,11 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * idle dock, and browser keys in a web view; 17 the hits in the sound of a
  * plugin's own web page; 18 the class kit (src/styles/plugin-kit.css),
  * ctx.api, a button field that asks before it runs, a colour field, and
- * onThemeChange for the accent too. Plugins written for older ones run as
- * before.
+ * onThemeChange for the accent too; 19 items of its own in a library video's
+ * menu (library.menu) and library.maxProvided. Plugins written for older
+ * ones run as before.
  */
-export const PLUGIN_API = 18
+export const PLUGIN_API = 19
 
 export interface PermissionInfo {
   id: PluginPermission

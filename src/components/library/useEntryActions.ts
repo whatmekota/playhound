@@ -8,12 +8,14 @@ import { codecNotes } from '~/lib/codecNotes'
 import { plural } from '~/lib/entryInfo'
 import { creatorOf } from '~/lib/libraryQuery'
 import { manualTags, tagCounts } from '~/lib/tags'
+import { pluginMenuEntries } from '~/plugins/libraryMenu'
 import { useConvertStore } from '~/stores/convertStore'
 import { canDeleteScripts } from '~/stores/libraryFiles'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMediaWallStore } from '~/stores/mediaWall'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlaylistStore } from '~/stores/playlistStore'
+import { usePluginStore } from '~/stores/pluginStore'
 import { useSlideshowStore } from '~/stores/slideshow'
 import { useUiStore } from '~/stores/uiStore'
 import { bulkInfoFor } from './bulkInfo'
@@ -238,6 +240,12 @@ export function useEntryActions(opts: {
       items.push(...fileItems(targets))
     if (extra.length)
       items.push({ separator: true }, ...extra)
+    // What plugins add (library.menu): last, each plugin's under its name.
+    const plugins = usePluginStore()
+    items.push(...pluginMenuEntries(plugins.menuGroups.map(p => ({ name: p.manifest.name, items: p.menu ?? [], plugin: p })), targets.length, {
+      run: (g, item) => void plugins.runMenuItem(g.plugin, item, targets),
+      open: sub => setTimeout(() => (ctx.value = { ...at, items: sub })),
+    }))
     return items
   }
 
