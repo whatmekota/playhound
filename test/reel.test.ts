@@ -483,6 +483,87 @@ describe('changing a plan', () => {
   })
 })
 
+describe('stretches never to play', () => {
+  const total = 900
+  const req = { from: 0, to: total, target: ramp(0.2, 0.9, total) }
+  /** How much of a clip (seconds) lies in its video's banned stretches. */
+  const inBan = (pool: ReelSource[], c: ReelClip) => {
+    const banned = pool.find(s => s.video === c.video)?.banned ?? []
+    return banned.reduce((n, [x, y]) => n + Math.max(0, Math.min(c.end * 1000, y) - Math.max(c.start * 1000, x)), 0) / 1000
+  }
+
+  it('never plays into a banned intro, even when the piece left is shorter than the shortest clip', () => {
+    // Every video: a 60 s intro, 25 s worth playing, then credits. With a 40 s
+    // minimum the 25 s would be stretched into what follows, which is banned.
+    const pool = Array.from({ length: 12 }, (_, i) => {
+      const v = video(`v${i}.mp4`, [[60, 0.3], [25, 0.2 + (i % 8) * 0.1], [60, 0.4]], { creator: `c${i % 4}` })
+      const banned: [number, number][] = [[0, 60_000], [85_000, 145_000]]
+      return { ...v, chapters: [{ ...v.chapters[1], key: `${v.video}#1` }], banned }
+    })
+    const w = chooseWindow(pool[0], pool[0].chapters[0], 120_000, 40_000, 0.5)!
+    expect(w).not.toBeNull()
+    expect(w.startMs).toBeGreaterThanOrEqual(60_000)
+    expect(w.endMs).toBeLessThanOrEqual(85_000)
+    for (const shuffle of [false, true]) {
+      const { clips } = planReel(pool, req, { seed: 5, minSec: 40, maxSec: 120, shuffle })
+      expect(clips.length).toBeGreaterThan(6)
+      for (const c of clips)
+        expect(inBan(pool, c)).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('refuses a window that could only be had across a ban', () => {
+    const v = video('a', [[100, 0.5]])
+    // The start and the end are free, the middle is not: no window of the whole chapter.
+    expect(chooseWindow({ ...v, banned: [[40_000, 60_000]] }, v.chapters[0], 120_000, 20_000, 0.5)).toBeNull()
+    // The same chapter with nothing banned plays.
+    expect(chooseWindow(v, v.chapters[0], 120_000, 20_000, 0.5)).not.toBeNull()
+  })
+
+  it('leaves one of your own clips as saved', () => {
+    const v = video('a', [[100, 0.5]])
+    const own = { ...v.chapters[0], start: 30_000, end: 70_000, source: 'mine' as const, key: 'a~1' }
+    const w = chooseWindow({ ...v, banned: [[25_000, 35_000]] }, own, 120_000, 20_000, 0.5)!
+    expect(Math.abs(w.startMs - 30_000)).toBeLessThanOrEqual(1500)
+  })
+
+  it('stops "keep longer" at the next banned stretch', () => {
+    const v = video('a', [[60, 0.5], [120, 0.5]])
+    const clip = planReel([v], { from: 0, to: 40, target: () => 0.5 }, { seed: 1, minSec: 20, maxSec: 40 }).clips[0]
+    const wall = Math.round(clip.end * 1000) + 20_000
+    const longer = lengthen(clip, { ...v, banned: [[wall, wall + 30_000]] }, 60)
+    expect(longer.end * 1000).toBeLessThanOrEqual(wall)
+    expect(longer.end - clip.end).toBeGreaterThan(15)
+    expect(v.cuts).toContain(Math.round(longer.end * 1000))
+    // Right up against one: no room at all.
+    const tight = Math.round(clip.end * 1000)
+    expect(lengthen(clip, { ...v, banned: [[tight, tight + 30_000]] }, 60)).toBe(clip)
+    // A ban behind the clip is no wall.
+    expect(lengthen(clip, { ...v, banned: [[0, 1000]] }, 60).end - clip.end).toBeGreaterThan(55)
+  })
+
+  it('plays a short video whole from what is left, or not at all', () => {
+    // 9 s loops; the last third of each is banned and cut out of its one chapter.
+    const loops = Array.from({ length: 12 }, (_, i) => {
+      const v = video(`loop${i}.mp4`, [[9, 0.3 + (i % 6) * 0.1]], { creator: `c${i % 5}`, strokeMs: 400 })
+      const banned: [number, number][] = [[6000, 9000]]
+      return { ...v, chapters: [{ ...v.chapters[0], end: 6000 }], banned }
+    })
+    const c = candidates(loops, 10)
+    expect(c).toHaveLength(12)
+    expect(c[0].key).toBe('loop0.mp4#whole')
+    const { clips } = planReel(loops, { from: 0, to: 60, target: () => 0.5 }, { seed: 2, minSec: 10, maxSec: 20, spacing: 2 })
+    expect(clips.length).toBeGreaterThan(5)
+    for (const clip of clips) {
+      expect(clip.end).toBeLessThanOrEqual(6.5)
+      expect(inBan(loops, clip)).toBeLessThanOrEqual(0.5)
+    }
+    // Nearly all of it banned: nothing worth a clip.
+    const gone = loops.map(v => ({ ...v, chapters: [{ ...v.chapters[0], end: 1500 }], banned: [[1500, 9000]] as [number, number][] }))
+    expect(candidates(gone, 10)).toEqual([])
+  })
+})
+
 describe('with the run shape of a template', () => {
   const pool = library(60)
 
