@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { FloatingId, InspectorId, ViewDef } from '~/lib/views'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import UiChip from '~/components/ui/UiChip.vue'
+import UiPopover from '~/components/ui/UiPopover.vue'
 import { useAnyDevice } from '~/composables/useAnyDevice'
 import { useAutoDirector } from '~/composables/useAutoDirector'
 import { useRemoteStatus } from '~/composables/useRemoteStatus'
@@ -51,8 +53,8 @@ const pluginWindows = computed<RailItem[]>(() => pluginStore.floatings.map(p => 
   svg: p.floating?.icon,
 })))
 
-/** The built-in panels; plugins' panels get a button each, below them (see the template). */
-const groups = computed(() => INSPECTOR_GROUPS
+/** Everything the rail can show: the built-in panels and windows, with plugins' windows after Kerfus. */
+const allGroups = computed(() => INSPECTOR_GROUPS
   .map(g => ({
     ...g,
     items: g.items
@@ -60,6 +62,16 @@ const groups = computed(() => INSPECTOR_GROUPS
       .flatMap((i): RailItem[] => (i.id === 'kerfus' ? [i, ...pluginWindows.value] : [i])),
   }))
   .filter(g => g.items.length))
+
+/**
+ * What it does show: without the ones hidden in "Customise", except one that
+ * is open now (opened from the palette or by its key), which stays in sight
+ * until it is closed. Plugins' panels get a button each, below (see the template).
+ */
+const groups = computed(() => allGroups.value
+  .map(g => ({ ...g, items: g.items.filter(i => !ui.railHidden.includes(i.id) || isOn(i.id)) }))
+  .filter(g => g.items.length))
+const hiddenCount = computed(() => allGroups.value.reduce((n, g) => n + g.items.filter(i => ui.railHidden.includes(i.id)).length, 0))
 
 const showsPlugin = (id: string) => (ui.inspector === 'plugins' || ui.pinned === 'plugins') && pluginStore.shownPanel?.manifest.id === id
 function openPlugin(id: string) {
@@ -231,6 +243,57 @@ onBeforeUnmount(() => ro?.disconnect())
           </button>
         </template>
       </div>
+    </div>
+
+    <!-- Which panels the rail shows -->
+    <div class="py-1.5 border-t border-edge flex shrink-0 justify-center">
+      <UiPopover placement="left" align="end" width="260px">
+        <template #trigger="{ toggle, open }">
+          <button
+            v-tip="{ text: hiddenCount ? `Customise · ${hiddenCount} hidden` : 'Customise', placement: 'left' }"
+            type="button"
+            class="focusable rounded-[var(--radius-md)] flex shrink-0 h-8 w-9 transition-colors items-center justify-center"
+            :class="open ? 'text-accent-300 bg-accent-soft' : 'text-fg-faint hover:text-fg hover:bg-fg/6'"
+            aria-label="Customise the tools rail"
+            :aria-expanded="open"
+            @click="toggle"
+          >
+            <span class="i-carbon-settings-adjust text-[15px]" />
+          </button>
+        </template>
+        <div class="flex flex-col gap-2.5">
+          <div>
+            <p class="text-[13px] text-fg font-medium m-0">
+              Tools on the rail
+            </p>
+            <p class="hint m-0 mt-0.5">
+              Hidden ones stay in the command palette, and show here while open.
+            </p>
+          </div>
+          <div class="scroll-y flex flex-col gap-2.5 max-h-[55vh]">
+            <div v-for="g in allGroups" :key="g.id" class="flex flex-wrap gap-1.5">
+              <UiChip
+                v-for="item in g.items"
+                :key="item.id"
+                size="sm"
+                :icon="item.svg ? undefined : item.icon"
+                :active="!ui.railHidden.includes(item.id)"
+                @click="ui.setRailHidden(item.id, !ui.railHidden.includes(item.id))"
+              >
+                {{ item.label }}
+              </UiChip>
+            </div>
+          </div>
+          <button
+            v-if="hiddenCount"
+            type="button"
+            class="text-[12px] text-accent-300 focusable self-start hover:underline"
+            @click="ui.railHidden = []"
+          >
+            Show all
+          </button>
+        </div>
+      </UiPopover>
     </div>
   </nav>
 </template>

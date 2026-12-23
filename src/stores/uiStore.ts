@@ -27,6 +27,7 @@ interface Persisted {
   pinnedHeight?: number
   floating?: FloatingId[]
   navExpanded?: boolean
+  railHidden?: string[]
 }
 
 function load(): Persisted {
@@ -67,6 +68,20 @@ export const useUiStore = defineStore('ui', () => {
   const floating = ref<FloatingId[]>(Array.isArray(saved.floating) ? [...new Set(saved.floating.filter(isFloatingId))] : [])
   /** Left nav shows labels next to icons. */
   const navExpanded = ref(saved.navExpanded ?? false)
+
+  /**
+   * Tool panels and windows left off the right rail ("Customise" at its
+   * foot). They are only out of sight: the palette and their keys still open
+   * them, and one that is open shows on the rail for as long as it is.
+   */
+  const railHidden = ref<string[]>(Array.isArray(saved.railHidden) ? [...new Set(saved.railHidden.filter((id): id is string => typeof id === 'string'))] : [])
+  function setRailHidden(id: string, hidden: boolean) {
+    const i = railHidden.value.indexOf(id)
+    if (hidden && i < 0)
+      railHidden.value.push(id)
+    else if (!hidden && i >= 0)
+      railHidden.value.splice(i, 1)
+  }
 
   // Transient UI — not persisted.
   const paletteOpen = ref(false)
@@ -193,6 +208,7 @@ export const useUiStore = defineStore('ui', () => {
       pinnedHeight: pinnedHeight.value,
       floating: floating.value,
       navExpanded: navExpanded.value,
+      railHidden: railHidden.value,
     }
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(p))
@@ -203,7 +219,7 @@ export const useUiStore = defineStore('ui', () => {
   }, PERSIST_MS)
   flushOnLeave(persist)
   watch(
-    [view, pluginView, inspector, pinned, drawerWidth, pinnedHeight, floating, navExpanded],
+    [view, pluginView, inspector, pinned, drawerWidth, pinnedHeight, floating, navExpanded, railHidden],
     persist.touch,
     { deep: true },
   )
@@ -219,6 +235,8 @@ export const useUiStore = defineStore('ui', () => {
     pinnedHeight,
     floating,
     navExpanded,
+    railHidden,
+    setRailHidden,
     paletteOpen,
     shortcutsOpen,
     settingsOpen,

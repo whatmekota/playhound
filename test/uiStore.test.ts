@@ -45,6 +45,28 @@ describe('uiStore: the shell state is saved once it rests', () => {
     expect(saved()).toBeNull()
   })
 
+  it('remembers which tools are left off the rail', async () => {
+    const ui = useUiStore()
+    ui.setRailHidden('headset', true)
+    ui.setRailHidden('headset', true)
+    ui.setRailHidden('face', true)
+    ui.setRailHidden('face', false)
+    expect(ui.railHidden).toEqual(['headset'])
+    await nextTick()
+    vi.advanceTimersByTime(PERSIST_MS)
+    expect(saved().railHidden).toEqual(['headset'])
+    setActivePinia(createPinia())
+    expect(useUiStore().railHidden).toEqual(['headset'])
+  })
+
+  it('reads a saved state without the list, or with rubbish in it', () => {
+    localStorage.setItem(KEY, JSON.stringify({ view: 'library' }))
+    expect(useUiStore().railHidden).toEqual([])
+    localStorage.setItem(KEY, JSON.stringify({ railHidden: ['face', 3, null, 'face'] }))
+    setActivePinia(createPinia())
+    expect(useUiStore().railHidden).toEqual(['face'])
+  })
+
   it('comes back as it was saved', async () => {
     const ui = useUiStore()
     ui.openView('playlists')
