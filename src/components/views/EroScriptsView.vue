@@ -3,12 +3,13 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 </script>
 
 <script setup lang="ts">
+import type { Ref } from 'vue'
 import type { AllSort } from '~/lib/allTopics'
 import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
-import { useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import { useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
 import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
@@ -163,6 +164,69 @@ const postScroll = ref<HTMLElement | null>(null)
 const keptOuter = useKeptScroll(outerScroll)
 const keptList = useKeptScroll(listScroll)
 const keptPost = useKeptScroll(postScroll)
+/**
+ * The same place is not the same topic on return: past the first page the cards are skipped by
+ * content-visibility, and out of the page the browser forgets the heights it measured for them
+ * (seen in the built app: the list came back five cards off). So the topic at the top of the box
+ * is kept too, with how far it sat from the top, and is put back there once the box is restored.
+ */
+function useKeptTopic(box: Ref<HTMLElement | null>) {
+  let anchor: { id: string, offset: number } | null = null
+  let queued = false
+  let restoring = false
+  function read() {
+    queued = false
+    const el = box.value
+    if (!el || restoring || !el.isConnected || typeof document.elementFromPoint !== 'function')
+      return
+    if (!el.scrollTop) {
+      anchor = null
+      return
+    }
+    const r = el.getBoundingClientRect()
+    // A few points down the left edge: one may fall in the gap between two rows.
+    for (const dy of [12, 48, 96]) {
+      const card = document.elementFromPoint(r.left + 40, Math.max(r.top, 0) + dy)?.closest<HTMLElement>('[data-topic-id]')
+      if (card && el.contains(card)) {
+        anchor = { id: card.dataset.topicId!, offset: card.getBoundingClientRect().top - r.top }
+        return
+      }
+    }
+  }
+  useEventListener(box, 'scroll', () => {
+    if (!queued) {
+      queued = true
+      requestAnimationFrame(read)
+    }
+  }, { passive: true })
+  function restore() {
+    const el = box.value
+    const card = anchor && el?.querySelector<HTMLElement>(`[data-topic-id="${anchor.id}"]`)
+    if (!el || !anchor || !card)
+      return
+    const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
+    if (Math.abs(off) >= 1)
+      el.scrollTop += off
+  }
+  // After useKeptScroll's own return (set up first, so run first). Cards coming into view are
+  // measured again, which moves things once more: twice more, a frame apart, settles it.
+  onActivated(() => {
+    if (!anchor)
+      return
+    restoring = true
+    restore()
+    requestAnimationFrame(() => {
+      restore()
+      requestAnimationFrame(() => {
+        restore()
+        restoring = false
+      })
+    })
+  })
+  return { reset: () => (anchor = null) }
+}
+const keptOuterTopic = useKeptTopic(outerScroll)
+const keptListTopic = useKeptTopic(listScroll)
 /** Where the list in use is scrolled to, also while the view is out of the page (the element then says 0). */
 const listTop = () => (compact.value ? keptOuter : keptList).top()
 /** A list started over starts at its top, not where the last one was scrolled to (which would fetch its second page at once). */
@@ -170,6 +234,8 @@ function toListTop() {
   // Out of the page nothing scrolls, so say it too: the next return must not put the old place back.
   keptOuter.reset()
   keptList.reset()
+  keptOuterTopic.reset()
+  keptListTopic.reset()
   for (const el of [outerScroll.value, listScroll.value])
     el?.scrollTo({ top: 0 })
 }
@@ -177,6 +243,8 @@ function toListTop() {
 watch(compact, () => {
   keptOuter.reset()
   keptList.reset()
+  keptOuterTopic.reset()
+  keptListTopic.reset()
 })
 
 // On a phone a post covers the list: the phone's Back button closes it, while
