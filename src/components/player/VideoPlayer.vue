@@ -1055,6 +1055,19 @@ const subLift = computed(() => {
  */
 const { width: areaW, height: areaH } = useElementSize(rootEl)
 /**
+ * How far the subtitles move up for the bar: only what it takes to clear it.
+ * They already sit 5% of the picture and the viewer's own raise above the
+ * bottom, which on a big screen is most of the bar's height, so there they
+ * hardly move; they used to jump the bar's whole height on every move of the mouse.
+ */
+const subtitleLift = computed(() => {
+  const bar = subLift.value
+  if (!bar)
+    return 0
+  const already = areaH.value * (0.05 + subs.prefs.raise / 100)
+  return Math.max(0, Math.round(bar - already))
+})
+/**
  * Where the picture sits in the player (object-contain), for plugins: a
  * portrait video is pillarboxed, so an overlay that belongs over the picture
  * reads this rather than the player's whole box. The look-around VR view
@@ -1598,7 +1611,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
       </div>
 
       <!-- Subtitles: over the picture and the hypno layer, under the controls. -->
-      <SubtitleText v-if="hasVideo && subHtml" :html="subHtml" :prefs="subs.prefs" :lift="subLift" class="z-[3]" />
+      <SubtitleText v-if="hasVideo && subHtml" :html="subHtml" :prefs="subs.prefs" :lift="subtitleLift" class="z-[3]" />
 
       <!-- Buffering -->
       <Transition name="t-fade">
