@@ -60,6 +60,13 @@ export type SettingField
     | (FieldBase & { type: 'number', min?: number, max?: number, step?: number, default?: number })
     | (FieldBase & { type: 'slider', min: number, max: number, step?: number, unit?: string, default?: number })
     | (FieldBase & { type: 'switch', default?: boolean })
+    /**
+     * A colour (API 18): a row of swatches and the system's colour picker. The
+     * value is `#rrggbb` in lower case. `swatches` are the colours offered
+     * (`#rrggbb`); with `custom: false` only those can be picked. An older
+     * playhound draws a text box holding the same hex, so it still works.
+     */
+    | (FieldBase & { type: 'color', swatches?: string[], custom?: boolean, default?: string })
     | (FieldBase & {
       type: 'select'
       /** A fixed list, or a function that fetches one (refreshed on demand). */
@@ -80,6 +87,12 @@ export type SettingField
       /** The button's own text; `label` when absent. */
       text?: string
       tone?: 'primary' | 'secondary' | 'danger'
+      /**
+       * Ask before it runs (API 18): the first click turns the button into
+       * this text ("Remove all sounds?"), and only a second click within a few
+       * seconds calls `run`. An older playhound runs it on the first click.
+       */
+      confirm?: string
       run: (values: Record<string, unknown>) => void | string | Promise<void | string>
       default?: undefined
     })
@@ -933,6 +946,12 @@ export interface MusicScriptOptions {
 
 export interface PluginContext {
   readonly manifest: PluginManifest
+  /**
+   * The plugin API this playhound speaks (API 18): 18 or more. Absent before
+   * that, so `(ctx.api ?? 0) >= 18` says whether something newer is there
+   * without raising the manifest's own `api`.
+   */
+  readonly api: number
   settings: {
     get: <T = unknown>(key: string) => T
     all: () => Record<string, unknown>
@@ -1002,7 +1021,11 @@ export interface PluginContext {
      * `--accent`…); read them with getComputedStyle to draw on a canvas.
      */
     theme: () => string
-    /** The theme changed (its CSS variables already have the new colours): repaint. Returns an unsubscribe. */
+    /**
+     * The theme changed (its CSS variables already have the new colours):
+     * repaint. From API 18 also when the user picks another accent colour,
+     * with the theme's name as before. Returns an unsubscribe.
+     */
     onThemeChange: (fn: (theme: string) => void) => () => void
     toast: (text: string, opts?: { tone?: 'info' | 'success' | 'error', detail?: string }) => void
     /**

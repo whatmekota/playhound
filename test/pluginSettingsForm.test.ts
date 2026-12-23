@@ -135,6 +135,34 @@ describe('the form', () => {
     expect(w.text()).toContain('Second box')
   })
 
+  it('runs a button that asks first only on the second click', async () => {
+    const run = vi.fn()
+    const { w } = form([{ type: 'button', key: 'wipe', label: 'Remove all', tone: 'danger', confirm: 'Remove them all?', run }])
+    const button = w.find('button')
+    expect(button.text()).toContain('Remove all')
+    expect(button.text()).toContain('Remove them all?')
+    await button.trigger('click')
+    expect(run).not.toHaveBeenCalled()
+    await button.trigger('click')
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs a plain button at once', async () => {
+    const run = vi.fn()
+    const { w } = form([{ type: 'button', key: 'go', label: 'Test', run }])
+    await w.find('button').trigger('click')
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the colour picked from a colour field', async () => {
+    const { w } = form([{ type: 'color', key: 'c', label: 'Colour', swatches: ['#ff0000', '#00ff00'], default: '#ff0000' }])
+    const swatches = w.findAll('[role="radio"]')
+    expect(swatches).toHaveLength(2)
+    expect(swatches[0].attributes('aria-checked')).toBe('true')
+    await swatches[1].trigger('click')
+    expect(setValue).toHaveBeenCalledWith('demo', 'c', '#00ff00')
+  })
+
   it('fetches the list of a select the plugin adds later, and not again one it has', async () => {
     const first = vi.fn(async (): Promise<SelectOption[]> => [{ value: 'a', label: 'Alpha' }])
     const second = vi.fn(async (): Promise<SelectOption[]> => [{ value: 'b', label: 'Beta' }])

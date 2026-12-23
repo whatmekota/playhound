@@ -3,6 +3,8 @@ import type { SelectOption, SettingField } from '~/plugins/types'
 import type { PluginInfo } from '~/stores/pluginStore'
 import { computed, reactive, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiColor from '~/components/ui/UiColor.vue'
+import UiConfirmButton from '~/components/ui/UiConfirmButton.vue'
 import UiField from '~/components/ui/UiField.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
@@ -273,7 +275,20 @@ const typing = reactive<Record<string, boolean>>({})
 
           <div v-else-if="f.type === 'button' || f.type === 'file'" class="flex flex-col gap-1.5">
             <div class="flex gap-3 items-center">
+              <!-- A button that asks first: its own text, then the plugin's question, then it runs. -->
+              <UiConfirmButton
+                v-if="f.type === 'button' && f.confirm"
+                size="sm"
+                :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
+                :confirm-label="f.confirm"
+                :loading="running[f.key]"
+                :disabled="running[f.key]"
+                @confirm="press(f)"
+              >
+                {{ f.text || f.label }}
+              </UiConfirmButton>
               <UiButton
+                v-else
                 size="sm"
                 :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
                 :icon="f.type === 'file' ? 'i-carbon-document-add' : undefined"
@@ -297,6 +312,15 @@ const typing = reactive<Record<string, boolean>>({})
             <span v-if="result[f.key]" class="text-[12px] leading-snug" :class="result[f.key]!.error ? 'text-danger' : 'text-fg-muted'">{{ result[f.key]!.text }}</span>
             <span v-else-if="f.hint" class="hint">{{ f.hint }}</span>
           </div>
+
+          <UiField v-else-if="f.type === 'color'" :label="f.label" :hint="f.hint" stacked>
+            <UiColor
+              :model-value="str(f.key) || null"
+              :swatches="f.swatches"
+              :custom="f.custom !== false"
+              @update:model-value="$event && set(f.key, $event)"
+            />
+          </UiField>
 
           <UiField v-else-if="f.type === 'number'" :label="f.label" :hint="f.hint">
             <!-- A field that goes below zero gets a sign button: phone number pads often have no minus. -->

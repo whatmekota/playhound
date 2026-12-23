@@ -33,10 +33,13 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * user's rest position on every axis; 15 a floating window of its own
  * (ui.floating); 16 the dock's buttons for a plugin's page (playback.stage),
  * the beat of a web page's music (music.browserBeat), a page without the
- * idle dock, and browser keys in a web view. Plugins written for older ones
- * run as before.
+ * idle dock, and browser keys in a web view; 17 the hits in the sound of a
+ * plugin's own web page; 18 the class kit (src/styles/plugin-kit.css),
+ * ctx.api, a button field that asks before it runs, a colour field, and
+ * onThemeChange for the accent too. Plugins written for older ones run as
+ * before.
  */
-export const PLUGIN_API = 17
+export const PLUGIN_API = 18
 
 export interface PermissionInfo {
   id: PluginPermission
