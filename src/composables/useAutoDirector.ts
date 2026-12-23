@@ -38,6 +38,12 @@ const steer = ref<number | null>(null)
  * no `steer` (a shuffled programme) the pick is at random among them.
  */
 const only = shallowRef<ReadonlySet<string> | null>(null)
+/**
+ * Also set by a programme, while it plays whole videos: the videos (by name)
+ * never to pick (its never-use list). Unlike `only` it works on the whole
+ * library too, and it does not turn the director on by itself.
+ */
+const avoid = shallowRef<ReadonlySet<string> | null>(null)
 const enabled = computed({
   get: () => userEnabled.value || steer.value !== null || only.value !== null,
   set: (v: boolean) => { userEnabled.value = v },
@@ -162,10 +168,11 @@ export function useAutoDirector() {
     }
     let pool: VideoEntry[]
     const allowed = only.value
+    const never = avoid.value
     if (allowed) {
       // A programme's playlists: only theirs, the one playing again before
       // anything else. Shuffled, or none of them analysed yet, any of them.
-      const inPool = library.videos.filter(v => v.hasScript && allowed.has(v.name))
+      const inPool = library.videos.filter(v => v.hasScript && allowed.has(v.name) && !never?.has(v.name))
       const others = sameKindAs(inPool.filter(v => v.name !== exclude), exclude)
       const choice = freshest(others.length ? others : inPool)
       pool = choice.filter(v => summaries.value[v.name])
@@ -175,7 +182,7 @@ export function useAutoDirector() {
     else {
       // Stay with what is playing: videos after a video, audio after audio.
       pool = freshest(sameKindAs(library.videos.filter(v =>
-        v.hasScript && v.name !== exclude && summaries.value[v.name],
+        v.hasScript && v.name !== exclude && summaries.value[v.name] && !never?.has(v.name),
       ), exclude))
     }
     if (!pool.length)
@@ -209,6 +216,7 @@ export function useAutoDirector() {
     prefer,
     steer,
     only,
+    avoid,
     sweeping,
     sweepDone,
     sweepTotal,

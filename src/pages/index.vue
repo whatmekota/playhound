@@ -503,6 +503,8 @@ function runShellAction(action: ShellAction) {
     case 'next-peak': session.nextPeak(); break
     case 'finish': session.finish(); break
     case 'came': session.came(); break
+    case 'ban-clip': useProgrammeBans().banCurrent('clip'); break
+    case 'ban-video': useProgrammeBans().banCurrent('video'); break
     case 'record': recorder.toggle(); break
     case 'tap-tempo': tapBeat(); break
     case 'tap-clear':

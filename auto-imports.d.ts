@@ -500,6 +500,7 @@ declare global {
   const usePresenceContext: typeof import('./src/composables/useDiscordPresence').usePresenceContext
   const usePresenceSettings: typeof import('./src/composables/useDiscordPresence').usePresenceSettings
   const usePrevious: typeof import('@vueuse/core').usePrevious
+  const useProgrammeBans: typeof import('./src/composables/useProgrammeBans').useProgrammeBans
   const usePrivacyLock: typeof import('./src/composables/usePrivacyLock').usePrivacyLock
   const useQuickControls: typeof import('./src/composables/useQuickControls').useQuickControls
   const useRafFn: typeof import('@vueuse/core').useRafFn
@@ -1241,6 +1242,7 @@ declare module 'vue' {
     readonly usePresenceContext: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['usePresenceContext']>
     readonly usePresenceSettings: UnwrapRef<typeof import('./src/composables/useDiscordPresence')['usePresenceSettings']>
     readonly usePrevious: UnwrapRef<typeof import('@vueuse/core')['usePrevious']>
+    readonly useProgrammeBans: UnwrapRef<typeof import('./src/composables/useProgrammeBans')['useProgrammeBans']>
     readonly usePrivacyLock: UnwrapRef<typeof import('./src/composables/usePrivacyLock')['usePrivacyLock']>
     readonly useQuickControls: UnwrapRef<typeof import('./src/composables/useQuickControls')['useQuickControls']>
     readonly useRafFn: UnwrapRef<typeof import('@vueuse/core')['useRafFn']>

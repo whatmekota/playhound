@@ -13,6 +13,10 @@ import type { FaceExpression } from '~/lib/faceState'
  * the status line sits above it and the control bar below). The screen face
  * shows the same box scaled up. firmware/cyd-face/kerfus.cpp draws from the
  * same numbers and the same pose table; keep the two in step by hand.
+ *
+ * The screen faces' own look options (eye size, pupils, blinking, the
+ * `flustered` hearts mode below…) live in kerfusLook.ts and are deliberately
+ * not mirrored in the firmware: the board has its own menu.
  */
 
 export const KERFUS_BOX = { x: 0, y: 30, w: 320, h: 140 } as const
@@ -90,8 +94,11 @@ export interface KerfusInput {
   /** An edge is holding things back. */
   edging: boolean
   intensity: number
-  /** Heart eyes: 'auto' for the standalone heart look, 'always', or 'never' (the default). */
-  hearts?: 'auto' | 'always' | 'never'
+  /**
+   * Heart eyes: 'auto' for the standalone heart look, 'flustered' in place of
+   * the flustered `> <` (screen faces only), 'always', or 'never' (the default).
+   */
+  hearts?: 'auto' | 'flustered' | 'always' | 'never'
 }
 
 /**
@@ -106,7 +113,9 @@ export function kerfusPose(i: KerfusInput): KerfusPose {
     return { ...base, eyes: 'sad', mouth: 'm', browDy: -2, browTilt: -16, blinks: false }
 
   const expr = i.expr ?? ladder(i.intensity)
-  const hearts = i.hearts === 'always' || (i.hearts === 'auto' && i.expr === null && i.intensity > 0.72)
+  const hearts = i.hearts === 'always'
+    || (i.hearts === 'auto' && i.expr === null && i.intensity > 0.72)
+    || (i.hearts === 'flustered' && expr === 'flustered')
   if (hearts && expr !== 'sleepy' && expr !== 'shocked')
     return { ...base, eyes: 'hearts', blush: true, blinks: false }
 

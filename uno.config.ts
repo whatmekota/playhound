@@ -62,6 +62,14 @@ export default defineConfig({
   configDeps: ['src/lib/views.ts'],
 
   theme: {
+    // A bare `transition-*` utility (no duration-N, no ease-*) runs on the
+    // motion tokens of src/styles/main.css, so it follows the animation level.
+    default: {
+      transition: {
+        duration: 'var(--dur-fast)',
+        timingFunction: 'var(--ease-out)',
+      },
+    },
     colors: {
       // Bound to the CSS custom properties in src/styles/main.css, so every
       // [data-theme] reskins these utilities without regenerating any CSS.
@@ -84,6 +92,8 @@ export default defineConfig({
         600: 'var(--accent-strong)',
         soft: 'var(--accent-soft)',
         contrast: 'var(--accent-contrast)',
+        // Filled controls with text on them (primary button, solid badge).
+        fill: 'var(--accent-fill)',
       },
       fg: {
         DEFAULT: 'var(--text)',
@@ -98,8 +108,27 @@ export default defineConfig({
       warn: 'var(--warn)',
       danger: 'var(--danger)',
       info: 'var(--info)',
+      // The tint behind a dialog; and what is drawn over the picture, the same in every theme.
+      scrim: 'var(--scrim)',
+      onvideo: {
+        DEFAULT: 'var(--on-video)',
+        accent: 'var(--accent-on-video)',
+      },
     },
   },
+
+  rules: [
+    // duration-200 and friends scale with the animation level (--motion: 1,
+    // or 0.6 for "Subtle") like the --dur-* tokens do. Replaces the preset's
+    // rule for plain numbers only; duration-[…] still goes to the preset.
+    [/^(?:transition-)?duration-(\d+)$/, ([, n]) => {
+      const v = `calc(${n}ms * var(--motion, 1))`
+      return { '--un-duration': v, 'transition-duration': v }
+    }],
+    // One of a run of entrances: set --i to the item's index. Capped, so a
+    // long list does not keep its last rows waiting.
+    ['stagger', { 'animation-delay': 'calc(min(var(--i, 0), 12) * 35ms * var(--motion, 1))' }],
+  ],
 
   shortcuts: [
     // ─── Surfaces ───────────────────────────────────────────────────────────
@@ -122,9 +151,15 @@ export default defineConfig({
     ['h-view', 'text-[19px] font-semibold tracking-[-0.01em] text-fg'],
 
     // ─── Interaction ────────────────────────────────────────────────────────
-    ['focusable', 'outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-0'],
-    ['pressable', 'transition-[transform,background-color,color,box-shadow,opacity] duration-150 active:scale-[0.97]'],
+    // The focus ring: full-strength accent with a gap, as an outline so it
+    // survives a control that has its own box-shadow. `.focus-ring` in
+    // main.css is the same for scoped styles.
+    ['focusable', 'outline-none focus-visible:[outline:2px_solid_var(--accent)] focus-visible:outline-offset-1'],
+    ['pressable', 'transition-[transform,background-color,color,box-shadow,opacity,filter] duration-150 active:scale-[0.97]'],
     ['hoverable', 'transition-colors duration-150 hover:bg-fg/6'],
+    // An action that shows only while its `group` is hovered or holds the
+    // focus. Always shown where nothing hovers (touch, the phone layout): main.css.
+    ['reveal', 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'],
 
     // ─── Animation utilities (keyframes live in main.css) ──────────────────
     ['animate-fade-in', '[animation:ph-fade-in_var(--dur)_var(--ease-out)_both]'],

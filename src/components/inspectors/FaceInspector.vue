@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { FaceExpression, FaceSignals } from '~/lib/faceState'
-import type { KerfusColor } from '~/lib/kerfus'
 import { computed, ref } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
+import KerfusLookControls from '~/components/face/KerfusLookControls.vue'
+import KerfusMoodControls from '~/components/face/KerfusMoodControls.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -15,7 +16,7 @@ import { closeFaceWindow, faceScreenSettings, openFaceWindow } from '~/composabl
 import { RC_PORT, remoteRoom } from '~/composables/useRemoteLink'
 import { toast } from '~/composables/useToast'
 import { FACE_RATE_MAX, FACE_RATE_MIN } from '~/lib/faceState'
-import { KERFUS_COLORS } from '~/lib/kerfus'
+import { moodSummary, resolveInk } from '~/lib/kerfusLook'
 import { remoteEnabled } from '~/stores/remoteStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -34,7 +35,7 @@ const status = computed<{ tone: Tone, label: string, detail: string }>(() => {
   if (!remoteEnabled.value)
     return { tone: 'warn', label: 'Remote relay is off', detail: 'The face listens on the same relay as the phone remote' }
   if (!face.relayConnected.value)
-    return { tone: 'warn', label: 'Relay not reachable', detail: `Start it with pnpm dev:proxy (port ${RC_PORT})` }
+    return { tone: 'warn', label: 'Relay not reachable', detail: `The relay (port ${RC_PORT}) is not answering. This panel reconnects by itself` }
   if (face.faceSeen.value)
     return { tone: 'ok', label: 'Face connected', detail: `${face.sentCount.value} frames sent` }
   if (remotes.value) {
@@ -95,8 +96,10 @@ const bytes = computed(() => (json.value ? new TextEncoder().encode(JSON.stringi
 // ─── Screen face ─────────────────────────────────────────────────────────────
 const screen = faceScreenSettings()
 const ctl = useSessionControlStore()
-const edging = computed(() => ctl.phase === 'falling' || ctl.phase === 'holding')
-const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
+const edging = computed(() => screen.value.mood.onEdge && (ctl.phase === 'falling' || ctl.phase === 'holding'))
+const moodOpen = ref(true)
+const lookOpen = ref(false)
+const lookSummary = computed(() => (screen.value.color === 'accent' ? 'accent' : screen.value.color === 'custom' ? 'own colour' : screen.value.color) + (screen.value.led ? ' · dots' : ''))
 
 // ─── Sending ─────────────────────────────────────────────────────────────────
 const SIGNALS: { key: keyof FaceSignals, label: string, hint: string }[] = [
@@ -138,7 +141,7 @@ function turnOnRelay() {
     <!-- ─── Hero: the face itself, and whether anything hears it ──────────── -->
     <section class="p-3 card flex flex-col gap-3">
       <div class="flex gap-3 items-center">
-        <div class="rounded-[var(--radius-lg)] shrink-0 h-[68px] w-[102px] transition-colors duration-300 relative overflow-hidden" :class="TILE[status.tone]">
+        <div class="rounded-[var(--radius-lg)] shrink-0 h-[68px] w-[102px] transition-colors relative overflow-hidden duration-300" :class="TILE[status.tone]">
           <svg viewBox="0 0 120 80" class="face h-full w-full" :class="{ 'is-panic': msg?.panic }" aria-hidden="true">
             <defs>
               <clipPath id="face-eye-l"><ellipse cx="38" cy="34" rx="15" ry="16" /></clipPath>
@@ -169,7 +172,8 @@ function turnOnRelay() {
               {{ status.label }}
             </p>
           </Transition>
-          <p class="hint line-clamp-2">
+          <!-- Muted, not faint: on the light theme's tinted card the faint tone washes out -->
+          <p class="text-[11.5px] text-fg-muted leading-snug line-clamp-2">
             {{ status.detail }}
           </p>
         </div>
@@ -191,6 +195,39 @@ function turnOnRelay() {
         </div>
       </Transition>
     </section>
+
+    <!-- ─── Screen face: Kerfus in a window of its own ───────────────────── -->
+    <UiSection title="Screen face" icon="i-carbon-screen" :live="face.screenOpen.value" :summary="face.windowOpen.value ? 'open' : ui.isFloatingOpen('kerfus') ? 'floating' : undefined">
+      <div class="rounded-[var(--radius-lg)] bg-black flex h-[96px] items-center justify-center overflow-hidden">
+        <KerfusFace class="h-full" :msg="msg" :edging="edging" :celebrate="face.celebrating.value" :ink="resolveInk(screen)" :glow="screen.glow" :look="screen" />
+      </div>
+      <p class="hint">
+        Kerfus, in a window you can put on a second monitor, or floating in a corner over the app. It follows the session
+        straight from this window, with no relay or board needed. The desktop app opens the window full screen on your other
+        display.
+      </p>
+      <div class="flex gap-2 items-center">
+        <UiButton v-if="face.windowOpen.value" size="sm" icon="i-carbon-close" @click="closeFaceWindow">
+          Close face window
+        </UiButton>
+        <UiButton v-else size="sm" variant="primary" icon="i-carbon-launch" @click="openFaceWindow">
+          Open face window
+        </UiButton>
+        <UiButton size="sm" icon="i-carbon-popup" :active="ui.isFloatingOpen('kerfus')" @click="ui.toggleFloating('kerfus')">
+          {{ ui.isFloatingOpen('kerfus') ? 'Hide' : 'Float' }}
+        </UiButton>
+      </div>
+    </UiSection>
+
+    <!-- ─── Mood: which expressions he shows, on every face ──────────────── -->
+    <UiSection v-model:open="moodOpen" title="Mood" icon="i-carbon-face-satisfied" collapsible :summary="moodSummary(screen.mood)">
+      <KerfusMoodControls />
+    </UiSection>
+
+    <!-- ─── Look: how the screen faces paint him ─────────────────────────── -->
+    <UiSection v-model:open="lookOpen" title="Look" icon="i-carbon-color-palette" collapsible :summary="lookSummary">
+      <KerfusLookControls />
+    </UiSection>
 
     <!-- ─── Live: what would go out right now ─────────────────────────────── -->
     <UiSection title="Live" icon="i-carbon-activity" :live="cfg.enabled && face.relayConnected.value && remotes > 0">
@@ -226,7 +263,7 @@ function turnOnRelay() {
             <div class="rounded-full bg-surface-700 h-1.5 relative">
               <div
                 v-if="msg.strokePos !== undefined"
-                class="rounded-full bg-info h-3 w-1 transition-[left] duration-100 top-1/2 absolute -translate-x-1/2 -translate-y-1/2"
+                class="rounded-full bg-info h-3 w-1 transition-[left] top-1/2 absolute duration-100 -translate-x-1/2 -translate-y-1/2"
                 :style="{ left: `${msg.strokePos * 100}%` }"
               />
             </div>
@@ -263,45 +300,6 @@ function turnOnRelay() {
         <div class="skeleton rounded-[var(--radius-sm)] h-4" />
         <div class="skeleton rounded-[var(--radius-sm)] h-24" />
       </div>
-    </UiSection>
-
-    <!-- ─── Screen face: Kerfus in a window of its own ───────────────────── -->
-    <UiSection title="Screen face" icon="i-carbon-screen" :live="face.screenOpen.value" :summary="face.windowOpen.value ? 'open' : ui.isFloatingOpen('kerfus') ? 'floating' : undefined">
-      <div class="rounded-[var(--radius-lg)] bg-black flex h-[96px] items-center justify-center overflow-hidden">
-        <KerfusFace class="h-full" :msg="msg" :edging="edging" :color="screen.color" />
-      </div>
-      <p class="hint">
-        Kerfus, in a window you can put on a second monitor, or floating in a corner over the app. It follows the session
-        straight from this window, with no relay or board needed. The desktop app opens the window full screen on your other
-        display.
-      </p>
-      <div class="flex gap-2 items-center">
-        <UiButton v-if="face.windowOpen.value" size="sm" icon="i-carbon-close" @click="closeFaceWindow">
-          Close face window
-        </UiButton>
-        <UiButton v-else size="sm" variant="primary" icon="i-carbon-launch" @click="openFaceWindow">
-          Open face window
-        </UiButton>
-        <UiButton size="sm" icon="i-carbon-popup" :active="ui.isFloatingOpen('kerfus')" @click="ui.toggleFloating('kerfus')">
-          {{ ui.isFloatingOpen('kerfus') ? 'Hide' : 'Float' }}
-        </UiButton>
-        <div class="ml-auto flex gap-1.5" role="radiogroup" aria-label="Colour">
-          <button
-            v-for="[name, hex] in COLORS"
-            :key="name"
-            v-tip="name"
-            type="button"
-            role="radio"
-            :aria-checked="screen.color === name"
-            :aria-label="name"
-            class="focusable rounded-full h-5 w-5 transition-shadow"
-            :class="screen.color === name ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface-850' : 'opacity-70 hover:opacity-100'"
-            :style="{ background: hex }"
-            @click="screen.color = name"
-          />
-        </div>
-      </div>
-      <UiSwitch v-model="screen.led" size="sm" label="Dot-matrix look" hint="Draw it as an LED panel, like the robot's screen" />
     </UiSection>
 
     <!-- ─── What and how often ────────────────────────────────────────────── -->
