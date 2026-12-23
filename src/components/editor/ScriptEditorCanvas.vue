@@ -5,6 +5,7 @@ import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiContextMenu from '~/components/ui/UiContextMenu.vue'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
+import { onAppearanceChange } from '~/lib/appearance'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import {
   combineSelection,
@@ -168,15 +169,22 @@ function readPalette(): Palette {
   }
 }
 
+function rereadPalette() {
+  palette.value = readPalette()
+  overviewKey = ''
+}
 let themeObs: MutationObserver | null = null
+let stopAppearance: (() => void) | null = null
 onMounted(() => {
-  themeObs = new MutationObserver(() => {
-    palette.value = readPalette()
-    overviewKey = ''
-  })
+  themeObs = new MutationObserver(rereadPalette)
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  // An accent of the user's own changes the colours with the theme staying as it is.
+  stopAppearance = onAppearanceChange(rereadPalette)
 })
-onBeforeUnmount(() => themeObs?.disconnect())
+onBeforeUnmount(() => {
+  themeObs?.disconnect()
+  stopAppearance?.()
+})
 
 // ─── Interaction ─────────────────────────────────────────────────────────────
 /** The points while a drag is under way, ahead of the store (which gets them a few times a second). */
