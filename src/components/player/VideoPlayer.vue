@@ -1628,11 +1628,11 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <div class="pointer-events-none inset-0 absolute z-20">
           <!-- Behind the title only: the picture itself stays as it is. -->
           <div
-            class="vp-scrim-top h-16 transition-opacity duration-200 inset-x-0 top-0 absolute group-hover/vp:opacity-100"
+            class="vp-scrim-top h-16 transition-opacity inset-x-0 top-0 absolute duration-200 group-hover/vp:opacity-100"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
           />
           <div
-            class="px-2 pt-2 flex gap-1 transition-opacity duration-200 items-start inset-x-0 top-0 absolute group-hover/vp:opacity-100"
+            class="px-2 pt-2 flex gap-1 transition-opacity items-start inset-x-0 top-0 absolute duration-200 group-hover/vp:opacity-100"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
           >
             <p class="text-[12px] text-white font-medium pl-1 pt-1 flex-1 min-w-0 truncate drop-shadow">
@@ -1653,14 +1653,14 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
           </div>
           <button
             type="button"
-            class="text-[18px] text-white rounded-full bg-black/60 center h-11 w-11 pointer-events-auto pressable transition-opacity duration-200 left-1/2 top-1/2 absolute hover:bg-black/75 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
+            class="text-[18px] text-white rounded-full bg-black/60 center h-11 w-11 pointer-events-auto pressable transition-opacity left-1/2 top-1/2 absolute duration-200 hover:bg-black/75 group-hover/vp:opacity-100 -translate-x-1/2 -translate-y-1/2"
             :class="player.isPlaying ? 'opacity-0' : 'opacity-100'"
             :aria-label="player.isPlaying ? 'Pause' : 'Play'"
             @click.stop="togglePlay()"
           >
             <PlayPauseIcon :playing="player.isPlaying" />
           </button>
-          <div class="bg-white/20 h-[3px] transition-[height] duration-150 inset-x-0 bottom-0 absolute group-hover/vp:h-1">
+          <div class="bg-white/20 h-[3px] transition-[height] inset-x-0 bottom-0 absolute duration-150 group-hover/vp:h-1">
             <div ref="miniBar" class="mini-fill bg-accent h-full origin-left" />
           </div>
         </div>
@@ -1690,7 +1690,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       {{ noPictureChip }}
                     </span>
                     <span v-if="playback.loading" class="vp-chip text-white/60">
-                      <span class="i-carbon-renew text-[11px] animate-spin" />
+                      <span class="keep-motion i-carbon-renew text-[11px] animate-spin" />
                       Reading script…
                     </span>
                     <template v-else-if="axes.length">
@@ -1838,7 +1838,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
               <div class="ml-2 flex gap-1.5 items-center">
                 <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" variant="glass" size="md" @click="toggleMute()" />
-                <UiSlider v-model="volumeModel" class="w-24" hide-value />
+                <UiSlider v-model="volumeModel" variant="glass" class="w-24" hide-value />
                 <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               </div>
 
@@ -1855,7 +1855,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   @click="sessionActions.edge('ui')"
                 />
                 <span class="i-carbon-meter-alt text-[15px] text-white/70" aria-hidden="true" />
-                <UiSlider v-model="knobModel" class="w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
+                <UiSlider v-model="knobModel" variant="glass" class="w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
                 <span class="text-[12px] text-white/75 num w-9">{{ Math.round(control.intensityScale * 100) }}%</span>
               </div>
 
@@ -1902,7 +1902,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       :key="t.id ?? 'off'"
                       type="button"
                       class="text-[12.5px] px-3 text-left rounded-[var(--radius-sm)] flex gap-3 h-7 items-center justify-between"
-                      :class="subs.activeId === t.id ? 'text-accent-300 bg-white/8' : 'text-white/85 hover:bg-white/12'"
+                      :class="subs.activeId === t.id ? 'text-onvideo-accent bg-white/8' : 'text-white/85 hover:bg-white/12'"
                       @click="subs.select(t.id); fsMenu = null"
                     >
                       <span class="max-w-56 truncate">{{ t.label }}</span>
@@ -1918,7 +1918,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <button
                   type="button"
                   class="text-[12.5px] font-medium num px-2.5 rounded-[var(--radius-md)] h-8 pressable"
-                  :class="fsMenu === 'speed' || player.playbackSpeed !== 1 ? 'text-accent-300 bg-accent-soft' : 'text-white/85 hover:text-white hover:bg-white/14'"
+                  :class="fsMenu === 'speed' || player.playbackSpeed !== 1 ? 'text-onvideo bg-white/22' : 'text-white/85 hover:text-white hover:bg-white/14'"
                   aria-label="Playback speed"
                   @click="fsMenu = fsMenu === 'speed' ? null : 'speed'"
                 >
@@ -1934,7 +1934,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                       :key="s"
                       type="button"
                       class="text-[12.5px] num px-3 text-left rounded-[var(--radius-sm)] flex h-7 items-center justify-between"
-                      :class="player.playbackSpeed === s ? 'text-accent-300 bg-white/8' : 'text-white/85 hover:bg-white/12'"
+                      :class="player.playbackSpeed === s ? 'text-onvideo-accent bg-white/8' : 'text-white/85 hover:bg-white/12'"
                       @click="setSpeed(s); fsMenu = null"
                     >
                       {{ s }}×
@@ -2005,7 +2005,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   </p>
                   <p class="text-[10.5px] text-white/45 mt-0.5 flex gap-1.5 items-center">
                     <span class="num">{{ i + 1 }}</span>
-                    <span v-if="q.entry.hasScript" class="text-accent-300">{{ q.entry.scriptCount > 1 ? `${q.entry.scriptCount} axes` : 'script' }}</span>
+                    <span v-if="q.entry.hasScript" class="text-onvideo-accent">{{ q.entry.scriptCount > 1 ? `${q.entry.scriptCount} axes` : 'script' }}</span>
                     <span v-if="q.manual">queued</span>
                   </p>
                 </div>
@@ -2044,7 +2044,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
               @pointerleave="overChrome = false"
             >
               <span class="i-carbon-opacity text-[13px] text-white/75" aria-hidden="true" />
-              <UiSlider v-model="popOpacity" class="w-16" :min="MIN_OPACITY" :max="1" :step="0.05" :reset="1" hide-value />
+              <UiSlider v-model="popOpacity" variant="glass" class="w-16" :min="MIN_OPACITY" :max="1" :step="0.05" :reset="1" hide-value />
             </div>
             <UiIconButton
               v-if="popout.kind === 'desktop'"
@@ -2288,10 +2288,10 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
   color: white;
 }
 /* The app: the same, nearly solid. */
-.ph-android .vp-chip {
+:is(.ph-android, [data-glass='off']) .vp-chip {
   background: color-mix(in srgb, #fff 14%, rgb(0 0 0 / 0.8));
 }
-.ph-android .vp-chip-accent {
+:is(.ph-android, [data-glass='off']) .vp-chip-accent {
   background: color-mix(in srgb, var(--accent) 30%, rgb(0 0 0 / 0.8));
 }
 

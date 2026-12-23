@@ -307,7 +307,7 @@ function toggleControls() {
   backdrop-filter: blur(14px);
 }
 /* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
-.ph-android .cd-dock.is-overlay {
+:is(.ph-android, [data-glass='off']) .cd-dock.is-overlay {
   background: color-mix(in srgb, var(--bg-900) 95%, transparent);
 }
 .cd-dock.is-faded {

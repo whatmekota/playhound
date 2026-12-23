@@ -290,9 +290,9 @@ function onSliderKey(e: KeyboardEvent) {
   backdrop-filter: blur(12px);
 }
 /* The app has no blur (styles/android.css, "No frosted glass"): nearly solid. */
-.ph-android .pq-btn.is-strip,
-.ph-android .pq-stack.is-strip,
-.ph-android .pq-vslider {
+:is(.ph-android, [data-glass='off']) .pq-btn.is-strip,
+:is(.ph-android, [data-glass='off']) .pq-stack.is-strip,
+:is(.ph-android, [data-glass='off']) .pq-vslider {
   background: rgba(0, 0, 0, 0.8);
 }
 .pq-btn.is-strip:active {
