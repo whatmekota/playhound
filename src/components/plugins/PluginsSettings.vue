@@ -166,31 +166,66 @@ const pendingEntry = computed(() => {
 })
 
 const busy = ref<string | null>(null)
-async function get(e: StoreEntry) {
+/**
+ * Installs or updates one. `quiet` (Update all) leaves the toasts to the
+ * caller and gives back what happened: true, false when the user said no to
+ * what it asks for, or the error's text.
+ */
+async function get(e: StoreEntry, quiet = false): Promise<boolean | string> {
   if (!e.repo)
-    return
+    return false
   busy.value = e.key
   const was = !!e.installed
   try {
     const p = await store.installFromSource(e.repo)
     if (!p)
-      return
+      return false
+    if (quiet)
+      return true
     toast.success(was ? `Updated ${p.manifest.name} to ${p.manifest.version}` : `Installed ${p.manifest.name} ${p.manifest.version}`, {
       icon: 'i-carbon-application',
       detail: p.enabled ? undefined : 'Switch it on to use it',
       action: p.enabled ? undefined : { label: 'Switch on', run: () => void store.setEnabled(p.manifest.id, true) },
     })
+    return true
   }
   catch (err) {
-    toast.error(`Couldn't get ${e.name}`, { detail: err instanceof Error ? err.message : String(err) })
+    const why = err instanceof Error ? err.message : String(err)
+    if (!quiet)
+      toast.error(`Couldn't get ${e.name}`, { detail: why })
+    return why || 'It failed.'
   }
   finally {
     busy.value = null
   }
 }
+
+/** Update all, while it runs: which one it is on, of how many. One toast at the end says how it went. */
+const allProgress = ref<{ at: number, total: number } | null>(null)
 async function updateAll() {
-  for (const e of updates.value.filter(u => !u.problem))
-    await get(e)
+  const list = updates.value.filter(u => !u.problem)
+  if (!list.length || allProgress.value || busy.value)
+    return
+  const done: string[] = []
+  const failed: string[] = []
+  try {
+    for (const [i, e] of list.entries()) {
+      allProgress.value = { at: i + 1, total: list.length }
+      const r = await get(e, true)
+      if (r === true)
+        done.push(e.name)
+      else if (typeof r === 'string')
+        failed.push(`${e.name}: ${r}`)
+    }
+  }
+  finally {
+    allProgress.value = null
+  }
+  const n = (k: number) => `${k} plugin${k === 1 ? '' : 's'}`
+  if (failed.length)
+    toast.error(done.length ? `Updated ${done.length} of ${n(list.length)}` : `Couldn't update ${n(failed.length)}`, { detail: failed.join(' · ') })
+  else if (done.length)
+    toast.success(done.length === list.length ? `Updated ${n(done.length)}` : `Updated ${done.length} of ${n(list.length)}`, { icon: 'i-carbon-application', detail: done.join(', ') })
 }
 
 // ─── Following a repository ─────────────────────────────────────────────────
@@ -508,8 +543,8 @@ async function retry(key: string) {
           <UiButton icon="i-carbon-renew" :loading="store.checking" @click="checkNow">
             Check now
           </UiButton>
-          <UiButton v-if="updates.length > 1" variant="primary" icon="i-carbon-upgrade" :disabled="!!busy" @click="updateAll">
-            Update all
+          <UiButton v-if="updates.length > 1 || allProgress" variant="primary" icon="i-carbon-upgrade" class="num" :loading="!!allProgress" :disabled="!!busy" @click="updateAll">
+            {{ allProgress ? `Updating ${allProgress.at} of ${allProgress.total}` : 'Update all' }}
           </UiButton>
         </div>
 
