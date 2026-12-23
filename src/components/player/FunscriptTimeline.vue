@@ -10,6 +10,7 @@ import { useLoopSection } from '~/composables/useLoopSection'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
 import { toast } from '~/composables/useToast'
+import { onAppearanceChange } from '~/lib/appearance'
 import { chapterAt, chaptersForScript } from '~/lib/chapters'
 import { cancelFrame, requestFrame } from '~/lib/frames'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
@@ -107,6 +108,8 @@ function readPalette(): Palette {
 }
 
 let themeObs: MutationObserver | null = null
+/** Stops listening for a change of the look (accent, theme). */
+let offAppearance: (() => void) | null = null
 
 // ─── Static layer ────────────────────────────────────────────────────────────
 
@@ -708,11 +711,14 @@ onMounted(() => {
   resize()
   themeObs = new MutationObserver(() => (palette.value = readPalette()))
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  // The accent can change with the theme staying as it is.
+  offAppearance = onAppearanceChange(() => (palette.value = readPalette()))
 })
 
 onBeforeUnmount(() => {
   ro?.disconnect()
   themeObs?.disconnect()
+  offAppearance?.()
   cancelFrame(seekRaf)
 })
 
