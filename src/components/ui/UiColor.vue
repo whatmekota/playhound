@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 /**
  * A colour, picked from a row of swatches and, with `custom`, from the
  * system's colour picker (the last, rainbow-edged swatch). The value is always
  * `#rrggbb` in lower case; an empty model (null) simply has nothing selected.
+ *
+ * Dragging in the system picker does not write the value on every step: the
+ * model changes once, when the picker settles on a colour (its `change`).
+ * Each step is offered as `preview` for a caller that wants to show it live.
  */
 const props = withDefaults(defineProps<{
   swatches?: string[]
@@ -13,7 +17,10 @@ const props = withDefaults(defineProps<{
   label?: string
 }>(), { custom: true })
 
+const emit = defineEmits<{ preview: [hex: string] }>()
 const model = defineModel<string | null>()
+/** The colour under the picker while it is being dragged, not yet the value. */
+const dragging = ref('')
 
 function norm(v: string | null | undefined): string {
   const s = String(v ?? '').trim().toLowerCase()
@@ -23,7 +30,7 @@ function norm(v: string | null | undefined): string {
   return m ? `#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}` : ''
 }
 
-const value = computed(() => norm(model.value))
+const value = computed(() => dragging.value || norm(model.value))
 const list = computed(() => (props.swatches ?? []).map(norm).filter(Boolean))
 /** The value is none of the swatches: it came from the picker. */
 const isCustom = computed(() => !!value.value && !list.value.includes(value.value))
@@ -40,10 +47,19 @@ function ink(hex: string): string {
 }
 
 function pick(hex: string) {
+  dragging.value = ''
   model.value = hex
 }
-function onPicker(e: Event) {
+function onPickerInput(e: Event) {
   const hex = norm((e.target as HTMLInputElement).value)
+  if (!hex)
+    return
+  dragging.value = hex
+  emit('preview', hex)
+}
+function onPickerChange(e: Event) {
+  const hex = norm((e.target as HTMLInputElement).value)
+  dragging.value = ''
   if (hex)
     model.value = hex
 }
@@ -80,7 +96,8 @@ function onPicker(e: Event) {
           class="opacity-0 h-full w-full cursor-pointer inset-0 absolute"
           :value="value || '#d946ef'"
           :aria-label="label ? `${label}: your own colour` : 'Your own colour'"
-          @input="onPicker"
+          @input="onPickerInput"
+          @change="onPickerChange"
         >
         <span
           class="text-[12px] pointer-events-none"
