@@ -3,6 +3,7 @@ import type { SelectOption, SettingField } from '~/plugins/types'
 import type { PluginInfo } from '~/stores/pluginStore'
 import { computed, reactive, ref, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCollapse from '~/components/ui/UiCollapse.vue'
 import UiColor from '~/components/ui/UiColor.vue'
 import UiConfirmButton from '~/components/ui/UiConfirmButton.vue'
 import UiField from '~/components/ui/UiField.vue'
@@ -207,160 +208,163 @@ const typing = reactive<Record<string, boolean>>({})
         </span>
         <span v-if="hasProblem(g)" class="i-carbon-warning-alt text-[14px] text-warn shrink-0" />
       </button>
-      <div v-if="isOpen(g) || hasProblem(g)" class="flex flex-col gap-3" :class="g.heading ? 'px-3 pb-3.5 pt-0.5' : ''">
-        <span v-if="g.heading?.hint" class="hint -mt-1">{{ g.heading.hint }}</span>
-        <template v-for="f in g.items" :key="f.key">
-          <UiSwitch
-            v-if="f.type === 'switch'"
-            :model-value="!!values[f.key]"
-            :label="f.label"
-            :hint="f.hint"
-            @update:model-value="set(f.key, $event)"
-          />
-
-          <UiField v-else-if="f.type === 'slider'" :label="f.label" :hint="f.hint" stacked>
-            <UiSlider
-              :model-value="num(f.key, f.min)"
-              :min="f.min"
-              :max="f.max"
-              :step="f.step ?? 1"
-              :unit="f.unit"
-              :reset="typeof f.default === 'number' ? f.default : undefined"
+      <!-- A section folds by height; fields before any heading are just there (and keep their focus rings unclipped). -->
+      <component :is="g.heading ? UiCollapse : 'div'" v-bind="g.heading ? { open: isOpen(g) || hasProblem(g) } : {}">
+        <div class="flex flex-col gap-3" :class="g.heading ? 'px-3 pb-3.5 pt-0.5' : ''">
+          <span v-if="g.heading?.hint" class="hint -mt-1">{{ g.heading.hint }}</span>
+          <template v-for="f in g.items" :key="f.key">
+            <UiSwitch
+              v-if="f.type === 'switch'"
+              :model-value="!!values[f.key]"
+              :label="f.label"
+              :hint="f.hint"
               @update:model-value="set(f.key, $event)"
             />
-          </UiField>
 
-          <UiField v-else-if="f.type === 'textarea'" :label="f.label" :hint="f.hint" stacked>
-            <textarea
-              :value="str(f.key)"
-              :rows="f.rows ?? 6"
-              :placeholder="f.placeholder"
-              spellcheck="false"
-              class="text-[12.5px] text-fg leading-relaxed px-2.5 py-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 w-full resize-y placeholder:text-fg-faint focus:border-accent/70 focus:ring-3 focus:ring-accent-soft"
-              @change="set(f.key, ($event.target as HTMLTextAreaElement).value)"
-            />
-          </UiField>
+            <UiField v-else-if="f.type === 'slider'" :label="f.label" :hint="f.hint" stacked>
+              <UiSlider
+                :model-value="num(f.key, f.min)"
+                :min="f.min"
+                :max="f.max"
+                :step="f.step ?? 1"
+                :unit="f.unit"
+                :reset="typeof f.default === 'number' ? f.default : undefined"
+                @update:model-value="set(f.key, $event)"
+              />
+            </UiField>
 
-          <UiField v-else-if="f.type === 'select'" :label="f.label" :hint="optionError[f.key] ? `Couldn't load the list: ${optionError[f.key]}` : f.hint" stacked>
-            <div class="flex gap-1.5 items-center">
-              <div class="flex-1 min-w-0">
-                <input
-                  v-if="f.free && typing[f.key]"
-                  :value="str(f.key)"
-                  spellcheck="false"
-                  placeholder="Type a value, Enter to keep it"
-                  class="text-[12.5px] text-fg px-2.5 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7 w-full focus:border-accent/70 focus:ring-3 focus:ring-accent-soft"
-                  @vue:mounted="({ el }: any) => el.focus()"
-                  @change="set(f.key, ($event.target as HTMLInputElement).value.trim()); typing[f.key] = false"
-                  @keydown.escape="typing[f.key] = false"
-                  @blur="typing[f.key] = false"
-                >
-                <UiSelect
-                  v-else
-                  :model-value="str(f.key)"
-                  :options="f.free ? [...selectOptions(f), { value: OTHER, label: 'Other…' }] : selectOptions(f)"
-                  @update:model-value="$event === OTHER ? (typing[f.key] = true) : set(f.key, $event)"
+            <UiField v-else-if="f.type === 'textarea'" :label="f.label" :hint="f.hint" stacked>
+              <textarea
+                :value="str(f.key)"
+                :rows="f.rows ?? 6"
+                :placeholder="f.placeholder"
+                spellcheck="false"
+                class="text-[12.5px] text-fg leading-relaxed px-2.5 py-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 w-full resize-y placeholder:text-fg-faint focus:border-accent/70 focus:ring-3 focus:ring-accent-soft"
+                @change="set(f.key, ($event.target as HTMLTextAreaElement).value)"
+              />
+            </UiField>
+
+            <UiField v-else-if="f.type === 'select'" :label="f.label" :hint="optionError[f.key] ? `Couldn't load the list: ${optionError[f.key]}` : f.hint" stacked>
+              <div class="flex gap-1.5 items-center">
+                <div class="flex-1 min-w-0">
+                  <input
+                    v-if="f.free && typing[f.key]"
+                    :value="str(f.key)"
+                    spellcheck="false"
+                    placeholder="Type a value, Enter to keep it"
+                    class="text-[12.5px] text-fg px-2.5 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7 w-full focus:border-accent/70 focus:ring-3 focus:ring-accent-soft"
+                    @vue:mounted="({ el }: any) => el.focus()"
+                    @change="set(f.key, ($event.target as HTMLInputElement).value.trim()); typing[f.key] = false"
+                    @keydown.escape="typing[f.key] = false"
+                    @blur="typing[f.key] = false"
+                  >
+                  <UiSelect
+                    v-else
+                    :model-value="str(f.key)"
+                    :options="f.free ? [...selectOptions(f), { value: OTHER, label: 'Other…' }] : selectOptions(f)"
+                    @update:model-value="$event === OTHER ? (typing[f.key] = true) : set(f.key, $event)"
+                  />
+                </div>
+                <UiIconButton
+                  v-if="!Array.isArray(f.options)"
+                  :icon="loading[f.key] ? 'i-carbon-renew animate-spin' : 'i-carbon-renew'"
+                  label="Refresh the list"
+                  size="sm"
+                  :disabled="loading[f.key]"
+                  @click="loadOptions(f)"
                 />
               </div>
-              <UiIconButton
-                v-if="!Array.isArray(f.options)"
-                :icon="loading[f.key] ? 'i-carbon-renew animate-spin' : 'i-carbon-renew'"
-                label="Refresh the list"
-                size="sm"
-                :disabled="loading[f.key]"
-                @click="loadOptions(f)"
-              />
-            </div>
-          </UiField>
+            </UiField>
 
-          <div v-else-if="f.type === 'button' || f.type === 'file'" class="flex flex-col gap-1.5">
-            <div class="flex gap-3 items-center">
-              <!-- A button that asks first: its own text, then the plugin's question, then it runs. -->
-              <UiConfirmButton
-                v-if="f.type === 'button' && f.confirm"
-                size="sm"
-                :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
-                :confirm-label="f.confirm"
-                :loading="running[f.key]"
-                :disabled="running[f.key]"
-                @confirm="press(f)"
-              >
-                {{ f.text || f.label }}
-              </UiConfirmButton>
-              <UiButton
-                v-else
-                size="sm"
-                :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
-                :icon="f.type === 'file' ? 'i-carbon-document-add' : undefined"
-                :loading="running[f.key]"
-                :disabled="running[f.key]"
-                @click="f.type === 'file' ? pickFiles(f) : press(f)"
-              >
-                {{ f.text || f.label }}
-              </UiButton>
-              <span v-if="f.text && f.label !== f.text" class="text-[12.5px] text-fg-muted">{{ f.label }}</span>
-              <input
-                v-if="f.type === 'file'"
-                :ref="el => { fileInputs[f.key] = el as HTMLInputElement | null }"
-                type="file"
-                class="hidden"
-                :accept="f.accept"
-                :multiple="f.multiple"
-                @change="picked(f, $event)"
-              >
-            </div>
-            <span v-if="result[f.key]" class="text-[12px] leading-snug" :class="result[f.key]!.error ? 'text-danger' : 'text-fg-muted'">{{ result[f.key]!.text }}</span>
-            <span v-else-if="f.hint" class="hint">{{ f.hint }}</span>
-          </div>
-
-          <UiField v-else-if="f.type === 'color'" :label="f.label" :hint="f.hint" stacked>
-            <UiColor
-              :model-value="str(f.key) || null"
-              :swatches="f.swatches"
-              :custom="f.custom !== false"
-              @update:model-value="$event && set(f.key, $event)"
-            />
-          </UiField>
-
-          <UiField v-else-if="f.type === 'number'" :label="f.label" :hint="f.hint">
-            <!-- A field that goes below zero gets a sign button: phone number pads often have no minus. -->
-            <UiSignedInput v-if="(f.min ?? 0) < 0" :key="redraw[f.key] ?? 0" :model-value="num(f.key)" lazy class="w-24" @update:model-value="typed(f, $event)" />
-            <input
-              v-else
-              type="number"
-              :value="num(f.key)"
-              :min="f.min"
-              :max="f.max"
-              :step="f.step ?? 1"
-              class="text-[12.5px] text-fg px-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7 w-24 focus:border-accent/70"
-              @change="typed(f, ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)"
-            >
-          </UiField>
-
-          <UiField v-else :label="f.label" :hint="f.hint" stacked>
-            <UiInput
-              class="w-full"
-              :model-value="str(f.key)"
-              :type="f.type === 'password' && !shown[f.key] ? 'password' : 'text'"
-              :placeholder="f.placeholder"
-              :mono="f.type === 'password'"
-              size="sm"
-              @update:model-value="set(f.key, String($event))"
-            >
-              <template v-if="f.type === 'password'" #suffix>
-                <button
-                  type="button"
-                  class="text-fg-faint mr-1.5 rounded center shrink-0 h-5 w-5 hover:text-fg hover:bg-fg/8"
-                  :aria-label="shown[f.key] ? 'Hide' : 'Show'"
-                  @click="shown[f.key] = !shown[f.key]"
+            <div v-else-if="f.type === 'button' || f.type === 'file'" class="flex flex-col gap-1.5">
+              <div class="flex gap-3 items-center">
+                <!-- A button that asks first: its own text, then the plugin's question, then it runs. -->
+                <UiConfirmButton
+                  v-if="f.type === 'button' && f.confirm"
+                  size="sm"
+                  :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
+                  :confirm-label="f.confirm"
+                  :loading="running[f.key]"
+                  :disabled="running[f.key]"
+                  @confirm="press(f)"
                 >
-                  <span :class="shown[f.key] ? 'i-carbon-view-off' : 'i-carbon-view'" class="text-[13px]" />
-                </button>
-              </template>
-            </UiInput>
-          </UiField>
-        </template>
-      </div>
+                  {{ f.text || f.label }}
+                </UiConfirmButton>
+                <UiButton
+                  v-else
+                  size="sm"
+                  :variant="BUTTON_VARIANT[f.tone ?? 'secondary']"
+                  :icon="f.type === 'file' ? 'i-carbon-document-add' : undefined"
+                  :loading="running[f.key]"
+                  :disabled="running[f.key]"
+                  @click="f.type === 'file' ? pickFiles(f) : press(f)"
+                >
+                  {{ f.text || f.label }}
+                </UiButton>
+                <span v-if="f.text && f.label !== f.text" class="text-[12.5px] text-fg-muted">{{ f.label }}</span>
+                <input
+                  v-if="f.type === 'file'"
+                  :ref="el => { fileInputs[f.key] = el as HTMLInputElement | null }"
+                  type="file"
+                  class="hidden"
+                  :accept="f.accept"
+                  :multiple="f.multiple"
+                  @change="picked(f, $event)"
+                >
+              </div>
+              <span v-if="result[f.key]" class="text-[12px] leading-snug" :class="result[f.key]!.error ? 'text-danger' : 'text-fg-muted'">{{ result[f.key]!.text }}</span>
+              <span v-else-if="f.hint" class="hint">{{ f.hint }}</span>
+            </div>
+
+            <UiField v-else-if="f.type === 'color'" :label="f.label" :hint="f.hint" stacked>
+              <UiColor
+                :model-value="str(f.key) || null"
+                :swatches="f.swatches"
+                :custom="f.custom !== false"
+                @update:model-value="$event && set(f.key, $event)"
+              />
+            </UiField>
+
+            <UiField v-else-if="f.type === 'number'" :label="f.label" :hint="f.hint">
+              <!-- A field that goes below zero gets a sign button: phone number pads often have no minus. -->
+              <UiSignedInput v-if="(f.min ?? 0) < 0" :key="redraw[f.key] ?? 0" :model-value="num(f.key)" lazy class="w-24" @update:model-value="typed(f, $event)" />
+              <input
+                v-else
+                type="number"
+                :value="num(f.key)"
+                :min="f.min"
+                :max="f.max"
+                :step="f.step ?? 1"
+                class="text-[12.5px] text-fg px-2 outline-none border border-edge-strong rounded-[var(--radius-sm)] bg-surface-900 h-7 w-24 focus:border-accent/70"
+                @change="typed(f, ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)"
+              >
+            </UiField>
+
+            <UiField v-else :label="f.label" :hint="f.hint" stacked>
+              <UiInput
+                class="w-full"
+                :model-value="str(f.key)"
+                :type="f.type === 'password' && !shown[f.key] ? 'password' : 'text'"
+                :placeholder="f.placeholder"
+                :mono="f.type === 'password'"
+                size="sm"
+                @update:model-value="set(f.key, String($event))"
+              >
+                <template v-if="f.type === 'password'" #suffix>
+                  <button
+                    type="button"
+                    class="text-fg-faint mr-1.5 rounded center shrink-0 h-5 w-5 hover:text-fg hover:bg-fg/8"
+                    :aria-label="shown[f.key] ? 'Hide' : 'Show'"
+                    @click="shown[f.key] = !shown[f.key]"
+                  >
+                    <span :class="shown[f.key] ? 'i-carbon-view-off' : 'i-carbon-view'" class="text-[13px]" />
+                  </button>
+                </template>
+              </UiInput>
+            </UiField>
+          </template>
+        </div>
+      </component>
     </section>
   </div>
 </template>
