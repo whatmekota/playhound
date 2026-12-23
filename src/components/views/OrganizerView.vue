@@ -6,6 +6,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { useKeptScroll } from '~/composables/useKeptScroll'
 import { toast } from '~/composables/useToast'
 import { useAndroidBack } from '~/lib/android/back'
 import { formatDate, formatSize } from '~/lib/entryInfo'
@@ -324,6 +325,13 @@ function pairWith(p: OrgPair, o: OrgPair) {
 // ─── Detail sheet: video preview and script shapes ───────────────────────────
 const openKey = ref<string | null>(null)
 const openPair = computed(() => organizer.pairs.find(p => p.key === openKey.value) ?? null)
+// Both scrollers keep their place while the view sits behind another. The
+// sheet's is made anew for each row, so it starts again from the top.
+const listScroll = ref<HTMLElement | null>(null)
+const sheetScroll = ref<HTMLElement | null>(null)
+useKeptScroll(listScroll)
+const sheetKept = useKeptScroll(sheetScroll)
+watch(openKey, () => sheetKept.reset())
 const previewUrl = ref<string | null>(null)
 const previews = reactive(new Map<string, { loading: boolean, error?: string, axes?: ParsedAxis[] }>())
 
@@ -466,7 +474,14 @@ async function apply() {
 // ─── Keyboard ────────────────────────────────────────────────────────────────
 // Captured on the document so Esc closes the sheet instead of reaching the
 // shell, where a bare Esc is the panic key.
+// Kept alive behind another view it must not take the key: the sheet it would
+// close is not on screen, and the shell's Esc is the panic key.
+const onScreen = ref(true)
+onActivated(() => (onScreen.value = true))
+onDeactivated(() => (onScreen.value = false))
 function onKey(e: KeyboardEvent) {
+  if (!onScreen.value)
+    return
   if (!openKey.value || reviewOpen.value || (e.target as HTMLElement).closest?.('input, textarea, select'))
     return
   if (e.key === 'Escape') {
@@ -486,9 +501,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
 // own with a Back button, and the phone's Back closes it too (only while this
 // view is on screen: kept alive behind another, Back is not its).
 const compact = useCompactLayout()
-const onScreen = ref(true)
-onActivated(() => (onScreen.value = true))
-onDeactivated(() => (onScreen.value = false))
 useAndroidBack(() => compact.value && !!openPair.value && onScreen.value, () => (openKey.value = null))
 
 const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1].dir !== shown.value[i].dir)
@@ -525,7 +537,8 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
         <UiButton size="md" variant="ghost" icon="i-carbon-video-chat" @click="organizer.useLibraryFolder()">
           Use library folder
         </UiButton>
-        <UiButton size="md" :variant="organizer.hasRoot ? 'secondary' : 'primary'" icon="i-carbon-folder-open" @click="organizer.openFolder()">
+        <!-- With no folder yet the one main button is the one in the middle of the page. -->
+        <UiButton size="md" variant="secondary" icon="i-carbon-folder-open" @click="organizer.openFolder()">
           Open folder
         </UiButton>
       </div>
@@ -571,7 +584,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
           Use library folder
         </UiButton>
         <UiButton variant="primary" icon="i-carbon-folder-open" @click="organizer.openFolder()">
-          Choose folder
+          Open folder
         </UiButton>
       </UiEmpty>
     </div>
@@ -645,7 +658,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
 
       <!-- Table -->
       <div class="border-t border-edge flex flex-1 min-h-0">
-        <div class="scroll-y flex-1 min-w-0">
+        <div ref="listScroll" class="scroll-y flex-1 min-w-0">
           <div class="text-[11px] text-fg-faint tracking-[0.06em] font-semibold px-6 border-b border-edge bg-surface-950/90 flex gap-3 h-9 uppercase items-center top-0 sticky z-2 backdrop-blur">
             <button
               type="button"
@@ -657,7 +670,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
               <span :class="allShownSelected ? 'i-carbon-checkbox-checked-filled' : shownSelected ? 'i-carbon-checkbox-indeterminate-filled' : 'i-carbon-checkbox'" class="block" />
             </button>
             <span class="flex-1">Name</span>
-            <span class="w-28 hidden lg:block">Modified</span>
+            <span class="w-28 hidden lg:block">{{ sort === 'largest' ? 'Size' : 'Modified' }}</span>
             <span class="w-40 hidden xl:block">Files</span>
             <span class="w-24">Status</span>
             <span class="w-16" />
@@ -735,7 +748,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                 </div>
 
                 <span v-tip="`${new Date(p.modified).toLocaleString()} · ${formatSize(p.size)}`" class="text-[11.5px] text-fg-muted num w-28 hidden lg:block">
-                  {{ formatDate(p.modified) }}
+                  {{ sort === 'largest' ? formatSize(p.size) : formatDate(p.modified) }}
                 </span>
 
                 <div class="text-[11.5px] text-fg-muted gap-1.5 w-40 hidden items-center xl:flex">
@@ -766,7 +779,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                     icon="i-carbon-edit"
                     label="Rename"
                     size="xs"
-                    class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    class="reveal"
                     @click.stop="startEdit(p)"
                   />
                 </div>
@@ -777,7 +790,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
 
         <!-- Detail sheet -->
         <Transition name="t-slide-right">
-          <aside v-if="openPair" :key="openPair.key" class="bg-surface-900 flex shrink-0 flex-col" :class="compact ? 'absolute inset-0 z-30' : 'border-l border-edge w-[380px]'">
+          <aside v-if="openPair" class="bg-surface-900 flex shrink-0 flex-col" :class="compact ? 'absolute inset-0 z-30' : 'border-l border-edge w-[380px]'">
             <div class="pr-2 border-b border-edge flex shrink-0 gap-2 h-11 items-center" :class="compact ? 'pl-1' : 'pl-4'">
               <UiButton v-if="compact" size="sm" variant="ghost" icon="i-carbon-arrow-left" @click="openKey = null">
                 Back
@@ -785,136 +798,139 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
               <span class="text-[13px] text-fg font-medium flex-1 truncate">{{ openPair.basename }}</span>
               <UiIconButton v-if="!compact" icon="i-carbon-close" label="Close" kbd="Esc" size="sm" @click="openKey = null" />
             </div>
-            <div class="p-4 scroll-y flex flex-1 flex-col gap-4" :class="compact ? 'pb-8' : 'pb-[240px]'">
-              <video
-                v-if="previewUrl"
-                :src="previewUrl"
-                controls
-                preload="metadata"
-                class="rounded-[var(--radius-md)] bg-black w-full aspect-video"
-              />
-              <div v-else class="text-[12px] text-fg-faint rounded-[var(--radius-md)] bg-surface-800 flex flex-col gap-1 w-full aspect-video items-center justify-center">
-                <span class="i-carbon-video-off text-[22px]" />
-                No video for this script
-              </div>
-
-              <div class="flex flex-col gap-1.5">
-                <span class="eyebrow">Files</span>
-                <div v-if="openPair.video" class="text-[12px] px-2.5 py-2 well flex gap-2 items-start">
-                  <span class="i-carbon-video text-fg-muted mt-0.5 shrink-0" />
-                  <div class="flex flex-col min-w-0">
-                    <span class="text-fg break-all">{{ openPair.video.name }}</span>
-                    <span v-if="plan.get(openPair.key)" class="text-accent-300 break-all">→ {{ plan.get(openPair.key) }}{{ extOf(openPair.video.name) }}</span>
-                  </div>
-                </div>
-
-                <div v-for="s in openPair.scripts" :key="s.relPath" class="text-[12px] px-2.5 py-2 well flex flex-col gap-2">
-                  <div class="flex gap-2 items-start">
-                    <span class="i-carbon-chart-line text-fg-muted mt-0.5 shrink-0" />
-                    <div class="flex flex-1 flex-col min-w-0">
-                      <input
-                        v-if="editingScript === s.relPath"
-                        v-model="scriptDraft"
-                        v-focus-once
-                        aria-label="New script name"
-                        spellcheck="false"
-                        class="text-[12px] text-fg px-2 outline-none border border-accent/70 rounded-[var(--radius-sm)] bg-surface-900 h-6 ring-3 ring-accent-soft"
-                        @blur="commitEditScript(openPair, s)"
-                        @keydown.enter="commitEditScript(openPair, s)"
-                        @keydown.escape.stop="editingScript = null"
-                      >
-                      <span v-else class="text-fg break-all">{{ s.name }}</span>
-                      <span v-if="scriptAfter(openPair, s) && editingScript !== s.relPath" class="text-accent-300 break-all">→ {{ scriptAfter(openPair, s) }}</span>
-                    </div>
-                    <UiIconButton
-                      v-if="editingScript !== s.relPath"
-                      icon="i-carbon-edit"
-                      label="Rename just this script"
-                      size="xs"
-                      @click="startEditScript(s)"
-                    />
-                    <UiIconButton
-                      v-if="editingScript !== s.relPath"
-                      icon="i-carbon-trash-can"
-                      label="Delete just this script"
-                      size="xs"
-                      class="hover:text-danger"
-                      :disabled="!organizer.writable"
-                      @click="askDeleteFile(s)"
-                    />
-                  </div>
-
-                  <p v-if="previews.get(s.relPath)?.loading" class="skeleton rounded h-8" />
-                  <p v-else-if="previews.get(s.relPath)?.error" class="text-[11.5px] text-danger">
-                    {{ previews.get(s.relPath)!.error }}
-                  </p>
-                  <template v-else>
-                    <div v-for="axis in previews.get(s.relPath)?.axes ?? []" :key="axis.channel" class="flex flex-col gap-1">
-                      <div class="text-[11px] text-fg-faint flex gap-2 items-center">
-                        <UiBadge size="xs" tone="accent">
-                          {{ axis.channel }}
-                        </UiBadge>
-                        {{ axis.label }}
-                        <span class="num ml-auto">{{ axis.actions.length.toLocaleString() }} pts · {{ formatTime(axis.duration / 1000) }}</span>
-                      </div>
-                      <svg v-if="axis.actions.length" viewBox="0 0 400 30" preserveAspectRatio="none" class="h-8 w-full">
-                        <polyline :points="tracePoints(axis.actions)" fill="none" stroke="var(--accent)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
-                      </svg>
-                    </div>
-                  </template>
-                </div>
-                <p v-if="!openPair.scripts.length" class="hint px-1">
-                  No script matched. Scripts pair up when their name starts with the video's name.
-                </p>
-
-                <div v-for="s in openPair.subtitles" :key="s.relPath" class="text-[12px] px-2.5 py-2 well flex gap-2 items-start">
-                  <span class="i-carbon-closed-caption text-fg-muted mt-0.5 shrink-0" />
-                  <div class="flex flex-1 flex-col min-w-0">
-                    <span class="text-fg break-all">{{ s.name }}</span>
-                    <span v-if="subtitleAfter(openPair, s)" class="text-accent-300 break-all">→ {{ subtitleAfter(openPair, s) }}</span>
-                  </div>
-                  <UiIconButton icon="i-carbon-trash-can" label="Delete this subtitle file" size="xs" class="hover:text-danger" :disabled="!organizer.writable" @click="askDeleteFile(s)" />
-                </div>
-              </div>
-
-              <!-- A stray script and the videos it could belong to, or the other way round -->
-              <div v-if="partners(openPair).length" class="flex flex-col gap-1.5">
-                <span class="eyebrow">{{ openPair.status === 'script-only' ? 'Pair with a video' : 'Pair with a script' }}</span>
-                <p class="hint px-1">
-                  {{ openPair.status === 'script-only' ? 'Videos in this folder with no script, most alike first. Picking one renames this script after it.' : 'Scripts in this folder with no video, most alike first. Picking one renames it after this video.' }}
-                </p>
-                <button
-                  v-for="o in partners(openPair)"
-                  :key="o.key"
-                  type="button"
-                  class="text-[12px] px-2.5 py-1.5 text-left focusable rounded-[var(--radius-sm)] flex gap-2 transition-colors items-center"
-                  :class="isPairedWith(openPair, o) ? 'bg-accent-soft text-fg' : 'well text-fg-muted hover:text-fg'"
-                  @click="pairWith(openPair, o)"
-                >
-                  <span :class="o.video ? 'i-carbon-video' : 'i-carbon-chart-line'" class="shrink-0" />
-                  <span v-tip="o.basename" class="flex-1 truncate">{{ o.basename }}</span>
-                  <span v-if="isPairedWith(openPair, o)" class="i-carbon-checkmark text-accent-300 shrink-0" />
-                </button>
-              </div>
-
-              <div class="flex gap-2">
-                <!-- flex-1, not block: a full width would push Delete out of the sheet. -->
-                <UiButton v-tip="'Or double-click the name, or press F2'" icon="i-carbon-edit" class="flex-1" @click="startEdit(openPair)">
-                  Rename pair
-                </UiButton>
-                <UiButton v-if="plan.get(openPair.key) || openPair.scripts.some(s => scriptDrafts.has(s.relPath))" variant="ghost" icon="i-carbon-undo" @click="unstage(openPair)">
-                  Undo
-                </UiButton>
-                <UiIconButton
-                  icon="i-carbon-trash-can"
-                  :label="openPair.video ? 'Delete the video and its files' : 'Delete this script'"
-                  size="md"
-                  class="hover:text-danger"
-                  :disabled="!organizer.writable"
-                  @click="askDeletePairs([openPair])"
+            <!-- The sheet slides only as it opens and closes; from one row to the next its content fades. -->
+            <Transition name="t-fade" mode="out-in">
+              <div :key="openPair.key" ref="sheetScroll" class="p-4 scroll-y flex flex-1 flex-col gap-4" :class="compact ? 'pb-8' : 'pb-[240px]'">
+                <video
+                  v-if="previewUrl"
+                  :src="previewUrl"
+                  controls
+                  preload="metadata"
+                  class="rounded-[var(--radius-md)] bg-black w-full aspect-video"
                 />
+                <div v-else class="text-[12px] text-fg-faint rounded-[var(--radius-md)] bg-surface-800 flex flex-col gap-1 w-full aspect-video items-center justify-center">
+                  <span class="i-carbon-video-off text-[22px]" />
+                  No video for this script
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                  <span class="eyebrow">Files</span>
+                  <div v-if="openPair.video" class="text-[12px] px-2.5 py-2 well flex gap-2 items-start">
+                    <span class="i-carbon-video text-fg-muted mt-0.5 shrink-0" />
+                    <div class="flex flex-col min-w-0">
+                      <span class="text-fg break-all">{{ openPair.video.name }}</span>
+                      <span v-if="plan.get(openPair.key)" class="text-accent-300 break-all">→ {{ plan.get(openPair.key) }}{{ extOf(openPair.video.name) }}</span>
+                    </div>
+                  </div>
+
+                  <div v-for="s in openPair.scripts" :key="s.relPath" class="text-[12px] px-2.5 py-2 well flex flex-col gap-2">
+                    <div class="flex gap-2 items-start">
+                      <span class="i-carbon-chart-line text-fg-muted mt-0.5 shrink-0" />
+                      <div class="flex flex-1 flex-col min-w-0">
+                        <input
+                          v-if="editingScript === s.relPath"
+                          v-model="scriptDraft"
+                          v-focus-once
+                          aria-label="New script name"
+                          spellcheck="false"
+                          class="text-[12px] text-fg px-2 outline-none border border-accent/70 rounded-[var(--radius-sm)] bg-surface-900 h-6 ring-3 ring-accent-soft"
+                          @blur="commitEditScript(openPair, s)"
+                          @keydown.enter="commitEditScript(openPair, s)"
+                          @keydown.escape.stop="editingScript = null"
+                        >
+                        <span v-else class="text-fg break-all">{{ s.name }}</span>
+                        <span v-if="scriptAfter(openPair, s) && editingScript !== s.relPath" class="text-accent-300 break-all">→ {{ scriptAfter(openPair, s) }}</span>
+                      </div>
+                      <UiIconButton
+                        v-if="editingScript !== s.relPath"
+                        icon="i-carbon-edit"
+                        label="Rename just this script"
+                        size="xs"
+                        @click="startEditScript(s)"
+                      />
+                      <UiIconButton
+                        v-if="editingScript !== s.relPath"
+                        icon="i-carbon-trash-can"
+                        label="Delete just this script"
+                        size="xs"
+                        class="hover:text-danger"
+                        :disabled="!organizer.writable"
+                        @click="askDeleteFile(s)"
+                      />
+                    </div>
+
+                    <p v-if="previews.get(s.relPath)?.loading" class="skeleton rounded h-8" />
+                    <p v-else-if="previews.get(s.relPath)?.error" class="text-[11.5px] text-danger">
+                      {{ previews.get(s.relPath)!.error }}
+                    </p>
+                    <template v-else>
+                      <div v-for="axis in previews.get(s.relPath)?.axes ?? []" :key="axis.channel" class="flex flex-col gap-1">
+                        <div class="text-[11px] text-fg-faint flex gap-2 items-center">
+                          <UiBadge size="xs" tone="accent">
+                            {{ axis.channel }}
+                          </UiBadge>
+                          {{ axis.label }}
+                          <span class="num ml-auto">{{ axis.actions.length.toLocaleString() }} pts · {{ formatTime(axis.duration / 1000) }}</span>
+                        </div>
+                        <svg v-if="axis.actions.length" viewBox="0 0 400 30" preserveAspectRatio="none" class="h-8 w-full">
+                          <polyline :points="tracePoints(axis.actions)" fill="none" stroke="var(--accent)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+                        </svg>
+                      </div>
+                    </template>
+                  </div>
+                  <p v-if="!openPair.scripts.length" class="hint px-1">
+                    No script matched. Scripts pair up when their name starts with the video's name.
+                  </p>
+
+                  <div v-for="s in openPair.subtitles" :key="s.relPath" class="text-[12px] px-2.5 py-2 well flex gap-2 items-start">
+                    <span class="i-carbon-closed-caption text-fg-muted mt-0.5 shrink-0" />
+                    <div class="flex flex-1 flex-col min-w-0">
+                      <span class="text-fg break-all">{{ s.name }}</span>
+                      <span v-if="subtitleAfter(openPair, s)" class="text-accent-300 break-all">→ {{ subtitleAfter(openPair, s) }}</span>
+                    </div>
+                    <UiIconButton icon="i-carbon-trash-can" label="Delete this subtitle file" size="xs" class="hover:text-danger" :disabled="!organizer.writable" @click="askDeleteFile(s)" />
+                  </div>
+                </div>
+
+                <!-- A stray script and the videos it could belong to, or the other way round -->
+                <div v-if="partners(openPair).length" class="flex flex-col gap-1.5">
+                  <span class="eyebrow">{{ openPair.status === 'script-only' ? 'Pair with a video' : 'Pair with a script' }}</span>
+                  <p class="hint px-1">
+                    {{ openPair.status === 'script-only' ? 'Videos in this folder with no script, most alike first. Picking one renames this script after it.' : 'Scripts in this folder with no video, most alike first. Picking one renames it after this video.' }}
+                  </p>
+                  <button
+                    v-for="o in partners(openPair)"
+                    :key="o.key"
+                    type="button"
+                    class="text-[12px] px-2.5 py-1.5 text-left focusable rounded-[var(--radius-sm)] flex gap-2 transition-colors items-center"
+                    :class="isPairedWith(openPair, o) ? 'bg-accent-soft text-fg' : 'well text-fg-muted hover:text-fg'"
+                    @click="pairWith(openPair, o)"
+                  >
+                    <span :class="o.video ? 'i-carbon-video' : 'i-carbon-chart-line'" class="shrink-0" />
+                    <span v-tip="o.basename" class="flex-1 truncate">{{ o.basename }}</span>
+                    <span v-if="isPairedWith(openPair, o)" class="i-carbon-checkmark text-accent-300 shrink-0" />
+                  </button>
+                </div>
+
+                <div class="flex gap-2">
+                  <!-- flex-1, not block: a full width would push Delete out of the sheet. -->
+                  <UiButton v-tip="'Or double-click the name, or press F2'" icon="i-carbon-edit" class="flex-1" @click="startEdit(openPair)">
+                    Rename pair
+                  </UiButton>
+                  <UiButton v-if="plan.get(openPair.key) || openPair.scripts.some(s => scriptDrafts.has(s.relPath))" variant="ghost" icon="i-carbon-undo" @click="unstage(openPair)">
+                    Undo
+                  </UiButton>
+                  <UiIconButton
+                    icon="i-carbon-trash-can"
+                    :label="openPair.video ? 'Delete the video and its files' : 'Delete this script'"
+                    size="md"
+                    class="hover:text-danger"
+                    :disabled="!organizer.writable"
+                    @click="askDeletePairs([openPair])"
+                  />
+                </div>
               </div>
-            </div>
+            </Transition>
           </aside>
         </Transition>
       </div>

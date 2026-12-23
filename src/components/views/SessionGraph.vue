@@ -2,7 +2,7 @@
 import type { SessionEdge, SessionFinish, SessionLog } from '~/lib/sessionLog'
 import type { ContextColumn, ContextSpan, SessionTrace, Span, TraceRule } from '~/lib/sessionTrace'
 import { useElementSize } from '@vueuse/core'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { contextAt, contextSpans, playSpans, sessionSpan, TRACE_STEP_MS, traceSpans } from '~/lib/sessionTrace'
 import { heatColor } from '~/lib/shareCard'
@@ -22,6 +22,11 @@ import { formatTime } from '~/lib/time'
 const props = defineProps<{
   session: SessionLog
   trace: SessionTrace | null
+  /**
+   * Where the trace stands: still being read, there, never recorded (a session
+   * from before 2.4.8), or unreadable. Left out, it is there or it was never recorded.
+   */
+  state?: 'loading' | 'ready' | 'none' | 'error'
   /** A video's picture, when it is in the library. */
   thumb: (name: string) => string | null
   /** Whether a video can be played (it is in the library). */
@@ -60,6 +65,7 @@ const step = TRACE_STEP_MS / 1000
 // ─── Scales ──────────────────────────────────────────────────────────────────
 
 const tr = computed(() => (props.trace?.t.length ? props.trace : null))
+const traceState = computed(() => props.state ?? (tr.value ? 'ready' : 'none'))
 const hasHeart = computed(() => !!tr.value?.bpm.some(v => v !== null))
 const hasVibe = computed(() => !!tr.value?.vibe?.some(v => v !== null))
 
@@ -269,11 +275,26 @@ function tAt(e: PointerEvent): number | null {
     return null
   return Math.min(span.value, Math.max(0, ((px - INSET) / plotW.value) * span.value))
 }
+// The pointer moves more often than the screen draws: the moment shown follows once a frame.
+let moveFrame = 0
+let moveT: number | null = null
 function onMove(e: PointerEvent) {
   if (e.pointerType === 'touch')
     return
-  hoverT.value = tAt(e)
+  moveT = tAt(e)
+  if (moveFrame)
+    return
+  moveFrame = requestAnimationFrame(() => {
+    moveFrame = 0
+    hoverT.value = moveT
+  })
 }
+function onLeave() {
+  cancelAnimationFrame(moveFrame)
+  moveFrame = 0
+  hoverT.value = null
+}
+onBeforeUnmount(() => cancelAnimationFrame(moveFrame))
 function onClick(e: PointerEvent) {
   const t = tAt(e)
   pinnedT.value = t === null || (pinnedT.value !== null && Math.abs(x(pinnedT.value) - x(t)) < 4) ? null : t
@@ -463,7 +484,7 @@ function fmtElapsed(sec: number) {
             role="img"
             :aria-label="`Session graph, ${fmtElapsed(span)} long`"
             @pointermove="onMove"
-            @pointerleave="hoverT = null"
+            @pointerleave="onLeave"
             @click="onClick"
           >
             <!-- Grid and axes -->
@@ -481,15 +502,17 @@ function fmtElapsed(sec: number) {
               </template>
             </g>
 
-            <text v-if="!tr" :x="width / 2" :y="PLOT_H / 2 - 18" text-anchor="middle" class="text-[12px]" fill="var(--text-faint)">
-              Heart rate and intensity over time are recorded from playhound 2.4.8 on.
+            <text v-if="!tr && traceState !== 'loading'" :x="view / 2" :y="PLOT_H / 2 - 18" text-anchor="middle" class="text-[12px]" fill="var(--text-faint)">
+              {{ traceState === 'error' ? 'Couldn\'t read this session\'s graph.' : 'Heart rate and intensity over time are recorded from playhound 2.4.8 on.' }}
             </text>
 
-            <!-- Lines -->
-            <path v-if="holdPath" :d="holdPath" fill="var(--warn)" opacity="0.22" />
-            <path v-if="pctPath" :d="pctPath" fill="none" stroke="var(--info)" stroke-width="1.75" stroke-linejoin="round" />
-            <path v-if="vibePath" :d="vibePath" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9" />
-            <path v-if="heartPath" :d="heartPath" fill="none" stroke="var(--danger)" stroke-width="1.75" stroke-linejoin="round" />
+            <!-- Lines: they fade in once, as the trace arrives -->
+            <g v-if="tr" class="animate-fade-in">
+              <path v-if="holdPath" :d="holdPath" fill="var(--warn)" opacity="0.22" />
+              <path v-if="pctPath" :d="pctPath" fill="none" stroke="var(--info)" stroke-width="1.75" stroke-linejoin="round" />
+              <path v-if="vibePath" :d="vibePath" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9" />
+              <path v-if="heartPath" :d="heartPath" fill="none" stroke="var(--danger)" stroke-width="1.75" stroke-linejoin="round" />
+            </g>
 
             <!-- Rules that fired, along the top -->
             <rect v-for="m in ruleMarks" :key="`r${m.i}`" :x="m.cx - 3.5" y="1.5" width="7" height="7" rx="1" :transform="`rotate(45 ${m.cx} 5)`" fill="var(--text-muted)" stroke="var(--bg-base)" stroke-width="1" />
@@ -527,6 +550,15 @@ function fmtElapsed(sec: number) {
               </g>
             </g>
           </svg>
+
+          <!-- While the trace is read: a placeholder the size of the plot -->
+          <div
+            v-if="traceState === 'loading'"
+            class="skeleton rounded-[var(--radius-md)] opacity-60 pointer-events-none left-0 top-0 absolute"
+            :style="{ width: `${view}px`, height: `${PLOT_H - 2}px` }"
+            role="status"
+            aria-label="Reading the session's graph"
+          />
 
           <!-- What played: a block per video, with its picture where there is room -->
           <div class="pointer-events-none inset-x-0 absolute" :style="{ top: `${stripY}px`, height: `${STRIP_H}px` }">

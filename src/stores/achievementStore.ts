@@ -1,7 +1,7 @@
 import type { PluginAchievement } from '~/plugins/types'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { toast } from '~/composables/useToast'
+import { toast, useToast } from '~/composables/useToast'
 import { ACHIEVEMENTS, TIER_LABEL } from '~/lib/achievements'
 import { KEYS } from '~/lib/persist'
 import { useUiStore } from './uiStore'
@@ -93,27 +93,61 @@ export const useAchievementStore = defineStore('achievements', () => {
     useUiStore().openView('stats')
   }
 
-  /** Tell the user, one notice per achievement, or one for many at once. */
-  function announce(items: { title: string, description: string, icon?: string, tier: number, from?: string }[]) {
-    if (!items.length)
+  // ─── Telling the user ──────────────────────────────────────────────────
+  // One notice at a time: the next waits until the one showing has gone, so a
+  // busy minute is a short run of them and never a stack. More than three
+  // waiting become one line.
+  interface Earned { title: string, description: string, icon?: string, tier: number, from?: string }
+  interface Notice { message: string, detail: string, icon: string, earned?: Earned }
+  const { toasts } = useToast()
+  const waiting: Notice[] = []
+  /** The notice on screen, by its toast's id. */
+  const showing = ref<number | null>(null)
+  const NOTICE_GAP_MS = 300
+
+  function showNext() {
+    if (showing.value !== null || !waiting.length)
       return
-    if (items.length > 3) {
-      toast.success(`${items.length} achievements earned`, {
-        detail: items.slice(0, 4).map(i => i.title).join(', ') + (items.length > 4 ? '…' : ''),
+    let n = waiting.shift()!
+    const earned = [n, ...waiting].filter(w => w.earned).map(w => w.earned!)
+    if (n.earned && earned.length > 3) {
+      // Fold every single one waiting into one line; the summaries keep their turn.
+      for (let i = waiting.length - 1; i >= 0; i--) {
+        if (waiting[i].earned)
+          waiting.splice(i, 1)
+      }
+      n = {
+        message: `${earned.length} achievements earned`,
+        detail: earned.slice(0, 4).map(i => i.title).join(', ') + (earned.length > 4 ? '…' : ''),
         icon: 'i-carbon-trophy',
-        key: 'achievement',
-        action: { label: 'See', run: openGallery },
-      })
-      return
+      }
     }
+    showing.value = toast.success(n.message, { detail: n.detail, icon: n.icon, action: { label: 'See', run: openGallery } })
+  }
+  watch(() => showing.value !== null && !toasts.some(t => t.id === showing.value), (gone) => {
+    if (!gone)
+      return
+    showing.value = null
+    if (waiting.length)
+      setTimeout(showNext, NOTICE_GAP_MS)
+  })
+
+  function notify(n: Notice) {
+    waiting.push(n)
+    showNext()
+  }
+
+  /** Tell the user about each of these, in turn. */
+  function announce(items: Earned[]) {
     for (const i of items) {
-      toast.success(`${i.from ? `${i.from}: ` : ''}${i.title}`, {
+      waiting.push({
+        message: `${i.from ? `${i.from}: ` : ''}${i.title}`,
         detail: `${TIER_LABEL[i.tier as 1 | 2 | 3 | 4] ?? 'Bronze'} achievement · ${i.description}`,
         icon: i.icon?.startsWith('i-') ? i.icon : 'i-carbon-trophy',
-        key: `achievement-${i.from ?? ''}${i.title}`,
-        action: { label: 'See', run: openGallery },
+        earned: i,
       })
     }
+    showNext()
   }
 
   /**
@@ -128,11 +162,10 @@ export const useAchievementStore = defineStore('achievements', () => {
     if (!saved.value.seeded) {
       saved.value.seeded = true
       if (fresh.length) {
-        toast.success(`You've already earned ${fresh.length} achievement${fresh.length === 1 ? '' : 's'}`, {
+        notify({
+          message: `You've already earned ${fresh.length} achievement${fresh.length === 1 ? '' : 's'}`,
           detail: 'From what you have done in playhound so far. There are many more.',
           icon: 'i-carbon-trophy',
-          key: 'achievement',
-          action: { label: 'See', run: openGallery },
         })
       }
       return
@@ -143,10 +176,9 @@ export const useAchievementStore = defineStore('achievements', () => {
   // ─── Plugins' own ──────────────────────────────────────────────────────
   // A plugin earns several at once (a ×10 pull, catching up at start): the
   // notices of one moment go out together, so a burst is one line, not ten.
-  type Notice = Parameters<typeof announce>[0][number]
-  let pending: Notice[] = []
+  let pending: Earned[] = []
   let flushTimer: ReturnType<typeof setTimeout> | undefined
-  function noticeLater(n: Notice) {
+  function noticeLater(n: Earned) {
     pending.push(n)
     clearTimeout(flushTimer)
     flushTimer = setTimeout(() => {
@@ -182,11 +214,10 @@ export const useAchievementStore = defineStore('achievements', () => {
         const c = catchingUp.get(pluginId)
         catchingUp.delete(pluginId)
         if (c?.count) {
-          toast.success(`${r.name}: ${c.count} achievement${c.count === 1 ? '' : 's'} already earned`, {
+          notify({
+            message: `${r.name}: ${c.count} achievement${c.count === 1 ? '' : 's'} already earned`,
             detail: 'From what you had done with it so far.',
             icon: 'i-carbon-trophy',
-            key: `achievement-${pluginId}`,
-            action: { label: 'See', run: openGallery },
           })
         }
       }, CATCH_UP_MS)

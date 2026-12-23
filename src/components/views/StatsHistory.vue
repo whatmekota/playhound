@@ -43,7 +43,8 @@ const library = useLibraryStore()
 const playback = usePlaybackStore()
 
 const now = ref(Date.now())
-useIntervalFn(() => (now.value = Date.now()), 15_000)
+// Often while a session runs (its length and "running" follow), now and then otherwise (the day turning over).
+useIntervalFn(() => (now.value = Date.now()), () => (stats.live ? 15_000 : 5 * 60_000))
 
 const sessions = computed(() => stats.history.sessions)
 const links = computed(() => stats.history.links ?? [])
@@ -85,7 +86,13 @@ function moveMonth(by: number) {
   shown.value = { y: Math.floor(i / 12), m: i % 12 }
 }
 const monthTitle = computed(() => new Date(shown.value.y, shown.value.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))
-const weeks = computed(() => monthWeeks(shown.value.y, shown.value.m, weekStart))
+/** Always six rows, the last ones empty in a short month, so the card keeps its height from month to month. */
+const weeks = computed(() => {
+  const w = monthWeeks(shown.value.y, shown.value.m, weekStart)
+  while (w.length < 6)
+    w.push(Array.from({ length: 7 }, () => null))
+  return w
+})
 
 const monthSums = computed(() => weeks.value.flat().filter((c): c is MonthCell => !!c).map(c => summaries.value.get(c.key)).filter(d => !!d))
 const monthLongest = computed(() => Math.max(0, ...monthSums.value.map(d => d.longest)))
@@ -164,25 +171,37 @@ const dayToys = computed(() => {
 // ─── The session picked ──────────────────────────────────────────────────────
 
 const trace = shallowRef<SessionTrace | null>(null)
+/** Where the trace stands, so the graph can tell "being read" and "couldn't be read" from "never recorded". */
+const traceState = ref<'loading' | 'ready' | 'none' | 'error'>('none')
 let loadSeq = 0
 watch([() => session.value?.start, liveTrace], async ([start]) => {
   const seq = ++loadSeq
   if (start === undefined) {
     trace.value = null
+    traceState.value = 'none'
     return
   }
   const live = liveTrace.value
   if (live && live.start === start) {
     // A new object each sample, so the graph follows: the columns themselves are shared.
     trace.value = { ...live }
+    traceState.value = 'ready'
     return
   }
   if (trace.value?.start === start)
     return
   trace.value = null
-  const got = normaliseTrace(await traceDb.get(start).catch(() => null))
-  if (seq === loadSeq)
-    trace.value = got
+  traceState.value = 'loading'
+  let failed = false
+  const raw = await traceDb.get(start).catch(() => {
+    failed = true
+    return null
+  })
+  if (seq !== loadSeq)
+    return
+  const got = normaliseTrace(raw)
+  trace.value = got
+  traceState.value = got ? 'ready' : failed ? 'error' : 'none'
 }, { immediate: true })
 
 const running = computed(() => !!session.value && stats.sessionStartedAt(now.value) === session.value.start)
@@ -259,7 +278,8 @@ const usageRows = computed<UsageRow[]>(() => {
   return rows
 })
 
-const entryFor = (name: string) => library.videos.find(v => v.name === name) ?? null
+const libraryByName = computed(() => new Map(library.videos.map(v => [v.name, v])))
+const entryFor = (name: string) => libraryByName.value.get(name) ?? null
 const thumb = (name: string) => entryFor(name)?.thumbnailUrl ?? null
 const canPlay = (name: string) => !!entryFor(name)
 function play(name: string, at = 0) {
@@ -384,7 +404,7 @@ function deleteSession() {
     icon="i-carbon-calendar"
     title="No sessions yet"
     description="Each session shows up here on its day: heart rate and intensity over time, its edges and finishes, and what played."
-    class="mt-12"
+    class="mt-[18vh]"
   >
     <UiButton variant="ghost" size="sm" icon="i-carbon-add" @click="openAdd()">
       Add a finish
@@ -396,21 +416,22 @@ function deleteSession() {
       <div class="flex flex-col gap-3 w-full md:max-w-[360px]">
         <div class="flex gap-2 items-center">
           <UiIconButton icon="i-carbon-chevron-left" label="Month before" size="sm" :disabled="shownIndex <= Math.min(firstMonth, thisMonth)" @click="moveMonth(-1)" />
-          <h2 id="hist-month" class="text-[15px] text-fg font-semibold text-center flex-1 capitalize">
+          <h2 id="hist-month" class="text-[14px] text-fg font-semibold text-center flex-1 capitalize">
             {{ monthTitle }}
           </h2>
           <UiIconButton icon="i-carbon-chevron-right" label="Month after" size="sm" :disabled="shownIndex >= thisMonth" @click="moveMonth(1)" />
         </div>
-        <div class="gap-1.5 grid grid-cols-7" :aria-label="monthTitle">
+        <!-- A new month fades in where the last one was -->
+        <div :key="`${shown.y}-${shown.m}`" class="gap-1.5 grid grid-cols-7 animate-fade-in" :aria-label="monthTitle">
           <span v-for="w in weekdays" :key="w" class="text-[10.5px] text-fg-faint text-center" aria-hidden="true">{{ w }}</span>
           <template v-for="(week, wi) in cells" :key="wi">
             <template v-for="(c, di) in week" :key="`${wi}-${di}`">
-              <span v-if="!c" aria-hidden="true" />
+              <span v-if="!c" class="aspect-square" aria-hidden="true" />
               <button
                 v-else
                 v-tip="c.label"
                 type="button"
-                class="day-cell border rounded-[var(--radius-sm)] aspect-square transition-transform duration-150 relative overflow-hidden"
+                class="day-cell border rounded-[var(--radius-sm)] aspect-square transition-transform relative overflow-hidden duration-150"
                 :class="[
                   c.level ? 'border-transparent cursor-pointer hover:scale-105' : 'border-edge cursor-default',
                   c.future ? 'opacity-35' : '',
@@ -426,11 +447,11 @@ function deleteSession() {
                 <span v-if="c.level" class="bg-accent inset-0 absolute" :style="{ opacity: SHADE[c.level] }" />
                 <span
                   class="text-[10.5px] leading-none num left-1 top-1 absolute"
-                  :class="[c.level >= 3 ? 'text-white' : c.cell.key === todayKey ? 'text-accent font-bold' : 'text-fg-muted', c.cell.key === todayKey ? 'underline underline-offset-2' : '']"
+                  :class="[c.level >= 3 ? 'text-accent-contrast' : c.cell.key === todayKey ? 'text-accent font-bold' : 'text-fg-muted', c.cell.key === todayKey ? 'underline underline-offset-2' : '']"
                 >{{ c.cell.day }}</span>
-                <span v-if="c.note" class="i-carbon-notebook text-[9px] right-0.5 top-0.5 absolute" :class="c.level >= 3 ? 'text-white' : 'text-fg-muted'" />
+                <span v-if="c.note" class="i-carbon-notebook text-[9px] right-0.5 top-0.5 absolute" :class="c.level >= 3 ? 'text-accent-contrast' : 'text-fg-muted'" />
                 <span v-if="c.marks.length" class="flex gap-px bottom-0.5 right-0.5 absolute">
-                  <span v-for="m in c.marks" :key="m" class="text-[10px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]" :class="[MARKS[m].icon, c.level >= 3 ? 'text-white' : MARKS[m].cls]" />
+                  <span v-for="m in c.marks" :key="m" class="text-[10px]" :class="[MARKS[m].icon, c.level >= 3 ? 'text-accent-contrast' : `${MARKS[m].cls} drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]`]" />
                 </span>
               </button>
             </template>
@@ -481,7 +502,7 @@ function deleteSession() {
     <section v-if="session" class="card flex flex-col gap-4" :class="compact ? 'p-3' : 'p-4'" aria-labelledby="hist-day">
       <header class="flex flex-wrap gap-x-4 gap-y-2 items-start">
         <div class="flex-1 min-w-0">
-          <h2 id="hist-day" class="text-[15px] text-fg font-semibold">
+          <h2 id="hist-day" class="text-[14px] text-fg font-semibold">
             {{ dayTitle }}
           </h2>
           <p v-if="daySum" class="hint">
@@ -529,7 +550,7 @@ function deleteSession() {
         </p>
       </div>
       <div v-else :class="compact ? '-mx-2' : ''">
-        <SessionGraph :session="session" :trace="trace" :thumb="thumb" :can-play="canPlay" @play="play" />
+        <SessionGraph :session="session" :trace="trace" :state="running && !trace?.t.length ? 'loading' : traceState" :thumb="thumb" :can-play="canPlay" @play="play" />
       </div>
 
       <div v-if="!session.manual" class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
@@ -615,7 +636,7 @@ function deleteSession() {
               icon="i-carbon-play-filled-alt"
               :label="`Play ${stripExt(v.name)}`"
               size="xs"
-              class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+              class="reveal"
               @click="play(v.name)"
             />
           </li>

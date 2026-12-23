@@ -20,8 +20,8 @@ export interface ContextSnapshot {
   clips: string | null
   slideshow: boolean
   wall: boolean
-  /** The stroke generator running (no script): its source, and the mood with "Let playhound move it". */
-  motion: { source: string, direct: boolean, mood: string | null } | null
+  /** The stroke generator running (no script): its source, and the mood with "Let playhound move it" (its label, and its id for the achievements). */
+  motion: { source: string, direct: boolean, mood: string | null, moodId?: string | null } | null
   /** Something playing in the player. */
   playing: 'video' | 'audio' | null
   binaural: boolean
@@ -32,8 +32,8 @@ export interface ContextSnapshot {
   /** Plugins reshaping the stroke (a motion filter), by name. */
   filters: string[]
   heart: { connected: boolean, steer: 'off' | 'calm' | 'push', guard: boolean }
-  /** Vibrators connected: what each follows (labels), and what an edge does to them; null with none. */
-  vibe: { sources: string[], edge: 'follow' | 'keep' | 'rise' | null } | null
+  /** Vibrators connected: what each follows (labels), whether a toy has motor harmony on, and what an edge does to them; null with none. */
+  vibe: { sources: string[], edge: 'follow' | 'keep' | 'rise' | null, harmony?: boolean } | null
 }
 
 const MOTION_LABEL: Record<string, string> = {
@@ -113,8 +113,35 @@ export function describeContext(x: ContextSnapshot): TraceContext {
   const vmode: string[] = []
   if (x.vibe) {
     vmode.push(...new Set(x.vibe.sources.filter(Boolean)))
+    if (x.vibe.harmony)
+      vmode.push('Motor harmony')
     if (x.vibe.edge)
       vmode.push(EDGE_VIBE_LABEL[x.vibe.edge])
   }
   return { act, fx, mod: [...new Set(mod)], steer, vmode }
+}
+
+/**
+ * What the achievements count time for, out of the same snapshot: 'kerfus',
+ * 'kerfus-cyd', 'mod', 'steer', 'mood:<id>'. Only while something plays or
+ * the stroke generator runs, so Kerfus left open with nothing going on counts
+ * nothing. useSessionContext adds a sample's worth of seconds to each.
+ */
+export function contextMoments(x: ContextSnapshot): string[] {
+  if (!x.playing && !x.motion)
+    return []
+  const out: string[] = []
+  if (x.kerfus.floating || x.kerfus.window || x.kerfus.cyd)
+    out.push('kerfus')
+  if (x.kerfus.cyd)
+    out.push('kerfus-cyd')
+  // A timing offset is a fix, not a change to the strokes.
+  if (x.filters.length || x.tweaks.some(t => t.labels.some(l => !isOffset(l))))
+    out.push('mod')
+  if (x.heart.connected && x.heart.steer !== 'off')
+    out.push('steer')
+  // A programme's own arc is the programme, not a mood picked.
+  if (x.motion?.source === 'session' && x.motion.moodId && !x.programme)
+    out.push(`mood:${x.motion.moodId}`)
+  return out
 }

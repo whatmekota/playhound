@@ -7,6 +7,7 @@ import ThanksNudge from '~/components/thanks/ThanksNudge.vue'
 import UiTabs from '~/components/ui/UiTabs.vue'
 import { currentAchievementFacts } from '~/composables/useAchievements'
 import { useAutoDirector } from '~/composables/useAutoDirector'
+import { useCompactLayout } from '~/composables/useCompactLayout'
 import { ACHIEVEMENTS } from '~/lib/achievements'
 import { buildInsights } from '~/lib/insights'
 import { intensityBand } from '~/lib/scriptIntensity'
@@ -41,9 +42,11 @@ const AXIS_H = 20
 // The running session is only written to the totals when it ends, so tick a
 // clock while one is live and fold it in, or "today" lags behind reality.
 const now = ref(Date.now())
-useIntervalFn(() => (now.value = Date.now()), 15_000)
+// Now and then with nothing playing: the insights are rebuilt from it, and only the day turning over changes them.
+useIntervalFn(() => (now.value = Date.now()), () => (stats.live ? 15_000 : 5 * 60_000))
 const liveMs = computed(() => (stats.live ? Math.max(0, now.value - stats.live.since) : 0))
 
+const compact = useCompactLayout()
 const all = computed(() => stats.allStats())
 const hasAny = computed(() => all.value.length > 0 || Object.keys(stats.daily).length > 0)
 
@@ -224,7 +227,7 @@ const top = computed(() =>
 const topMax = computed(() => top.value[0]?.v ?? 1)
 const fmtMetric = (v: number) => (metric.value === 'time' ? fmtDur(v) : String(v))
 
-const entryFor = (name: string) => library.videos.find(v => v.name === name) ?? null
+const entryFor = (name: string) => libraryByName.value.get(name) ?? null
 function play(name: string) {
   const e = entryFor(name)
   if (e)
@@ -255,48 +258,52 @@ function fmtDay(ts: number, long = false) {
 <template>
   <div class="bg-surface-950 flex flex-col h-full min-h-0">
     <!-- Header -->
-    <header class="px-6 pb-4 pt-5 border-b border-edge flex shrink-0 gap-4 items-end">
-      <div class="flex-1 min-w-0">
-        <h1 class="h-view">
-          Stats
-        </h1>
-        <p class="text-[12.5px] text-fg-muted mt-0.5">
-          What you have watched, how long, and when. Kept in this browser only.
-        </p>
+    <!-- As wide as the cards under it, and its rule is the tabs' own. On a phone the tabs take a row of their own. -->
+    <header class="border-b border-edge shrink-0">
+      <div class="mx-auto flex max-w-[1120px] items-end" :class="compact ? 'px-4 pt-3 flex-wrap gap-x-3 gap-y-1' : 'px-6 pt-5 gap-4'">
+        <div class="flex-1 min-w-0" :class="compact ? 'pb-1' : 'pb-4'">
+          <h1 class="h-view">
+            Stats
+          </h1>
+          <p v-if="!compact" class="text-[12.5px] text-fg-muted mt-0.5">
+            What you have watched, how long, and when. Kept in this browser only.
+          </p>
+        </div>
+        <UiTabs v-model="achievements.statsTab" :tabs="tabs" class="-mb-px" :class="compact ? 'order-last w-full overflow-x-auto' : ''" />
+        <UiBadge v-if="stats.live" tone="ok" dot pulse :class="compact ? 'mb-2' : 'mb-3'">
+          Recording
+        </UiBadge>
+        <UiButton v-if="hasAny && achievements.statsTab === 'overview'" variant="ghost" icon="i-carbon-trash-can" :size="compact ? 'sm' : undefined" :class="compact ? 'mb-1' : 'mb-2'" @click="confirmClear = true">
+          Clear
+        </UiButton>
       </div>
-      <UiTabs v-model="achievements.statsTab" :tabs="tabs" />
-      <UiBadge v-if="stats.live" tone="ok" dot pulse>
-        Recording
-      </UiBadge>
-      <UiButton v-if="hasAny && achievements.statsTab === 'overview'" variant="ghost" icon="i-carbon-trash-can" @click="confirmClear = true">
-        Clear
-      </UiButton>
     </header>
 
     <!-- Never sideways: on a phone a page wider than the screen slides under the finger (the layout below keeps to the width; this keeps it so) -->
     <div v-if="achievements.statsTab === 'achievements'" class="scroll-y flex-1 overflow-x-hidden">
-      <div class="mx-auto px-6 pb-[240px] pt-5 max-w-[1120px] animate-rise">
+      <div class="mx-auto max-w-[1120px] animate-rise" :class="compact ? 'px-4 pb-8 pt-3' : 'px-6 pb-[240px] pt-5'">
         <AchievementsGallery :facts="achFacts" />
       </div>
     </div>
     <div v-else-if="achievements.statsTab === 'history'" class="scroll-y flex-1 overflow-x-hidden">
-      <div class="mx-auto px-6 pb-[240px] pt-5 max-w-[1120px] animate-rise">
+      <!-- On a phone History pulls its own cards out to the edges, so the sides stay as they are. -->
+      <div class="mx-auto px-6 max-w-[1120px] animate-rise" :class="compact ? 'pb-8 pt-3' : 'pb-[240px] pt-5'">
         <StatsHistory />
       </div>
     </div>
     <div v-else class="scroll-y flex-1 overflow-x-hidden">
-      <UiEmpty
-        v-if="!hasAny"
-        size="lg"
-        icon="i-carbon-chart-bar"
-        title="Nothing recorded yet"
-        description="Play something and it shows up here: time watched per day, your most played videos and when you finish."
-        class="mt-12"
-      />
+      <div v-if="!hasAny" class="center h-full">
+        <UiEmpty
+          size="lg"
+          icon="i-carbon-chart-bar"
+          title="Nothing recorded yet"
+          description="Play something and it shows up here: time watched per day, your most played videos and when you finish."
+        />
+      </div>
 
-      <div v-else class="mx-auto px-6 pb-[240px] pt-5 flex flex-col gap-4 max-w-[1120px] animate-rise">
-        <!-- Headline tiles -->
-        <div class="gap-3 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
+      <div v-else class="mx-auto flex flex-col max-w-[1120px] animate-rise" :class="compact ? 'px-4 pb-8 pt-3 gap-3' : 'px-6 pb-[240px] pt-5 gap-4'">
+        <!-- Headline tiles: two, three or six across, so the six never leave one alone on a row -->
+        <div class="gap-3 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <div class="p-4 card">
             <UiStat label="Time watched" :value="fmtDur(totalMs)" size="lg" tone="accent" />
           </div>
@@ -316,11 +323,6 @@ function fmtDay(ts: number, long = false) {
             <UiStat label="Day streak" :value="streak" :unit="streak === 1 ? 'day' : 'days'" size="lg" hint="Consecutive days with something watched" />
           </div>
         </div>
-
-        <!-- Now and then: a script that clearly worked for you, and a way to thank whoever made it -->
-        <ThanksNudge />
-
-        <StatsInsights :report="insights" />
 
         <!-- Per day -->
         <section class="p-4 card flex flex-col gap-3">
@@ -392,6 +394,11 @@ function fmtDay(ts: number, long = false) {
           </p>
         </section>
 
+        <!-- Now and then: a script that clearly worked for you, and a way to thank whoever made it -->
+        <ThanksNudge />
+
+        <StatsInsights :report="insights" />
+
         <!-- Columns that can shrink: the charts draw at the width they measure, so a column that only grows would keep a wide chart wide (sideways scrolling on a phone after a turn) -->
         <div class="gap-4 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[repeat(2,minmax(0,1fr))]">
           <!-- Top videos -->
@@ -431,7 +438,7 @@ function fmtDay(ts: number, long = false) {
                     <span class="text-[12px] text-fg-muted num shrink-0">{{ fmtMetric(x.v) }}</span>
                   </div>
                   <div class="rounded-full bg-fg/6 h-1 overflow-hidden">
-                    <div class="rounded-full bg-accent h-full transition-[width] duration-500 ease-[var(--ease-out)]" :style="{ width: `${(x.v / topMax) * 100}%` }" />
+                    <div class="rounded-full bg-accent h-full transition-[width] ease-[var(--ease-out)] duration-500" :style="{ width: `${(x.v / topMax) * 100}%` }" />
                   </div>
                 </div>
               </li>
@@ -508,7 +515,7 @@ function fmtDay(ts: number, long = false) {
                   icon="i-carbon-play-filled-alt"
                   label="Play"
                   size="xs"
-                  class="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                  class="reveal"
                   @click="play(s.videoName)"
                 />
               </li>

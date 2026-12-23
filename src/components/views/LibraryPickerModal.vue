@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { VideoEntry } from '~/stores/libraryStore'
+import { refDebounced } from '@vueuse/core'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
@@ -37,6 +38,8 @@ const ui = useUiStore()
 const compact = useCompactLayout()
 
 const query = ref('')
+/** What the list is filtered by: the typing, once it pauses. */
+const searched = refDebounced(query, 120)
 const source = ref('all')
 /** In the order they were tapped. */
 const picked = shallowRef<Set<VideoEntry>>(new Set())
@@ -79,11 +82,11 @@ const list = computed(() => {
     const names = new Set(pl?.entries.map(e => e.videoName))
     l = l.filter(v => names.has(v.name))
   }
-  const q = query.value.trim().toLowerCase()
+  const q = searched.value.trim().toLowerCase()
   return q ? l.filter(v => matchesQuery(v, q)) : l
 })
 
-watch([query, source], () => {
+watch([searched, source], () => {
   limit.value = PAGE
 })
 const shown = computed(() => list.value.slice(0, limit.value))
