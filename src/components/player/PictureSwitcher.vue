@@ -74,7 +74,7 @@ function pick(v: VideoPicture) {
         >
           <span :class="o.icon" class="text-[16px] shrink-0" />
           <span class="text-left flex-1">{{ o.label }}</span>
-          <span v-if="picture.choice.value === o.value" class="i-carbon-checkmark text-[14px] text-accent-300" />
+          <span v-if="picture.choice.value === o.value" class="i-carbon-checkmark text-[14px] text-onvideo-accent" />
         </button>
       </div>
     </Transition>
