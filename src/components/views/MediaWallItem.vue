@@ -195,10 +195,10 @@ const typeIcon = computed(() => props.item.type === 'youtube'
       <!-- A library video kept from last time, until the library has been read. -->
       <div
         v-if="item.type !== 'youtube' && !item.src"
-        class="text-white/60 p-3 text-center bg-surface-900 flex flex-col gap-1.5 h-full w-full pointer-events-none items-center justify-center"
+        class="text-fg-muted p-3 text-center bg-surface-900 flex flex-col gap-1.5 h-full w-full pointer-events-none items-center justify-center"
       >
         <span class="i-carbon-video-chat text-[20px]" />
-        <span class="text-[11.5px] text-white/80 max-w-full truncate">{{ item.label }}</span>
+        <span class="text-[11.5px] text-fg max-w-full truncate">{{ item.label }}</span>
         <span class="text-[11px]">Not in your library right now</span>
       </div>
       <img
