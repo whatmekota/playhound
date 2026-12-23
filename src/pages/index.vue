@@ -799,7 +799,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <Transition name="t-fade">
       <div
         v-if="ui.dragging"
-        class="p-6 bg-black/50 pointer-events-none inset-0 fixed z-[800] backdrop-blur-sm"
+        class="ui-backdrop p-6 pointer-events-none inset-0 fixed z-[800]"
       >
         <div class="border-2 border-accent/60 rounded-[var(--radius-xl)] border-dashed bg-accent-soft flex flex-col gap-3 h-full w-full animate-scale-in items-center justify-center">
           <div class="text-accent-300 rounded-[var(--radius-lg)] bg-surface-850 center h-16 w-16 shadow-[var(--shadow-lg)]">
