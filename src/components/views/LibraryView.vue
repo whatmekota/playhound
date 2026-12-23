@@ -5,6 +5,7 @@ import { useLocalStorage, watchDebounced } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { bulkInfoFor } from '~/components/library/bulkInfo'
 import CardScrub from '~/components/library/CardScrub.vue'
+import { CARD_SHOW_ROWS, cardHasDetails, cardInfoHeight, listRowHeight, NARROW_CARD, useCardShow } from '~/components/library/cardShow'
 import CardTags from '~/components/library/CardTags.vue'
 import CodecNote from '~/components/library/CodecNote.vue'
 import DeleteEntriesModal from '~/components/library/DeleteEntriesModal.vue'
@@ -14,6 +15,7 @@ import FilterChips from '~/components/library/FilterChips.vue'
 import IntensityMeter from '~/components/library/IntensityMeter.vue'
 import NewPlaylistModal from '~/components/library/NewPlaylistModal.vue'
 import RenameEntryModal from '~/components/library/RenameEntryModal.vue'
+import SortChip from '~/components/library/SortChip.vue'
 import TagPill from '~/components/library/TagPill.vue'
 import TagsModal from '~/components/library/TagsModal.vue'
 import { vThumbFade } from '~/components/library/thumbFade'
@@ -35,7 +37,9 @@ import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
+import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
+import { motionReduced } from '~/composables/useMotionLevel'
 import { toast } from '~/composables/useToast'
 import { effectiveMeta, formatDate, formatSize, plural, scriptBadge } from '~/lib/entryInfo'
 import { KEYS } from '~/lib/persist'
@@ -70,6 +74,8 @@ const cardSize = useLocalStorage(KEYS.libraryCard.key, 220)
 const compact = useCompactLayout()
 const PHONE_CARD = 140
 const cardMin = computed(() => compact.value ? PHONE_CARD : cardSize.value)
+/** What a card shows (the menu beside the size slider); the row heights below follow it. */
+const show = useCardShow()
 
 // ─── Search, filters, sort (the same machinery as the drawer panel) ───────────
 const lq = useLibraryQueryState(() => library.videos)
@@ -275,18 +281,10 @@ const folderMenu = computed<MenuItem[]>(() => [
 // ─── Windowed grid / list ─────────────────────────────────────────────────────
 const gap = computed(() => compact.value ? 10 : 16)
 const rowGap = computed(() => compact.value ? 12 : 22)
-const INFO_H = 46
-/**
- * A card narrower than this (a phone's two a row, the smallest desktop
- * size) gives its tags a line of their own, under the size and creator,
- * instead of squeezing all three into one.
- */
-const NARROW_CARD = 200
-const TAG_LINE_H = 20
-const LIST_ROW_H = 48
+const listRowH = computed(() => listRowHeight(show.value))
 
 const cardWidth = (w: number, n: number) => (w - gap.value * (n - 1)) / n
-const infoH = (cardW: number) => cardW < NARROW_CARD ? INFO_H + TAG_LINE_H : INFO_H
+const infoH = (cardW: number) => cardInfoHeight(cardW, show.value)
 
 const win = useWindowedRows({
   scroller,
@@ -294,7 +292,7 @@ const win = useWindowedRows({
   cols: w => viewMode.value === 'list' ? 1 : Math.max(1, Math.floor((w + gap.value) / (cardMin.value + gap.value))),
   rowH: (w, n) => {
     if (viewMode.value === 'list')
-      return LIST_ROW_H
+      return listRowH.value
     const cw = cardWidth(w, n)
     return Math.round(cw * 9 / 16 + infoH(cw) + rowGap.value)
   },
@@ -314,7 +312,10 @@ watch([win.width, totalH, viewMode], () => {
 const narrowCards = computed(() => cardW.value < NARROW_CARD)
 
 // A new search or sort starts at the top.
-watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => win.scrollToTop(), { deep: true })
+watch(() => [lq.query, lq.filters, lq.bands, lq.tags, lq.creators, lq.sort], () => {
+  win.scrollToTop()
+  fadeList()
+}, { deep: true })
 
 const currentIndex = computed(() => currentName.value ? results.value.findIndex(v => v.name === currentName.value) : -1)
 
@@ -388,7 +389,39 @@ onDeactivated(() => {
 // ─── Helpers for the template ─────────────────────────────────────────────────
 function subline(entry: VideoEntry) {
   const m = effectiveMeta(entry)
-  return [entry.remote ? `From ${entry.remote.label}` : formatSize(entry.file.size), m.creator].filter(Boolean).join(' · ')
+  return [
+    show.value.size && (entry.remote ? `From ${entry.remote.label}` : formatSize(entry.file.size)),
+    show.value.creator && m.creator,
+  ].filter(Boolean).join(' · ')
+}
+
+/** Whether any of the line under a card's name is on (as cardInfoHeight has it). */
+const cardDetails = computed(() => cardHasDetails(cardW.value, show.value))
+
+/** The video just starred by hand: its star pops once (not every starred card that scrolls in). */
+const justStarred = ref<string | null>(null)
+function star(entry: VideoEntry) {
+  library.toggleStar(entry)
+  justStarred.value = entry.starred ? entry.name : null
+}
+
+/**
+ * A new result or the other layout fades in as one piece: the list's body,
+ * never the cards one by one.
+ */
+const listBody = ref<HTMLElement | null>(null)
+function fadeList() {
+  if (!motionReduced.value)
+    listBody.value?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+}
+watch(viewMode, fadeList, { flush: 'post' })
+
+/** Played and finished, for a card's mark; nothing for a video never played, so new ones stay clean. */
+function playedMark(entry: VideoEntry) {
+  return show.value.played ? lq.playsOf(entry.name) : undefined
+}
+function playedTip(m: { plays: number, finishes: number }) {
+  return [m.plays ? `Played ${plural(m.plays, 'time')}` : '', m.finishes ? `finished ${plural(m.finishes, 'time')}` : ''].filter(Boolean).join(', ').replace(/^f/, 'F')
 }
 
 const sweepPct = computed(() => scripts.sweepTotal ? scripts.sweepDone / scripts.sweepTotal : 0)
@@ -577,12 +610,29 @@ function onBackgroundClick(e: MouseEvent) {
           @click="win.scrollToIndex(currentIndex)"
         />
 
+        <!-- On a narrow window the sort moves up here, and the chips keep the row below to themselves -->
+        <span class="sort-narrow shrink-0"><SortChip :lq="lq" /></span>
+
         <!-- The list has no card size, but the slider keeps its place, so nothing beside it jumps -->
         <div v-tip="viewMode === 'grid' ? 'Card size' : 'Card size, for the grid'" class="text-fg-faint flex shrink-0 gap-1.5 w-28 items-center">
           <span class="i-carbon-zoom-out text-[13px] shrink-0" :class="viewMode === 'grid' ? '' : 'opacity-45'" />
           <UiSlider v-model="cardSize" :min="160" :max="380" :step="10" hide-value :disabled="viewMode !== 'grid'" class="flex-1" />
           <span class="i-carbon-zoom-in text-[13px] shrink-0" :class="viewMode === 'grid' ? '' : 'opacity-45'" />
         </div>
+
+        <UiPopover placement="bottom" align="end" width="15rem">
+          <template #trigger="{ toggle, open }">
+            <UiIconButton icon="i-carbon-settings-adjust" label="What a card shows" :active="open" @click="toggle" />
+          </template>
+          <div class="flex flex-col gap-2.5">
+            <p class="eyebrow">
+              What a card shows
+            </p>
+            <UiSwitch v-for="r in CARD_SHOW_ROWS" :key="r.key" v-model="show[r.key]" size="sm" :label="r.label" />
+            <div class="bg-edge h-px" />
+            <UiSwitch v-model="show.compactList" size="sm" label="Compact list rows" />
+          </div>
+        </UiPopover>
 
         <UiSegmented
           v-model="viewMode"
@@ -603,28 +653,7 @@ function onBackgroundClick(e: MouseEvent) {
 
       <div class="flex gap-2 items-start">
         <FilterChips :lq="lq" :shown="results.length" class="flex-1 min-w-0" />
-        <UiPopover placement="bottom" align="end" flush>
-          <template #trigger="{ toggle, open }">
-            <button
-              v-tip="'Sort'"
-              type="button"
-              class="sort-chip focusable pressable"
-              :class="[open ? 'is-open' : '', lq.sorted ? 'is-on' : '']"
-              :aria-expanded="open"
-              aria-haspopup="menu"
-              @click="toggle"
-            >
-              <span :class="lq.sort.asc ? 'i-carbon-sort-ascending' : 'i-carbon-sort-descending'" class="text-[13px]" />
-              {{ lq.sortLabel }}
-              <span class="i-carbon-chevron-down text-[11px] opacity-60" />
-            </button>
-          </template>
-          <template #default="{ close }">
-            <div class="p-1">
-              <UiMenu :items="lq.sortMenu" @done="close" />
-            </div>
-          </template>
-        </UiPopover>
+        <span class="sort-wide shrink-0"><SortChip :lq="lq" /></span>
       </div>
     </div>
 
@@ -773,7 +802,7 @@ function onBackgroundClick(e: MouseEvent) {
           @pointerdown.capture="notePointer"
           @click="onBackgroundClick"
         >
-          <div class="relative" :style="{ height: `${totalH}px` }">
+          <div ref="listBody" class="relative" :style="{ height: `${totalH}px` }">
             <!-- ── Grid ─────────────────────────────────────────────────────── -->
             <template v-if="viewMode === 'grid'">
               <div
@@ -813,7 +842,7 @@ function onBackgroundClick(e: MouseEvent) {
                     <div v-else-if="thumbBusy.has(entry.name)" class="skeleton inset-0 absolute" />
 
                     <!-- Hover: scrub through the video by moving across the card -->
-                    <CardScrub :entry="entry" />
+                    <CardScrub v-if="show.scrub" :entry="entry" />
 
                     <!-- The scrim is for a picture: on an empty tile it read as a smudge -->
                     <div v-if="entry.thumbnailUrl" class="shade inset-0 absolute" />
@@ -840,19 +869,20 @@ function onBackgroundClick(e: MouseEvent) {
                     <button
                       v-tip="entry.starred ? 'Unstar' : 'Star'"
                       type="button"
-                      class="star-btn rounded-full center h-7 w-7 transition-[opacity,transform] right-1.5 top-1.5 absolute active:scale-90"
-                      :class="entry.starred ? 'opacity-100 is-on' : 'opacity-0 group-hover:opacity-100'"
+                      class="star-btn rounded-full center h-7 w-7 right-1.5 top-1.5 absolute active:scale-90"
+                      :class="entry.starred ? 'opacity-100 is-on' : compact ? 'opacity-0' : 'reveal'"
                       :aria-label="entry.starred ? 'Unstar' : 'Star'"
-                      @click.stop="library.toggleStar(entry)"
+                      @click.stop="star(entry)"
                     >
-                      <span :class="entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'" class="text-[15px]" />
+                      <span :class="[entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star', justStarred === entry.name ? 'animate-scale-in' : '']" class="text-[15px]" />
                     </button>
                     <!-- Share card, without playing it first -->
                     <button
                       v-if="entry.hasScript"
                       v-tip="'Share card'"
                       type="button"
-                      class="star-btn rounded-full opacity-0 center h-7 w-7 transition-[opacity,transform] right-1.5 top-10 absolute group-hover:opacity-100 active:scale-90"
+                      class="star-btn rounded-full center h-7 w-7 right-1.5 top-10 absolute active:scale-90"
+                      :class="compact ? 'opacity-0' : 'reveal'"
                       aria-label="Share card"
                       @click.stop="ui.shareCard = { kind: 'entry', entry }"
                     >
@@ -878,6 +908,11 @@ function onBackgroundClick(e: MouseEvent) {
                         <span v-if="scriptBadge(entry).short" class="text-white num">{{ scriptBadge(entry).short }}</span>
                         <span v-if="entry.scriptType === 'merged'" class="text-[9.5px] text-white/70 font-semibold">M</span>
                       </span>
+                      <span v-if="playedMark(entry)" v-tip="playedTip(playedMark(entry)!)" class="chip-over text-white/85">
+                        <span v-if="playedMark(entry)!.plays" class="i-carbon-checkmark text-[12px]" />
+                        <span v-if="playedMark(entry)!.plays > 1 && !narrowCards" class="num">{{ playedMark(entry)!.plays.toLocaleString() }}</span>
+                        <span v-if="playedMark(entry)!.finishes" class="i-carbon-rain-drop text-[11px]" />
+                      </span>
                       <span class="flex-1" />
                       <span v-if="entry.remote" v-tip="`From ${entry.remote.label}, added by a plugin`" class="chip-over text-white/85">
                         <span class="i-carbon-data-share text-[11px]" />{{ entry.remote.label }}
@@ -890,21 +925,21 @@ function onBackgroundClick(e: MouseEvent) {
                     <p class="text-[13px] leading-[18px] font-medium truncate transition-colors" :class="entry.name === currentName ? 'text-accent-300' : 'text-fg'" :title="entry.name">
                       {{ entry.basename }}
                     </p>
-                    <p class="text-[11.5px] text-fg-faint leading-4 mt-0.5 flex gap-1.5 items-center">
+                    <p v-if="cardDetails" class="text-[11.5px] text-fg-faint leading-4 mt-0.5 flex gap-1.5 items-center">
                       <span class="truncate">{{ subline(entry) }}</span>
-                      <span v-if="effectiveMeta(entry).rating" class="text-warn shrink-0">
+                      <span v-if="show.rating && effectiveMeta(entry).rating" class="text-warn shrink-0">
                         {{ '★'.repeat(effectiveMeta(entry).rating ?? 0) }}
                       </span>
                       <!-- Two tags at most, under the picture rather than on it: the hover scrub covers anything on the frame.
                            Whole chips only: one that doesn't fit drops to a second line, out of sight (the spacer lets the first drop too). -->
-                      <span v-if="!narrowCards" class="flex flex-1 flex-wrap gap-x-1 h-4 min-w-0 overflow-hidden">
+                      <span v-if="!narrowCards && show.tags" class="flex flex-1 flex-wrap gap-x-1 h-4 min-w-0 overflow-hidden">
                         <i class="h-4 w-0" aria-hidden="true" />
                         <TagPill v-for="t in tagView.shown(entry, true).slice(0, 2)" :key="t.tag" :tag="t.tag" :auto="t.auto" class="shrink-0 !h-4 !max-w-[96px]" />
                       </span>
                       <span v-else class="flex-1" />
-                      <IntensityMeter :summary="scripts.summaryOf(entry)" />
+                      <IntensityMeter v-if="show.intensity" :summary="scripts.summaryOf(entry)" />
                     </p>
-                    <CardTags v-if="narrowCards" :tags="tagView.shown(entry, true)" :width="cardW - 4" class="mt-1" />
+                    <CardTags v-if="narrowCards && show.tags" :tags="tagView.shown(entry, true)" :width="cardW - 4" class="mt-1" />
                   </div>
                 </div>
               </div>
@@ -916,7 +951,7 @@ function onBackgroundClick(e: MouseEvent) {
                 v-for="row in rows"
                 :key="row.index"
                 class="inset-x-0 absolute"
-                :style="{ top: `${row.top}px`, height: `${LIST_ROW_H}px` }"
+                :style="{ top: `${row.top}px`, height: `${listRowH}px` }"
               >
                 <div
                   v-for="{ item: entry, index } in row.cells"
@@ -937,7 +972,7 @@ function onBackgroundClick(e: MouseEvent) {
                       v-else
                       type="button"
                       class="select-box rounded center h-4 w-4"
-                      :class="selected.has(entry.name) ? 'is-on' : 'opacity-0 group-hover:opacity-100'"
+                      :class="selected.has(entry.name) ? 'is-on' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'"
                       :aria-label="selected.has(entry.name) ? 'Deselect' : 'Select'"
                       @click.stop="toggleSelect(entry)"
                     >
@@ -945,7 +980,7 @@ function onBackgroundClick(e: MouseEvent) {
                     </button>
                     <span v-if="entry.name !== currentName && !selected.has(entry.name)" class="group-hover:hidden">{{ index + 1 }}</span>
                   </span>
-                  <span class="rounded-[var(--radius-xs)] bg-surface-800 h-9 w-16 relative overflow-hidden">
+                  <span class="rounded-[var(--radius-xs)] bg-surface-800 relative overflow-hidden" :class="show.compactList ? 'h-7 w-12 justify-self-center' : 'h-9 w-16'">
                     <img v-if="entry.thumbnailUrl" v-thumb-fade :src="entry.thumbnailUrl" class="h-full w-full object-cover" alt="" decoding="async" draggable="false">
                     <span v-else-if="thumbBusy.has(entry.name)" class="skeleton inset-0 absolute" />
                     <span v-else-if="thumbFailed.has(entry.name) && entry.kind !== 'audio'" class="center inset-0 absolute"><CodecNote :entry="entry" compact /></span>
@@ -956,11 +991,18 @@ function onBackgroundClick(e: MouseEvent) {
                   </span>
                   <span class="min-w-0">
                     <span class="text-[13px] block truncate" :class="entry.name === currentName ? 'text-accent-300 font-medium' : 'text-fg'" :title="entry.name">{{ entry.basename }}</span>
-                    <span class="text-[11.5px] text-fg-faint flex gap-1.5 items-center">
+                    <span v-if="!show.compactList" class="text-[11.5px] text-fg-faint flex gap-1.5 items-center">
                       <UiBadge v-if="entry.kind === 'audio'" size="xs" icon="i-carbon-music" class="shrink-0">Audio</UiBadge>
-                      <span v-if="effectiveMeta(entry).creator" class="truncate">{{ effectiveMeta(entry).creator }}</span>
-                      <TagPill v-for="t in tagView.shown(entry, true).slice(0, 3)" :key="t.tag" :tag="t.tag" :auto="t.auto" class="shrink-0 !h-4" />
-                      <span v-if="effectiveMeta(entry).rating" class="text-warn shrink-0">{{ '★'.repeat(effectiveMeta(entry).rating ?? 0) }}</span>
+                      <span v-if="show.creator && effectiveMeta(entry).creator" class="truncate">{{ effectiveMeta(entry).creator }}</span>
+                      <template v-if="show.tags">
+                        <TagPill v-for="t in tagView.shown(entry, true).slice(0, 3)" :key="t.tag" :tag="t.tag" :auto="t.auto" class="shrink-0 !h-4" />
+                      </template>
+                      <span v-if="show.rating && effectiveMeta(entry).rating" class="text-warn shrink-0">{{ '★'.repeat(effectiveMeta(entry).rating ?? 0) }}</span>
+                      <span v-if="playedMark(entry)" v-tip="playedTip(playedMark(entry)!)" class="flex shrink-0 gap-0.5 items-center">
+                        <span v-if="playedMark(entry)!.plays" class="i-carbon-checkmark text-[12px]" />
+                        <span v-if="playedMark(entry)!.plays > 1" class="num">{{ playedMark(entry)!.plays.toLocaleString() }}</span>
+                        <span v-if="playedMark(entry)!.finishes" class="i-carbon-rain-drop text-[11px]" />
+                      </span>
                     </span>
                   </span>
                   <!-- Beside the name, so the numbers run to the edge -->
@@ -969,7 +1011,7 @@ function onBackgroundClick(e: MouseEvent) {
                       v-if="entry.hasScript"
                       v-tip="'Share card'"
                       type="button"
-                      class="text-fg-faint rounded opacity-0 center h-7 w-7 transition-opacity hover:text-fg group-hover:opacity-100"
+                      class="text-fg-faint rounded reveal center h-7 w-7 hover:text-fg"
                       aria-label="Share card"
                       @click.stop="ui.shareCard = { kind: 'entry', entry }"
                     >
@@ -977,12 +1019,12 @@ function onBackgroundClick(e: MouseEvent) {
                     </button>
                     <button
                       type="button"
-                      class="star-inline rounded center h-7 w-7 transition-opacity"
-                      :class="entry.starred ? 'text-warn' : 'text-fg-faint opacity-0 group-hover:opacity-100 hover:text-fg'"
+                      class="star-inline rounded center h-7 w-7"
+                      :class="entry.starred ? 'text-warn' : 'text-fg-faint reveal hover:text-fg'"
                       :aria-label="entry.starred ? 'Unstar' : 'Star'"
-                      @click.stop="library.toggleStar(entry)"
+                      @click.stop="star(entry)"
                     >
-                      <span :class="entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star'" class="text-[14px]" />
+                      <span :class="[entry.starred ? 'i-carbon-star-filled' : 'i-carbon-star', justStarred === entry.name ? 'animate-scale-in' : '']" class="text-[14px]" />
                     </button>
                   </span>
                   <span class="col-script flex gap-2 min-w-0 items-center">
@@ -999,7 +1041,7 @@ function onBackgroundClick(e: MouseEvent) {
                     <IntensityMeter :summary="scripts.summaryOf(entry)" />
                   </span>
                   <span class="text-[12px] text-fg-muted num text-right">{{ entry.duration ? formatTime(entry.duration) : '' }}</span>
-                  <span v-if="entry.remote" class="col-size text-[12px] text-fg-muted text-right truncate" :title="`From ${entry.remote.label}, added by a plugin`">{{ entry.remote.label }}</span>
+                  <span v-if="entry.remote" v-tip="`From ${entry.remote.label}, added by a plugin`" class="col-size text-[12px] text-fg-muted text-right truncate">{{ entry.remote.label }}</span>
                   <span v-else class="col-size text-[12px] text-fg-muted num text-right">{{ formatSize(entry.file.size) }}</span>
                   <span class="col-date text-[12px] text-fg-faint text-right">{{ entry.remote ? '' : formatDate(entry.file.lastModified) }}</span>
                 </div>
@@ -1090,31 +1132,17 @@ function onBackgroundClick(e: MouseEvent) {
 .lib-bar {
   container: libbar / inline-size;
 }
-/* The sort, in the look of the filter chips it sits with (FilterChips' .chip). */
-.sort-chip {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  color: var(--text-muted);
-  font-size: 12.5px;
-  white-space: nowrap;
+/* The sort chip sits at the end of the chips' row; on a narrow window, in the row above. */
+.sort-narrow {
+  display: none;
 }
-.sort-chip:hover,
-.sort-chip.is-open {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-}
-/* Any order but the one a library starts in shows, like a chip that is on. */
-.sort-chip.is-on,
-.sort-chip.is-on:hover {
-  color: var(--accent-light);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: var(--accent-soft);
+@container libbar (max-width: 880px) {
+  .sort-narrow {
+    display: block;
+  }
+  .sort-wide {
+    display: none;
+  }
 }
 /* ── Grid cards ───────────────────────────────────────────────────────────── */
 .card-item .thumb {
@@ -1196,6 +1224,9 @@ function onBackgroundClick(e: MouseEvent) {
   color: white;
   background: rgba(0, 0, 0, 0.6);
 }
+.star-btn {
+  transition-property: opacity, transform;
+}
 /* No blur on what every card carries: a page of cards was a hundred blurred
    layers to composite on each scroll frame. Only the play button, on the one
    card under the pointer, keeps it. The app has none at all, nor has a desktop
@@ -1219,6 +1250,8 @@ function onBackgroundClick(e: MouseEvent) {
 }
 .select-dot > span {
   opacity: 0;
+  transform: scale(0.6);
+  transition: transform var(--dur-fast) var(--ease-spring);
 }
 .select-dot.is-on {
   background: var(--accent);
@@ -1227,6 +1260,7 @@ function onBackgroundClick(e: MouseEvent) {
 }
 .select-dot.is-on > span {
   opacity: 1;
+  transform: scale(1);
 }
 /* Selecting: a tap anywhere on a card or row picks it or lets it go. Nothing
    on it goes off by mistake, and what only shows on hover stays away. */

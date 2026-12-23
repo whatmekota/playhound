@@ -205,7 +205,7 @@ function onTagEdited(from: string, to: string | null) {
     </template>
 
     <Transition name="t-fade">
-      <UiButton v-if="lq.filtering" variant="ghost" :size="compact ? 'xs' : 'sm'" icon="i-carbon-close" class="num" @click="lq.clearFilters()">
+      <UiButton v-if="lq.filtering" variant="ghost" :size="compact ? 'xs' : 'sm'" icon="i-carbon-close" class="tabular-nums" @click="lq.clearFilters()">
         Clear · {{ shownCount.toLocaleString() }} of {{ lq.total.toLocaleString() }}
       </UiButton>
     </Transition>
@@ -252,6 +252,10 @@ function onTagEdited(from: string, to: string | null) {
 @container libbar (max-width: 880px) {
   .chip-n {
     display: none;
+  }
+  .chip {
+    gap: 5px;
+    padding: 0 8px;
   }
 }
 .chip-on,
