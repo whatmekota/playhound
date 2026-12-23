@@ -37,25 +37,39 @@ const GROUP_ICON: Record<string, string> = {
   'Help': 'i-carbon-help',
 }
 
-type Part = { kind: 'key', text: string } | { kind: 'sep', text: string }
+type Part = { kind: 'key', text: string } | { kind: 'sep', text: string } | { kind: 'text', text: string }
+/** One way to do it: a combo that stays on one line, or a gesture in words. */
+interface Alt { parts: Part[], gesture: boolean }
 
-/** "Shift + ← / →" → keycaps with the joiners between them. */
-function parse(keys: string): Part[] {
-  return keys
-    .split(/\s+(\+|\/|or)\s+/)
-    .filter(Boolean)
-    .map((t, i): Part => (i % 2 ? { kind: 'sep', text: t } : { kind: 'key', text: t.trim() }))
+/** Something done with the mouse, not a key: said in plain text, not as a keycap. */
+const GESTURE = /click|drag|wheel/i
+
+/**
+ * "Ctrl + Shift + Z  or  Ctrl + Y" → one line per way, each of keycaps with
+ * the joiners between them. A mouse gesture alone ("Double-click left /
+ * right") is plain text; in a combo ("Shift + click") only its word is.
+ */
+function parse(keys: string): Alt[] {
+  return keys.split(/\s+or\s+/).filter(Boolean).map((alt): Alt => {
+    if (GESTURE.test(alt) && !alt.includes('+'))
+      return { parts: [{ kind: 'text', text: alt.trim() }], gesture: true }
+    const parts = alt
+      .split(/\s+([+/])\s+/)
+      .filter(Boolean)
+      .map((t, i): Part => (i % 2 ? { kind: 'sep', text: t } : { kind: GESTURE.test(t) ? 'text' : 'key', text: t.trim() }))
+    return { parts, gesture: false }
+  })
 }
 
-/** Each key as keycaps joined by "+", the keys with "or" between them. */
-function partsOf(keys: string[][]): Part[] {
-  return keys.flatMap((caps, i) => [
-    ...(i ? [{ kind: 'sep', text: 'or' } as Part] : []),
-    ...caps.flatMap((c, j): Part[] => (j ? [{ kind: 'sep', text: '+' }, { kind: 'key', text: c }] : [{ kind: 'key', text: c }])),
-  ])
+/** Each key as keycaps joined by "+", one line per key. */
+function altsOf(keys: string[][]): Alt[] {
+  return keys.map(caps => ({
+    parts: caps.flatMap((c, j): Part[] => (j ? [{ kind: 'sep', text: '+' }, { kind: 'key', text: c }] : [{ kind: 'key', text: c }])),
+    gesture: false,
+  }))
 }
 
-interface Row { id: string, label: string, parts: Part[], text: string }
+interface Row { id: string, label: string, alts: Alt[], text: string }
 
 /** Plugins' shortcuts, one group per plugin, after playhound's own. */
 const pluginStore = usePluginStore()
@@ -65,7 +79,7 @@ const pluginGroups = computed(() => pluginStore.commandGroups
     icon: 'i-carbon-application',
     rows: p.commands.filter(c => c.kbd).map((c): Row => {
       const caps = hotkeys.caps(c.kbd!)
-      return { id: `plugin:${c.id}`, label: c.title, parts: partsOf([caps]), text: caps.join(' ') }
+      return { id: `plugin:${c.id}`, label: c.title, alts: altsOf([caps]), text: caps.join(' ') }
     }),
   }))
   .filter(g => g.rows.length))
@@ -76,10 +90,10 @@ const ownGroups = computed(() => HOTKEY_GROUPS.map(g => ({
   rows: g.rows.map((r): Row => {
     if (!isAction(r)) {
       const shown = keyLabel(r.shown)
-      return { id: `info:${r.shown}`, label: r.label, parts: parse(shown), text: shown }
+      return { id: `info:${r.shown}`, label: r.label, alts: parse(shown), text: shown }
     }
     const keys = hotkeys.shown(r.id)
-    return { id: r.id, label: r.label, parts: partsOf(keys), text: keys.map(k => k.join(' ')).join(' ') }
+    return { id: r.id, label: r.label, alts: altsOf(keys), text: keys.map(k => k.join(' ')).join(' ') }
   }),
 })))
 
@@ -122,7 +136,7 @@ function changeKeys() {
         clearable
       />
 
-      <div v-if="groups.length" class="gap-3 columns-1 lg:columns-3 sm:columns-2">
+      <div v-if="groups.length" class="gap-3 columns-1 sm:columns-2">
         <section
           v-for="(g, gi) in groups"
           :key="g.title"
@@ -138,15 +152,27 @@ function changeKeys() {
             <div
               v-for="k in g.rows"
               :key="k.id"
-              class="py-1.5 border-t border-edge flex gap-3 items-center justify-between first:border-t-0"
+              class="py-1.5 border-t border-edge flex gap-3 items-center first:border-t-0"
             >
-              <span class="text-[12.5px] text-fg-muted leading-snug min-w-0">{{ k.label }}</span>
-              <span class="flex flex-wrap gap-1 max-w-[62%] items-center justify-end">
-                <template v-for="(p, pi) in k.parts" :key="pi">
-                  <UiKbd v-if="p.kind === 'key'">{{ p.text }}</UiKbd>
-                  <span v-else class="text-[10.5px] text-fg-faint">{{ p.text }}</span>
-                </template>
-                <span v-if="!k.parts.length" class="text-[11px] text-fg-faint">No key</span>
+              <span class="text-[12.5px] text-fg-muted leading-snug flex-1 min-w-0">{{ k.label }}</span>
+              <!-- One line per way to do it; a combo never breaks in the middle. -->
+              <span class="flex shrink-0 flex-col gap-1 max-w-[60%] items-end">
+                <span
+                  v-for="(a, ai) in k.alts"
+                  :key="ai"
+                  class="inline-flex gap-1 items-center"
+                  :class="a.gesture ? 'text-right' : 'whitespace-nowrap'"
+                >
+                  <span v-if="ai > 0" class="text-[10.5px] text-fg-faint shrink-0">or</span>
+                  <template v-for="(p, pi) in a.parts" :key="pi">
+                    <UiKbd v-if="p.kind === 'key'" class="whitespace-nowrap">
+                      {{ p.text }}
+                    </UiKbd>
+                    <span v-else-if="p.kind === 'text'" class="text-[11.5px] text-fg-faint leading-snug">{{ p.text }}</span>
+                    <span v-else class="text-[10.5px] text-fg-faint">{{ p.text }}</span>
+                  </template>
+                </span>
+                <span v-if="!k.alts.length" class="text-[11px] text-fg-faint">No key</span>
               </span>
             </div>
           </div>
