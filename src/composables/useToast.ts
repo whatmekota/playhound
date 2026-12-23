@@ -24,8 +24,9 @@ export interface Toast {
  *
  * Module-level state so anything — stores, composables, components — can raise
  * one without threading a provider through. ToastHost renders the list.
- * A toast with the same `key` replaces the previous one instead of stacking,
- * which is what volume or shuffle feedback wants when the key is held.
+ * A toast with the same `key` updates the one that is up instead of stacking
+ * (same id, same card), which is what volume or shuffle feedback wants when
+ * the key is held.
  */
 const toasts = reactive<Toast[]>([])
 const keyed = new Map<string, number>()
@@ -49,16 +50,27 @@ export function dismissToast(id: number) {
 }
 
 export interface ToastOptions extends Partial<Omit<Toast, 'id' | 'message'>> {
-  /** Replace any live toast raised with the same key. */
+  /** Update the live toast raised with the same key, in place. */
   key?: string
 }
 
 export function toast(message: string, opts: ToastOptions = {}): number {
   const { key, ...rest } = opts
-  if (key && keyed.has(key))
-    dismissToast(keyed.get(key)!)
+  const next: Omit<Toast, 'id'> = { message, kind: 'info', duration: 2600, ...rest }
 
-  const t: Toast = { id: seq++, message, kind: 'info', duration: 2600, ...rest }
+  // The same key again (a held volume key, tap tempo): the card that is up
+  // changes in place and its time starts over. A new card each time would
+  // leave and enter on every repeat.
+  const live = key ? toasts.find(t => t.id === keyed.get(key)) : undefined
+  if (live) {
+    Object.assign(live, { detail: undefined, icon: undefined, image: undefined, action: undefined, wrap: undefined }, next)
+    holdToast(live.id)
+    if (live.duration > 0)
+      timers.set(live.id, setTimeout(() => dismissToast(live.id), live.duration))
+    return live.id
+  }
+
+  const t: Toast = { id: seq++, ...next }
   toasts.push(t)
   if (key)
     keyed.set(key, t.id)

@@ -156,6 +156,10 @@ function onSliderKey(e: KeyboardEvent) {
     </button>
   </div>
 
+  <button v-else-if="id === 'reelBan'" type="button" class="pq-btn" :class="`is-${look}`" aria-label="Never use this clip in programmes" @click="run(q.banClip)">
+    <span class="i-carbon-view-off" />
+  </button>
+
   <!-- Intensity: − and +, the level between -->
   <div v-else-if="id === 'intensity'" class="pq-stack" :class="`is-${look}`">
     <button type="button" class="pq-btn" :class="`is-${look}`" aria-label="More intense" :disabled="control.intensityScale >= MAX_INTENSITY" @click="run(() => q.nudge(1))">

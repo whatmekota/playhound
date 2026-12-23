@@ -9,9 +9,10 @@ import { nextTick, reactive, ref } from 'vue'
 // observe what it asks of them.
 const steer = ref<number | null>(null)
 const only = ref<ReadonlySet<string> | null>(null)
+const avoid = ref<ReadonlySet<string> | null>(null)
 const pickNext = vi.fn((_exclude?: string): VideoEntry | null => null)
 vi.mock('~/composables/useAutoDirector', () => ({
-  useAutoDirector: () => ({ steer, only, pickNext, summaries: ref({}), readyCount: () => 0 }),
+  useAutoDirector: () => ({ steer, only, avoid, pickNext, summaries: ref({}), readyCount: () => 0 }),
 }))
 
 const listeners = new Map<string, (() => void)[]>()
@@ -82,6 +83,7 @@ const { usePlayerStore } = await import('../src/stores/playerStore')
 const { useSessionControlStore } = await import('../src/stores/sessionControlStore')
 const { useClipStore } = await import('../src/stores/clipStore')
 const { usePlaylistStore } = await import('../src/stores/playlistStore')
+const { useProgrammeBanStore } = await import('../src/stores/programmeBanStore')
 const { toast } = await import('../src/composables/useToast')
 const { newPhase } = await import('../src/lib/programme')
 
@@ -162,6 +164,8 @@ function reset() {
   setActivePinia(createPinia())
   steer.value = null
   only.value = null
+  avoid.value = null
+  vi.mocked(toast).mockClear()
   pickNext.mockClear()
   vi.mocked(toast.warn).mockClear()
   engineRunning = false
@@ -660,5 +664,259 @@ describe('videos from playlists', () => {
     prog.halt()
     expect(only.value).toBeNull()
     pickNext.mockImplementation(() => null)
+  })
+})
+
+describe('never use', () => {
+  beforeEach(() => {
+    reset()
+    fillLibrary()
+    const player = usePlayerStore()
+    player.videoUrl = 'blob:x'
+    player.isPlaying = true
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function at(t: number) {
+    usePlayerStore().currentTime = t
+    await nextTick()
+  }
+  /** Let a switch's load finish. */
+  async function settle() {
+    await Promise.resolve()
+    await nextTick()
+  }
+  /** The Undo of the last "Never again" toast. */
+  const undo = () => vi.mocked(toast).mock.calls.filter(c => c[1]?.action).at(-1)![1]!.action!.run()
+  const overlaps = (c: { video: string, start: number, end: number }, r: { video: string, start: number, end: number }) =>
+    c.video === r.video && Math.min(c.end, r.end) - Math.max(c.start, r.start) > 0.5
+
+  it('does nothing when no programme runs', () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    playback.currentEntry = useLibraryStore().videos[0]
+    expect(prog.canBan).toEqual({ clip: false, video: false })
+    expect(prog.banCurrent('clip')).toBe(false)
+    expect(prog.banCurrent('video')).toBe(false)
+    expect(bans.empty).toBe(true)
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('bans the clip playing: on to the next, the stretch kept, and no replan or reshuffle brings it back', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    prog.start(long())
+    const first = prog.reel[0]
+    await at(first.start + 1)
+    expect(prog.canBan.clip).toBe(true)
+    expect(prog.banCurrent('clip')).toBe(true)
+    await settle()
+    expect(prog.clipIndex).toBe(1)
+    expect(playAt).toHaveBeenCalledTimes(2)
+    expect(bans.bans.ranges).toHaveLength(1)
+    expect(bans.bans.ranges[0]).toMatchObject({ video: first.video, start: first.start, end: first.end })
+    const hit = () => prog.reel.slice(1).filter(c => overlaps(c, first))
+    expect(hit()).toEqual([])
+    for (let i = 0; i < 5; i++) {
+      prog.regenerate()
+      expect(hit()).toEqual([])
+    }
+    expect(vi.mocked(toast).mock.calls.at(-1)![1]).toMatchObject({ key: 'programme-ban', duration: 7000 })
+  })
+
+  it('moves on once only: pressed again at once, or while the switch is under way, nothing more goes', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    prog.start(long())
+    // (The fake clock starts at 0, which the store reads as "no switch under way".)
+    seconds(1)
+    await at(prog.reel[0].start + 1)
+    prog.banCurrent('clip')
+    // A double press, before the load is done.
+    expect(prog.banCurrent('clip')).toBe(false)
+    await settle()
+    expect(prog.banCurrent('clip')).toBe(false)
+    expect(prog.clipIndex).toBe(1)
+    expect(bans.count.ranges).toBe(1)
+    expect(playAt).toHaveBeenCalledTimes(2)
+    // Later, with the new clip not on screen yet (its seek has not landed): the one before is meant, and it is on the list.
+    seconds(3)
+    expect(prog.banCurrent('clip')).toBe(false)
+    expect(prog.clipIndex).toBe(1)
+    expect(bans.count.ranges).toBe(1)
+    // Once it plays, it can go too.
+    seconds(3)
+    await at(prog.reel[1].start + 2.5)
+    expect(prog.banCurrent('clip')).toBe(true)
+    await settle()
+    expect(prog.clipIndex).toBe(2)
+    expect(bans.count.ranges).toBe(2)
+  })
+
+  it('bans during a natural cut: the clip that just ended, without a second switch', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    prog.start(long())
+    const first = prog.reel[0]
+    seconds(1)
+    await at(first.start + 1)
+    await playback.takeover!.next()
+    expect(prog.clipIndex).toBe(1)
+    // The new clip is loading; its time has not landed.
+    expect(prog.banCurrent('clip')).toBe(true)
+    await settle()
+    expect(prog.clipIndex).toBe(1)
+    expect(playAt).toHaveBeenCalledTimes(2)
+    expect(bans.bans.ranges[0]).toMatchObject({ video: first.video, start: first.start })
+  })
+
+  it('bans the video: every planned clip of it goes, locked ones too', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    prog.start(long())
+    const first = prog.reel[0]
+    // Another clip of the same video further on, locked.
+    const later = { ...prog.reel[3], id: 'later', video: first.video, key: `${first.video}#3`, start: 180, end: 230, locked: true }
+    prog.reel = [...prog.reel.slice(0, 3), later, ...prog.reel.slice(4)]
+    await at(first.start + 1)
+    expect(prog.banCurrent('video')).toBe(true)
+    await settle()
+    expect(bans.isBanned(first.video)).toBe(true)
+    expect(prog.clipIndex).toBe(1)
+    expect(prog.reel.slice(1).some(c => c.video === first.video)).toBe(false)
+    expect(prog.pool.some(s => s.video === first.video)).toBe(false)
+  })
+
+  it('undo brings back exactly what was banned and does not move playback', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    bans.banRange('v9.mp4', 0, 10, 'Intro')
+    const before = JSON.stringify(bans.bans)
+    prog.start(long())
+    await at(prog.reel[0].start + 1)
+    prog.banCurrent('clip')
+    await settle()
+    expect(JSON.stringify(bans.bans)).not.toBe(before)
+    const plays = playAt.mock.calls.length
+    const index = prog.clipIndex
+    undo()
+    await settle()
+    expect(JSON.stringify(bans.bans)).toBe(before)
+    expect(playAt).toHaveBeenCalledTimes(plays)
+    expect(prog.clipIndex).toBe(index)
+    expect(vi.mocked(toast).mock.calls.at(-1)![0]).toBe('Back in the pool')
+  })
+
+  it('bans a planned clip from its row, in the preview too, and fills the slot', () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    prog.planPreview()
+    const victim = prog.reel[2]
+    prog.banClip(victim.id)
+    expect(bans.bans.ranges[0]).toMatchObject({ video: victim.video, start: victim.start, end: victim.end })
+    expect(prog.reel.some(c => overlaps(c, victim))).toBe(false)
+    expect(prog.reel.length).toBeGreaterThan(3)
+    expect(playAt).not.toHaveBeenCalled()
+  })
+
+  it('keeps a ban for the next run', async () => {
+    const prog = useProgrammeStore()
+    prog.start(long())
+    const first = prog.reel[0]
+    await at(first.start + 1)
+    prog.banCurrent('video')
+    await settle()
+    prog.halt()
+    for (let i = 0; i < 3; i++) {
+      prog.start(long())
+      expect(prog.reel.some(c => c.video === first.video)).toBe(false)
+      prog.halt()
+    }
+  })
+
+  it('falls back to whole videos, and says why, when the list leaves too little for a reel', () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    for (let i = 0; i < 6; i++)
+      bans.banVideo(`v${i}.mp4`)
+    expect(prog.poolReady).toBe(false)
+    expect(prog.reelStoppedByBans).toBe(true)
+    prog.start(programme())
+    expect(prog.mode).toBe('videos')
+    expect(toast.warn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(toast.warn).mock.calls[0][0]).toBe('Too little left for a highlight reel')
+    expect([...avoid.value!].sort()).toEqual(['v0.mp4', 'v1.mp4', 'v2.mp4', 'v3.mp4', 'v4.mp4', 'v5.mp4'])
+  })
+
+  it('a reel banned empty mid-run goes over to whole videos, said, rather than stopping', async () => {
+    const prog = useProgrammeStore()
+    const clips = useClipStore()
+    clips.add('v0.mp4', 5, 55, 'One')
+    clips.add('v4.mp4', 125, 175, 'Two')
+    clips.add('v9.mp4', 185, 235, 'Three')
+    prog.save(programme({ id: 'mine', clips: 'mine' }))
+    prog.start(prog.selected)
+    expect(prog.mode).toBe('reel')
+    for (let i = 0; i < 3 && prog.mode === 'reel'; i++) {
+      await at(prog.currentClip!.start + 1)
+      prog.banCurrent('clip')
+      await settle()
+      seconds(2)
+    }
+    expect(prog.mode).toBe('videos')
+    expect(prog.active).toBe(true)
+    expect(playback.takeover).toBeNull()
+    expect(vi.mocked(toast.warn).mock.calls.at(-1)![0]).toBe('Nothing left for the reel')
+    expect(next).toHaveBeenCalled()
+  })
+
+  it('whole videos: bans the video playing, moves on, and the director is told what to avoid with and without playlists', async () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    const library = useLibraryStore()
+    playback.currentEntry = library.videos[2]
+    prog.start(programme({ reel: false }))
+    expect(prog.mode).toBe('videos')
+    expect(only.value).toBeNull()
+    expect(avoid.value).toBeNull()
+    expect(prog.canBan).toEqual({ clip: false, video: true })
+    // No clip to ban in this mode.
+    expect(prog.banCurrent('clip')).toBe(false)
+    expect(bans.empty).toBe(true)
+    seconds(2)
+    expect(prog.banCurrent('video')).toBe(true)
+    expect([...avoid.value!]).toEqual(['v2.mp4'])
+    expect(next).toHaveBeenCalledTimes(1)
+    // Undo: off the list, and nothing else played for it.
+    undo()
+    await nextTick()
+    expect(avoid.value).toBeNull()
+    expect(next).toHaveBeenCalledTimes(1)
+    prog.halt()
+    expect(avoid.value).toBeNull()
+
+    // From playlists: the banned one is not among the phase's videos.
+    const lists = usePlaylistStore()
+    const pl = lists.createPlaylist('Some')
+    for (const n of ['v1.mp4', 'v2.mp4', 'v3.mp4'])
+      lists.addToPlaylist(pl.id, n)
+    bans.banVideo('v2.mp4')
+    prog.start(programme({ reel: false, playlists: [pl.id] }))
+    expect([...only.value!].sort()).toEqual(['v1.mp4', 'v3.mp4'])
+    expect([...avoid.value!]).toEqual(['v2.mp4'])
+  })
+
+  it('whole videos: with every video on the list it says so and plays them anyway', () => {
+    const prog = useProgrammeStore()
+    const bans = useProgrammeBanStore()
+    for (let i = 0; i < 10; i++)
+      bans.banVideo(`v${i}.mp4`)
+    prog.start(programme({ reel: false }))
+    expect(prog.mode).toBe('videos')
+    expect(avoid.value).toBeNull()
+    expect(vi.mocked(toast.warn).mock.calls.at(-1)![0]).toBe('Every video is on the never-use list')
   })
 })

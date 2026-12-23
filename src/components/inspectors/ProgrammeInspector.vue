@@ -40,10 +40,12 @@ import { clipSeconds } from '~/lib/reel'
 import { meanSpeedToIntensity } from '~/lib/scriptIntensity'
 import { vLazyThumb } from '~/lib/thumbs'
 import { useAudioStore } from '~/stores/audio'
+import { useHotkeyStore } from '~/stores/hotkeyStore'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { MOTION_SOURCES, useMotionStore } from '~/stores/motionStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
+import { useProgrammeBanStore } from '~/stores/programmeBanStore'
 import { KEEP_LONGER_SEC, MIN_OWN_CLIPS, MIN_POOL_CHAPTERS, MIN_POOL_VIDEOS, useProgrammeStore } from '~/stores/programmeStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -57,6 +59,8 @@ const playback = usePlaybackStore()
 const player = usePlayerStore()
 const control = useSessionControlStore()
 const ui = useUiStore()
+const bans = useProgrammeBanStore()
+const hotkeys = useHotkeyStore()
 
 // Indexing is lazy: it starts the first time anyone looks at programmes.
 onMounted(() => {
@@ -259,6 +263,62 @@ const nowClip = computed(() => live.value && prog.mode === 'reel' ? prog.current
 const nowEntry = computed(() => nowClip.value ? entryOf(nowClip.value) : null)
 const nowLeft = computed(() => nowClip.value ? Math.max(0, nowClip.value.end - player.currentTime) : 0)
 
+// ─── Never used ─────────────────────────────────────────────────────────────
+
+/** "Never use this clip (X)": the key as it is set now, when it has one. */
+const withKey = (text: string, id: 'ban-clip' | 'ban-video') => hotkeys.say(id) ? `${text} (${hotkeys.say(id)})` : text
+
+/** The list's rows: whole videos first, then stretches, each kind newest first. */
+const banRows = computed(() => {
+  const entry = (video: string) => byName.value.get(video) ?? null
+  const name = (video: string) => entry(video)?.basename ?? video.replace(/\.[^.]+$/, '')
+  return [
+    ...[...bans.bans.videos].reverse().map(v => ({
+      id: `v:${v.video}`,
+      entry: entry(v.video),
+      title: name(v.video),
+      what: 'Whole video',
+      start: null as number | null,
+      lift: () => bans.unbanVideo(v.video),
+    })),
+    ...[...bans.bans.ranges].reverse().map(r => ({
+      id: `r:${r.id}`,
+      entry: entry(r.video),
+      title: name(r.video),
+      what: `${clock(r.start)}–${clock(r.end)}${r.label ? ` · ${r.label}` : ''}`,
+      start: r.start as number | null,
+      lift: () => bans.unbanRange(r.id),
+    })),
+  ]
+})
+
+const banSummary = computed(() => {
+  const { videos, ranges } = bans.count
+  return [videos && `${videos} ${videos === 1 ? 'video' : 'videos'}`, ranges && `${ranges} ${ranges === 1 ? 'clip' : 'clips'}`].filter(Boolean).join(' · ')
+})
+
+/** The frame where the stretch starts when a scrub strip exists; otherwise the video's thumbnail. */
+function banThumb(e: VideoEntry | null, start: number | null): Record<string, string> {
+  if (!e)
+    return {}
+  const strip = start === null ? null : getStrip(e)
+  if (strip)
+    return frameStyle(strip, frameAt(strip, start!))
+  return e.thumbnailUrl ? { backgroundImage: `url("${e.thumbnailUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}
+}
+
+function clearBans() {
+  const n = bans.count.videos + bans.count.ranges
+  const was = bans.clear()
+  toast('Never-use list cleared', {
+    detail: `${n} ${n === 1 ? 'entry' : 'entries'} back in the pool`,
+    icon: 'i-carbon-view',
+    key: 'programme-ban',
+    duration: 7000,
+    action: { label: 'Undo', run: () => bans.restore(was) },
+  })
+}
+
 // ─── Index ──────────────────────────────────────────────────────────────────
 
 const ix = computed(() => prog.indexState)
@@ -270,6 +330,8 @@ const fallbackReason = computed(() => {
     return 'This programme plays whole videos.'
   if (prog.poolReady)
     return null
+  if (prog.reelStoppedByBans)
+    return 'The never-use list leaves too little for a highlight reel, so whole videos play. Take some off it under Never used.'
   if (!library.hasVideos)
     return shown.value.clips === 'mine' ? 'Open a library to build a highlight reel from your clips.' : 'Open a library to build a highlight reel from its chapters.'
   if (prog.reelLacking) {
@@ -725,6 +787,17 @@ const edgeLine = computed(() => {
         >
           Edge
         </UiButton>
+        <UiButton
+          v-if="prog.mode === 'videos' && prog.canBan.video"
+          v-tip="withKey('Never use this video in programmes, and move on', 'ban-video')"
+          size="sm"
+          variant="subtle"
+          icon="i-carbon-misuse"
+          class="flex-1"
+          @click="prog.banCurrent('video')"
+        >
+          Never this video
+        </UiButton>
       </div>
     </section>
 
@@ -769,7 +842,23 @@ const edgeLine = computed(() => {
             <UiButton size="sm" icon="i-carbon-skip-forward-outline" class="flex-1" @click="prog.nextClip()">
               Next clip
             </UiButton>
+            <UiIconButton
+              :kbd="hotkeys.tip('ban-clip')"
+              icon="i-carbon-view-off"
+              label="Never use this clip"
+              size="sm"
+              :disabled="!prog.canBan.clip"
+              @click="prog.banCurrent('clip')"
+            />
           </template>
+          <UiIconButton
+            :kbd="hotkeys.tip('ban-video')"
+            icon="i-carbon-misuse"
+            label="Never use this video"
+            size="sm"
+            :disabled="!prog.canBan.video"
+            @click="prog.banCurrent('video')"
+          />
         </div>
       </section>
     </Transition>
@@ -892,6 +981,13 @@ const edgeLine = computed(() => {
                   class="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
                   @click="prog.skipClip(c.id)"
                 />
+                <UiIconButton
+                  icon="i-carbon-view-off"
+                  label="Never use this clip"
+                  size="xs"
+                  class="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                  @click="prog.banClip(c.id)"
+                />
               </div>
             </li>
           </TransitionGroup>
@@ -900,6 +996,39 @@ const edgeLine = computed(() => {
       <div v-else-if="!fallbackReason" class="flex flex-col gap-1.5" aria-hidden="true">
         <div v-for="i in 4" :key="i" class="skeleton rounded-[var(--radius-sm)] h-9" />
       </div>
+    </UiSection>
+
+    <!-- ─── Never used: the list, to take things off again ────────────────── -->
+    <UiSection
+      v-if="!bans.empty"
+      id="programme-never-used"
+      v-model:open="bans.listOpen"
+      title="Never used"
+      icon="i-carbon-view-off"
+      :summary="banSummary"
+      collapsible
+    >
+      <template #actions>
+        <UiButton v-if="bans.listOpen" v-tip="'Take everything off the list'" size="xs" variant="ghost" @click="clearBans">
+          Clear
+        </UiButton>
+      </template>
+      <p class="hint">
+        Clips are left out of highlight reels; videos out of whole-video programmes too.
+      </p>
+      <ul class="flex flex-col gap-0.5">
+        <li v-for="r in banRows" :key="r.id" class="pl-1 pr-0.5 rounded-[var(--radius-sm)] flex gap-2 h-11 transition-colors items-center hover:bg-fg/5">
+          <span v-lazy-thumb="r.entry" class="thumb rounded-[var(--radius-xs)] bg-surface-800 shrink-0 h-8 w-14 relative overflow-hidden" :style="banThumb(r.entry, r.start)" />
+          <div class="flex flex-1 flex-col min-w-0">
+            <span v-tip="r.title" class="text-[12px] text-fg truncate">{{ r.title }}</span>
+            <span class="text-[10.5px] text-fg-faint num flex gap-1 min-w-0">
+              <span class="truncate">{{ r.what }}</span>
+              <span v-if="!r.entry && library.hasVideos" class="shrink-0">· not in this library</span>
+            </span>
+          </div>
+          <UiIconButton icon="i-carbon-close" label="Use again" size="xs" @click="r.lift()" />
+        </li>
+      </ul>
     </UiSection>
 
     <!-- ─── Connections: honest wiring ────────────────────────────────────── -->

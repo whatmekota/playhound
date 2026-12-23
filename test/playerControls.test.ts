@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, DOCK_ITEMS, dockItems, dockRoomFreed, fitBar, nextSpeed, nextTempo, normalizePrefs, phoneSet, stripColumns, toggleDockItem, togglePhoneItem, togglePluginItem } from '~/lib/playerControls'
+import { DEFAULT_PREFS, DOCK_ITEMS, dockItems, dockRoomFreed, fitBar, nextSpeed, nextTempo, normalizePrefs, phoneItem, phoneSet, stripColumns, toggleDockItem, togglePhoneItem, togglePluginItem } from '~/lib/playerControls'
 
 describe('player controls', () => {
   it('starts as before: the whole dock, Edge on the phone bar, nothing over the video', () => {
@@ -57,5 +57,17 @@ describe('player controls', () => {
     expect([nextTempo('as-is'), nextTempo('double'), nextTempo('half')]).toEqual(['double', 'half', 'as-is'])
     expect(dockRoomFreed(new Set(DOCK_ITEMS))).toBe(0)
     expect(dockRoomFreed(new Set(DOCK_ITEMS.filter(i => !['speed', 'tempo', 'loop', 'offset', 'vr'].includes(i))))).toBe(48 + 40 + 64 + 56 + 40 + 13)
+  })
+  it('has "Never use this clip" as one button: kept in a custom set, on the bar, and in the reel preset', () => {
+    expect(phoneItem('reelBan')).toMatchObject({ slots: 1, height: 44 })
+    const kept = normalizePrefs({ phone: { preset: 'custom', custom: { bar: ['reelBan', 'edge'], strip: ['reelBan', 'reel', 'nope'] } } })
+    expect(kept.phone.custom.bar).toEqual(['reelBan', 'edge'])
+    // The strip is in the catalogue's order: after the reel's pair.
+    expect(kept.phone.custom.strip).toEqual(['reel', 'reelBan'])
+    expect(fitBar(['reel', 'reelBan'])).toEqual(['reel'])
+    const strip = (id: string) => phoneSet({ ...DEFAULT_PREFS, phone: { ...DEFAULT_PREFS.phone, preset: id } }).strip
+    expect(strip('reel')).toEqual(['intensity', 'tempo', 'reel', 'reelBan'])
+    expect(strip('everything')).toContain('reelBan')
+    expect(strip('session')).not.toContain('reelBan')
   })
 })
