@@ -48,6 +48,26 @@ export interface ScriptTweaks {
   plays: string
   /** The existing script offset, ms; positive plays the script earlier. Applied at play time, not here. */
   offsetMs: number
+  /** Filler: strokes added where the script stands still, or moves slower than `fillBelow`. */
+  filler: boolean
+  /** Filler: what counts as slow, funscript units per second; 0 fills only where the script is still. */
+  fillBelow: number
+  /** Filler: a still or slow stretch must last this long to be filled, ms. */
+  fillAfterMs: number
+  /** Filler: strokes a minute of the fill (never past the speed ceiling). */
+  fillSpm: number
+  /** Filler: travel of a fill stroke, funscript units. */
+  fillDepth: number
+  /** Filler: stretches longer than this, seconds, are left alone (an intro, the credits); 0 fills any length. */
+  fillLongestSec: number
+  /** Rebound: a short bounce at the bottom of a long downstroke. */
+  rebound: boolean
+  /** Rebound: the shortest downstroke that gets one, funscript units of travel. */
+  reboundMin: number
+  /** Rebound: bounce height, % of that downstroke's travel. */
+  reboundHeight: number
+  /** Rebound: the whole bounce, up and back, ms. */
+  reboundMs: number
 }
 
 /** A video's tweaks as saved with it, by channel; only channels with something set. */
@@ -59,6 +79,12 @@ export interface TweakContext {
   videoMs?: number
   /** What humanising draws its variations from: the same seed, the same variations, every time. */
   seed?: string
+  /**
+   * The speed ceiling, strokes a minute: what Filler and Rebound add never
+   * moves faster than a full stroke at this pace. Absent: no ceiling (tests).
+   * The other tweaks do not read it.
+   */
+  maxSpm?: number
 }
 
 export const DEFAULT_TWEAKS: Readonly<ScriptTweaks> = Object.freeze({
@@ -74,6 +100,16 @@ export const DEFAULT_TWEAKS: Readonly<ScriptTweaks> = Object.freeze({
   repeatToMs: 0,
   plays: '',
   offsetMs: 0,
+  filler: false,
+  fillBelow: 0,
+  fillAfterMs: 2000,
+  fillSpm: 40,
+  fillDepth: 30,
+  fillLongestSec: 120,
+  rebound: false,
+  reboundMin: 60,
+  reboundHeight: 20,
+  reboundMs: 200,
 })
 
 /** The slowest cap offered: below this a script barely moves. */
@@ -84,6 +120,21 @@ export const MAX_SPEED_CAP = 1000
 export const MIN_REPEAT_MS = 500
 /** Nothing is longer than a day; a time past it is a typo. */
 const MAX_REPEAT_MS = 24 * 3600 * 1000
+
+/** What Filler and Rebound can be set to: [lowest, highest]. The panel's sliders use the same. */
+export const FILL_BELOW_MAX = 200
+export const FILL_AFTER_MS: readonly [number, number] = [500, 10000]
+export const FILL_SPM: readonly [number, number] = [10, 120]
+export const FILL_DEPTH: readonly [number, number] = [5, 100]
+/** 0 (any length) is allowed beside this range. */
+export const FILL_LONGEST_SEC: readonly [number, number] = [10, 600]
+export const REBOUND_MIN: readonly [number, number] = [30, 100]
+export const REBOUND_HEIGHT: readonly [number, number] = [5, 50]
+export const REBOUND_MS: readonly [number, number] = [80, 600]
+/** A hold that drifts a unit is still a hold: Filler's "still", funscript units per second. */
+const FILL_STILL = 2
+/** A fill stroke or a bounce smaller than this (0–1) is not worth sending. */
+const MIN_ADDED = 0.02
 
 /** How far either side of a point smoothing looks, ms. */
 const SMOOTH_WINDOW: Record<SmoothLevel, number> = { off: 0, light: 50, medium: 100 }
@@ -122,6 +173,13 @@ export function normaliseTweaks(raw: unknown, channel?: string): ScriptTweaks {
   if (to - from < MIN_REPEAT_MS)
     from = to = 0
   const plays = typeof r.plays === 'string' && /^[A-Z][A-Z0-9]{0,7}$/i.test(r.plays) && r.plays !== channel ? r.plays : ''
+  // Off unless saved as on. Like smoothing's speed, the numbers of one that is
+  // off go back to the defaults, so "off" is one record, not many.
+  const filler = r.filler === true
+  const bounce = r.rebound === true
+  const D = DEFAULT_TWEAKS
+  const within = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) => clamp(Math.round(num(v, fallback)), lo, hi)
+  const longest = Math.round(num(r.fillLongestSec, D.fillLongestSec))
   return {
     min,
     max,
@@ -135,6 +193,16 @@ export function normaliseTweaks(raw: unknown, channel?: string): ScriptTweaks {
     repeatToMs: to,
     plays,
     offsetMs: clamp(Math.round(num(r.offsetMs, 0)), -9999, 9999),
+    filler,
+    fillBelow: filler ? within(r.fillBelow, [0, FILL_BELOW_MAX], D.fillBelow) : D.fillBelow,
+    fillAfterMs: filler ? within(r.fillAfterMs, FILL_AFTER_MS, D.fillAfterMs) : D.fillAfterMs,
+    fillSpm: filler ? within(r.fillSpm, FILL_SPM, D.fillSpm) : D.fillSpm,
+    fillDepth: filler ? within(r.fillDepth, FILL_DEPTH, D.fillDepth) : D.fillDepth,
+    fillLongestSec: !filler ? D.fillLongestSec : longest <= 0 ? 0 : clamp(longest, FILL_LONGEST_SEC[0], FILL_LONGEST_SEC[1]),
+    rebound: bounce,
+    reboundMin: bounce ? within(r.reboundMin, REBOUND_MIN, D.reboundMin) : D.reboundMin,
+    reboundHeight: bounce ? within(r.reboundHeight, REBOUND_HEIGHT, D.reboundHeight) : D.reboundHeight,
+    reboundMs: bounce ? within(r.reboundMs, REBOUND_MS, D.reboundMs) : D.reboundMs,
   }
 }
 
@@ -144,7 +212,7 @@ export const repeats = (t: ScriptTweaks | undefined): boolean => !!t && t.repeat
 /** True when the tweaks leave the script's shape alone (the offset may still be set). */
 export function shapeIsIdentity(t: ScriptTweaks): boolean {
   return t.min === 0 && t.max === 100 && !t.invert && t.speedCap === 0 && t.smooth === 'off' && t.strokes === 'as-is'
-    && t.humanise === 'off' && !repeats(t) && !t.plays
+    && t.humanise === 'off' && !repeats(t) && !t.plays && !t.filler && !t.rebound
 }
 
 /** True when nothing is tweaked at all, offset included. */
@@ -167,6 +235,10 @@ export function describeTweaks(t: ScriptTweaks): string[] {
     out.push(`Max ${t.speedCap}/s`)
   if (t.strokes !== 'as-is')
     out.push(t.strokes === 'double' ? 'Double strokes' : 'Half strokes')
+  if (t.rebound)
+    out.push('Rebound')
+  if (t.filler)
+    out.push(t.fillBelow > 0 ? `Filler under ${t.fillBelow}/s` : 'Filler')
   if (t.smooth !== 'off')
     out.push(`${t.smooth === 'light' ? 'Light' : 'Medium'} smoothing${t.smoothAbove ? ` over ${t.smoothAbove}/s` : ''}`)
   if (t.humanise !== 'off')
@@ -191,8 +263,11 @@ export function describeTweaks(t: ScriptTweaks): string[] {
  * The curve is piecewise linear, so the average is exact: the integral of
  * the curve up to each point is accumulated once, and each window is a
  * difference of two integrals.
+ *
+ * Points listed in `keep` (by index) stay exactly as they are: what Filler
+ * and Rebound added, which is already an even stroke held to the ceiling.
  */
-export function smoothActions(actions: readonly ScaleAction[], halfWindowMs: number, aboveSpeed = 0): ScaleAction[] {
+export function smoothActions(actions: readonly ScaleAction[], halfWindowMs: number, aboveSpeed = 0, keep?: ReadonlySet<number>): ScaleAction[] {
   const n = actions.length
   if (n < 3 || halfWindowMs <= 0)
     return actions.map(a => ({ at: a.at, pos: a.pos }))
@@ -230,7 +305,7 @@ export function smoothActions(actions: readonly ScaleAction[], halfWindowMs: num
     const t = actions[i].at
     // The first and last points stay put: there is no curve beyond them to average.
     // Nor do slow ones, when only the fast parts are smoothed.
-    if (i === 0 || i === n - 1
+    if (i === 0 || i === n - 1 || keep?.has(i)
       || (aboveSpeed > 0 && Math.max(segmentSpeed(actions[i - 1], actions[i]), segmentSpeed(actions[i], actions[i + 1])) <= aboveSpeed)) {
       out[i] = { at: t, pos: actions[i].pos }
       continue
@@ -407,9 +482,11 @@ function wobble(seed: number, at: number, salt: number): number {
  * a quarter of its travel to the turns either side (so a hold, with no
  * travel, stays a hold). The points between two turns follow them in
  * position, keeping their place along the way. The first and last points stay
- * as they are.
+ * as they are, and so do the points listed in `keep` (by index): what Filler
+ * and Rebound added is held to the speed ceiling, and a variation on top
+ * could take it past.
  */
-export function humanise(actions: readonly ScaleAction[], amount: HumaniseLevel, seed: string): ScaleAction[] {
+export function humanise(actions: readonly ScaleAction[], amount: HumaniseLevel, seed: string, keep?: ReadonlySet<number>): ScaleAction[] {
   const out = actions.map(a => ({ at: a.at, pos: a.pos }))
   const keys = turningPoints(actions)
   const { ms, depth } = HUMANISE[amount]
@@ -418,6 +495,8 @@ export function humanise(actions: readonly ScaleAction[], amount: HumaniseLevel,
   const base = hashString(seed)
   for (let j = 1; j < keys.length - 1; j++) {
     const i = keys[j]
+    if (keep?.has(i))
+      continue
     const p = actions[i]
     const room = Math.floor(Math.min(p.at - actions[i - 1].at, actions[i + 1].at - p.at) / 5)
     out[i].at = p.at + Math.round(wobble(base, p.at, 1) * Math.min(ms, room))
@@ -433,10 +512,246 @@ export function humanise(actions: readonly ScaleAction[], amount: HumaniseLevel,
     if (b - a < 2 || span === 0)
       continue
     const scale = (out[b].pos - out[a].pos) / span
-    for (let i = a + 1; i < b; i++)
-      out[i].pos = clamp(out[a].pos + (actions[i].pos - from) * scale, 0, 1)
+    for (let i = a + 1; i < b; i++) {
+      if (!keep?.has(i))
+        out[i].pos = clamp(out[a].pos + (actions[i].pos - from) * scale, 0, 1)
+    }
   }
   return out
+}
+
+/** Travel per ms (0–1) at the speed ceiling: a full stroke, down and up, at `maxSpm`. As plugins/filters has it, kept here so the lib imports nothing from the plugins. */
+function ceilingPerMs(maxSpm: number | undefined): number {
+  return maxSpm !== undefined && Number.isFinite(maxSpm) && maxSpm > 0 ? (2 * maxSpm) / 60_000 : Number.POSITIVE_INFINITY
+}
+
+export interface ReboundOptions {
+  /** The shortest downstroke that gets a bounce, funscript units of travel (0–100). */
+  minTravel: number
+  /** Bounce height, % of the downstroke's travel. */
+  height: number
+  /** The whole bounce, up and back, ms. */
+  ms: number
+  /** Which way is down on the device in these positions: -1 toward 0 (the usual), 1 toward 1 (an inverted axis). */
+  down: -1 | 1
+  /** The most a bounce may travel per ms (0–1); absent for no limit. */
+  maxPerMs?: number
+}
+
+/**
+ * Rebound: a short bounce at the bottom of every long downstroke, the way a
+ * hand comes back a little off a hard landing. "Long" is travel, not time: a
+ * slow slide has nothing to bounce from.
+ *
+ * The bounce takes its time from what follows the bottom, never from the
+ * stroke before it: the bottom stays on its beat, and no point of the script
+ * moves. Over a hold it simply happens; before an upstroke it needs twice its
+ * own length of room, and the upstroke, starting that much later, must not be
+ * pushed past the ceiling. Where either fails there is no bounce, so a fast
+ * script gets none, by design. The last stroke of a script gets none either:
+ * there is nothing after it to take the time from.
+ *
+ * The bounce is no higher than the ceiling lets it travel in its time, ends
+ * exactly on the bottom it left, and stays inside 0–1.
+ */
+export function rebound(actions: readonly ScaleAction[], o: ReboundOptions): ScaleAction[] {
+  return reboundInto(actions, o)
+}
+
+/** rebound(), also noting in `added` the points that must stay as they are (the bounce, the bottom under it, the point it runs into). */
+function reboundInto(actions: readonly ScaleAction[], o: ReboundOptions, added?: Set<ScaleAction>): ScaleAction[] {
+  const keys = turningPoints(actions)
+  const ms = Math.round(o.ms)
+  const perMs = o.maxPerMs ?? Number.POSITIVE_INFINITY
+  const out: ScaleAction[] = []
+  if (!(ms >= 2) || !(perMs > 0) || keys.length < 3)
+    return actions.map(a => ({ at: a.at, pos: a.pos }))
+
+  /** What goes in after each bottom, by the bottom's index. */
+  const bounces = new Map<number, { mid: ScaleAction, end: ScaleAction }>()
+  for (let s = 0; s + 2 < keys.length; s++) {
+    const top = actions[keys[s]]
+    const bottom = actions[keys[s + 1]]
+    const travel = Math.abs(bottom.pos - top.pos)
+    if (Math.sign(bottom.pos - top.pos) !== o.down || travel < o.minTravel / 100 - 1e-9)
+      continue
+    const next = actions[keys[s + 2]]
+    const room = next.at - bottom.at
+    const hold = next.pos === bottom.pos
+    if (room < (hold ? ms : 2 * ms))
+      continue
+    const midAt = Math.round(bottom.at + ms / 2)
+    const endAt = Math.round(bottom.at + ms)
+    const half = Math.min(midAt - bottom.at, endAt - midAt)
+    if (!(half > 0))
+      continue
+    // The script's first point after the bounce: the line into it starts later, so it is steeper.
+    let k = keys[s + 1] + 1
+    while (k < actions.length && actions[k].at <= endAt)
+      k++
+    const after = actions[k] as ScaleAction | undefined
+    if (after && Math.abs(after.pos - bottom.pos) / (after.at - endAt) > perMs + 1e-12)
+      continue
+    const h = Math.min(travel * o.height / 100, perMs * half)
+    const peak = clamp(bottom.pos - o.down * h, 0, 1)
+    if (Math.abs(peak - bottom.pos) < MIN_ADDED)
+      continue
+    bounces.set(keys[s + 1], { mid: { at: midAt, pos: peak }, end: { at: endAt, pos: bottom.pos } })
+  }
+
+  let skipTo = Number.NEGATIVE_INFINITY
+  let join = false
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i]
+    // The script's own points under a bounce give way to it.
+    if (a.at <= skipTo)
+      continue
+    const p = { at: a.at, pos: a.pos }
+    out.push(p)
+    if (join) {
+      added?.add(p)
+      join = false
+    }
+    const b = bounces.get(i)
+    if (b) {
+      out.push(b.mid, b.end)
+      added?.add(p).add(b.mid).add(b.end)
+      skipTo = b.end.at
+      join = true
+    }
+  }
+  return out
+}
+
+export interface FillOptions {
+  /** What counts as slow, funscript units per second; 0 for only where the script is still. */
+  below: number
+  /** A still or slow stretch must last this long, ms. */
+  afterMs: number
+  /** Strokes a minute of the fill. */
+  spm: number
+  /** Travel of a fill stroke, funscript units (0–100). */
+  depth: number
+  /** Stretches longer than this, ms, are left alone; 0 for any length. */
+  longestMs: number
+  /** Which way is down on the device in these positions: -1 toward 0 (the usual), 1 toward 1 (an inverted axis). */
+  down: -1 | 1
+  /** The speed ceiling, strokes a minute; absent for none. */
+  maxSpm?: number
+}
+
+/**
+ * Filler: gentle strokes where the script stands still, or moves slower than
+ * `below`, for long enough. A stretch like that is a run of the script's own
+ * lines, between two of its points, so there is never anything before the
+ * first point or after the last: an intro and the credits stay still. Runs
+ * longer than `longestMs` are left alone too (a talk, a scene change).
+ *
+ * A run is filled with whole strokes, so the last one ends exactly where the
+ * run does: the fill starts and ends on the script's own points, with no jump
+ * either side. The strokes ride on the script's own line (a slow drift is
+ * kept under them), go away from the bottom where there is room and the other
+ * way where there is not, and with three or more the first and last go half
+ * as far, a soft way in and out.
+ *
+ * Held to the speed ceiling in both senses: no more strokes a minute than
+ * `maxSpm`, and no line of the fill steeper than a full stroke at that pace
+ * (the drift under it counted in). A run the ceiling leaves nothing for stays
+ * as written. Everything outside the runs is copied as it is.
+ */
+export function fillStill(actions: readonly ScaleAction[], o: FillOptions): ScaleAction[] {
+  return fillInto(actions, o)
+}
+
+/** fillStill(), also noting in `added` the points that must stay as they are: the fill and the two points it joins, and what was noted before. */
+function fillInto(actions: readonly ScaleAction[], o: FillOptions, added?: Set<ScaleAction>): ScaleAction[] {
+  const n = actions.length
+  const out: ScaleAction[] = []
+  const copy = (a: ScaleAction) => {
+    const p = { at: a.at, pos: a.pos }
+    if (added?.has(a))
+      added.add(p)
+    out.push(p)
+  }
+  const slowest = Math.max(o.below, FILL_STILL)
+  const ceilingSpm = o.maxSpm !== undefined && Number.isFinite(o.maxSpm) && o.maxSpm > 0 ? o.maxSpm : Number.POSITIVE_INFINITY
+  const pace = Math.min(o.spm, ceilingSpm)
+  const perMs = ceilingPerMs(o.maxSpm)
+  const depth = clamp(o.depth / 100, 0, 1)
+  if (n < 2 || !(pace > 0) || !(depth > 0)) {
+    actions.forEach(copy)
+    return out
+  }
+
+  let i = 0
+  while (i < n) {
+    // A run: from point i as far as the lines stay slow.
+    let j = i
+    while (j < n - 1 && segmentSpeed(actions[j], actions[j + 1]) <= slowest)
+      j++
+    const run = j > i ? fillRun(actions, i, j, o, { pace, ceilingSpm, perMs, depth }) : null
+    if (run) {
+      for (const p of run) {
+        added?.add(p)
+        out.push(p)
+      }
+    }
+    else {
+      for (let k = i; k <= j; k++)
+        copy(actions[k])
+    }
+    // The line out of point j is a fast one: the next run can start at the point after.
+    i = j + 1
+  }
+  return out
+}
+
+/** One slow run, points `i` to `j`, filled: its new points (the two ends included), or null to leave it as written. */
+function fillRun(
+  actions: readonly ScaleAction[],
+  i: number,
+  j: number,
+  o: FillOptions,
+  lim: { pace: number, ceilingSpm: number, perMs: number, depth: number },
+): ScaleAction[] | null {
+  const t0 = actions[i].at
+  const t1 = actions[j].at
+  const span = t1 - t0
+  if (span < o.afterMs || span < 2 || (o.longestMs > 0 && span > o.longestMs))
+    return null
+  // Whole strokes: as near the asked pace as fits, never more a minute than the ceiling, never shorter than half a second each.
+  const fits = (perMinute: number) => Math.max(1, Math.floor(span * perMinute / 60_000 + 1e-9))
+  const strokes = Math.max(1, Math.min(Math.round(span * lim.pace / 60_000), fits(lim.ceilingSpm), fits(120)))
+  const steps = 2 * strokes
+  const at = (k: number) => (k === 0 ? t0 : k === steps ? t1 : Math.round(t0 + span * k / steps))
+  // The script's own line under the fill.
+  const base = (k: number) => (k === 0 ? actions[i].pos : k === steps ? actions[j].pos : positionAt(actions, at(k)))
+  const up = -o.down
+  const pts: ScaleAction[] = []
+  let deepest = 0
+  for (let k = 0; k <= steps; k++) {
+    const b = base(k)
+    if (k % 2 === 0) {
+      pts.push({ at: at(k), pos: b })
+      continue
+    }
+    // How far the lines either side of this turn may go, less what the script's own drift takes.
+    const before = lim.perMs * (at(k) - at(k - 1)) - Math.abs(b - base(k - 1))
+    const after = lim.perMs * (at(k + 1) - at(k)) - Math.abs(base(k + 1) - b)
+    const soft = strokes >= 3 && (k === 1 || k === steps - 1) ? 0.5 : 1
+    const d = Math.max(0, Math.min(lim.depth * soft, before, after))
+    // Away from the bottom while there is room; else toward whichever end is further, as far as it goes.
+    const roomAway = up > 0 ? 1 - b : b
+    const way = d <= roomAway + 1e-9 || roomAway >= 1 - roomAway ? up : -up
+    const pos = clamp(b + way * d, 0, 1)
+    deepest = Math.max(deepest, Math.abs(pos - b))
+    pts.push({ at: at(k), pos })
+  }
+  for (let k = 1; k < pts.length; k++) {
+    if (!(pts[k].at > pts[k - 1].at))
+      return null
+  }
+  return deepest >= MIN_ADDED ? pts : null
 }
 
 /**
@@ -448,13 +763,24 @@ export function humanise(actions: readonly ScaleAction[], amount: HumaniseLevel,
  *    and everything after treats the result as if it were written that way
  *    (doubled strokes double the repeats too).
  * 3. The stroke count, which decides where the turning points are.
- * 4. Smoothing, on that shape, to iron out its jitter.
- * 5. Humanising after smoothing, so smoothing does not iron the variations
+ * 4. Rebound, on those turning points: the stroke count rebuilds the script
+ *    from them and would erase a bounce.
+ * 5. Filler after Rebound, so a bounce goes in first and the fill of the
+ *    pause under it starts after it.
+ * 6. Smoothing, on that shape, to iron out its jitter.
+ * 7. Humanising after smoothing, so smoothing does not iron the variations
  *    away, and before the range, so they stay inside it.
- * 6. Invert and the output range.
- * 7. The speed cap last, so it holds on what actually reaches the device.
+ * 8. Invert and the output range.
+ * 9. The speed cap last, so it holds on what actually reaches the device.
  *    It shortens the travel of strokes that are too fast rather than moving
  *    anything in time (the same method as the intensity knob).
+ *
+ * Rebound and Filler add motion, so they hold what they add to the speed
+ * ceiling themselves (`ctx.maxSpm`; a script as written is never held to
+ * it). Smoothing and humanising leave what was added alone, so it reaches
+ * the range and the speed cap as it was made, and those two only ever
+ * shorten travel. Both need to know which way is down on the device; invert
+ * comes later, so they are told.
  *
  * The stretch to repeat is in video time, as the player shows it; it is
  * moved by the offset into the script's own time here.
@@ -470,10 +796,25 @@ export function applyTweaks(actions: readonly ScaleAction[], t: ScriptTweaks, ct
   }
   if (t.strokes !== 'as-is')
     shaped = restroke(shaped, t.strokes)
+  // What Rebound and Filler add, by index once they are done: smoothing and humanising leave it as made.
+  let keep: Set<number> | undefined
+  if (t.rebound || t.filler) {
+    const added = new Set<ScaleAction>()
+    const down = t.invert ? 1 : -1
+    if (t.rebound)
+      shaped = reboundInto(shaped, { minTravel: t.reboundMin, height: t.reboundHeight, ms: t.reboundMs, down, maxPerMs: ceilingPerMs(ctx.maxSpm) }, added)
+    if (t.filler)
+      shaped = fillInto(shaped, { below: t.fillBelow, afterMs: t.fillAfterMs, spm: t.fillSpm, depth: t.fillDepth, longestMs: t.fillLongestSec * 1000, down, maxSpm: ctx.maxSpm }, added)
+    keep = new Set<number>()
+    for (let i = 0; i < shaped.length; i++) {
+      if (added.has(shaped[i]))
+        keep.add(i)
+    }
+  }
   if (t.smooth !== 'off')
-    shaped = smoothActions(shaped, SMOOTH_WINDOW[t.smooth], t.smoothAbove)
+    shaped = smoothActions(shaped, SMOOTH_WINDOW[t.smooth], t.smoothAbove, keep)
   if (t.humanise !== 'off')
-    shaped = humanise(shaped, t.humanise, ctx.seed ?? '')
+    shaped = humanise(shaped, t.humanise, ctx.seed ?? '', keep)
   let out: ScaleAction[] = shaped === actions ? actions.map(a => ({ at: a.at, pos: a.pos })) : shaped as ScaleAction[]
 
   const lo = t.min / 100
