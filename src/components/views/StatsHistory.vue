@@ -86,7 +86,13 @@ function moveMonth(by: number) {
   shown.value = { y: Math.floor(i / 12), m: i % 12 }
 }
 const monthTitle = computed(() => new Date(shown.value.y, shown.value.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))
-const weeks = computed(() => monthWeeks(shown.value.y, shown.value.m, weekStart))
+/** Always six rows, the last ones empty in a short month, so the card keeps its height from month to month. */
+const weeks = computed(() => {
+  const w = monthWeeks(shown.value.y, shown.value.m, weekStart)
+  while (w.length < 6)
+    w.push(Array.from({ length: 7 }, () => null))
+  return w
+})
 
 const monthSums = computed(() => weeks.value.flat().filter((c): c is MonthCell => !!c).map(c => summaries.value.get(c.key)).filter(d => !!d))
 const monthLongest = computed(() => Math.max(0, ...monthSums.value.map(d => d.longest)))
@@ -415,11 +421,12 @@ function deleteSession() {
           </h2>
           <UiIconButton icon="i-carbon-chevron-right" label="Month after" size="sm" :disabled="shownIndex >= thisMonth" @click="moveMonth(1)" />
         </div>
-        <div class="gap-1.5 grid grid-cols-7" :aria-label="monthTitle">
+        <!-- A new month fades in where the last one was -->
+        <div :key="`${shown.y}-${shown.m}`" class="gap-1.5 grid grid-cols-7 animate-fade-in" :aria-label="monthTitle">
           <span v-for="w in weekdays" :key="w" class="text-[10.5px] text-fg-faint text-center" aria-hidden="true">{{ w }}</span>
           <template v-for="(week, wi) in cells" :key="wi">
             <template v-for="(c, di) in week" :key="`${wi}-${di}`">
-              <span v-if="!c" aria-hidden="true" />
+              <span v-if="!c" class="aspect-square" aria-hidden="true" />
               <button
                 v-else
                 v-tip="c.label"
