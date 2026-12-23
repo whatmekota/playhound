@@ -87,21 +87,35 @@ let liveAt = -1
 let liveDrawn = 0
 const LIVE_EVERY_MS = 80
 
+/**
+ * While it plays, every frame is looked at. Paused, the loop rests once the
+ * frame the video stands on is drawn, and starts again when it plays or is
+ * moved: it used to run sixty times a second over a still picture.
+ */
 function drawLive(now: number) {
-  liveFrame = requestAnimationFrame(drawLive)
+  liveFrame = null
+  if (!paintLive(now) || player.isPlaying)
+    liveFrame = requestAnimationFrame(drawLive)
+}
+
+/** Whether the canvas now shows the frame the video is on. */
+function paintLive(now: number): boolean {
   const c = liveEl.value
   const v = document.querySelector<HTMLVideoElement>('video[data-ph-main]')
   if (!c || !v || v.readyState < 2 || !v.videoWidth)
-    return
-  if (v.currentTime === liveAt || now - liveDrawn < LIVE_EVERY_MS)
-    return
-  liveAt = v.currentTime
+    return false
+  if (v.currentTime === liveAt)
+    return true
+  if (now - liveDrawn < LIVE_EVERY_MS)
+    return false
+  // Mid-seek the frame is not there yet: draw again once it is.
+  liveAt = v.seeking ? -1 : v.currentTime
   liveDrawn = now
   const dpr = window.devicePixelRatio || 1
   const w = Math.round(c.clientWidth * dpr)
   const h = Math.round(c.clientHeight * dpr)
   if (!w || !h)
-    return
+    return false
   if (c.width !== w || c.height !== h) {
     c.width = w
     c.height = h
@@ -125,6 +139,7 @@ function drawLive(now: number) {
     c.getContext('2d')?.drawImage(v, sx, sy, sw, sh, 0, 0, w, h)
   }
   catch {}
+  return !v.seeking
 }
 
 watch([live, liveEl], ([on, el]) => {
@@ -135,6 +150,11 @@ watch([live, liveEl], ([on, el]) => {
   if (on && el)
     liveFrame = requestAnimationFrame(drawLive)
 }, { immediate: true })
+// Rested (paused): playing again, or a seek, starts it.
+watch(() => [player.isPlaying, player.currentTime], () => {
+  if (liveFrame === null && live.value && liveEl.value)
+    liveFrame = requestAnimationFrame(drawLive)
+})
 onBeforeUnmount(() => liveFrame !== null && cancelAnimationFrame(liveFrame))
 
 // ─── Slim progress (over other views) ────────────────────────────────────────
