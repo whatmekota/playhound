@@ -1832,7 +1832,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
         <Transition name="vp-bar">
           <div
             v-if="player.isFullscreen && chromeVisible && !compact"
-            class="px-5 pb-4 pt-16 pointer-events-none inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
+            class="vp-fsbar px-5 pb-4 pt-16 pointer-events-none inset-x-0 bottom-0 absolute z-30 from-black/85 to-transparent via-black/45 bg-gradient-to-t"
             @pointerenter="overChrome = true"
             @pointerleave="overChrome = false"
           >
@@ -1852,7 +1852,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
               <div class="ml-2 flex gap-1.5 items-center">
                 <UiIconButton :icon="volumeIcon" :label="player.isMuted ? 'Unmute' : 'Mute'" :kbd="hotkeys.tip('mute')" variant="glass" size="md" @click="toggleMute()" />
-                <UiSlider v-model="volumeModel" variant="glass" class="w-24" hide-value />
+                <UiSlider v-model="volumeModel" variant="glass" class="vp-fold-4 w-24" hide-value />
                 <span v-if="sound.boosted.value" v-tip="boostTip" class="vp-boost">{{ boostLabel(sound.boost.value) }}</span>
               </div>
 
@@ -1869,7 +1869,7 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                   @click="sessionActions.edge('ui')"
                 />
                 <span class="i-carbon-meter-alt text-[15px] text-white/70" aria-hidden="true" />
-                <UiSlider v-model="knobModel" variant="glass" class="w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
+                <UiSlider v-model="knobModel" variant="glass" class="vp-fold-2 w-20" :min="MIN_INTENSITY" :max="MAX_INTENSITY" :step="0.05" :reset="1" hide-value />
                 <span class="text-[12px] text-white/75 num w-9">{{ Math.round(control.intensityScale * 100) }}%</span>
               </div>
 
@@ -1877,9 +1877,9 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
                 <PlayerClock part="elapsed" /> <span class="text-white/45">/ <PlayerClock part="end" class="hover:text-white/80" /></span>
               </span>
 
-              <div v-if="chapters.length > 1" class="ml-3 flex gap-0.5 min-w-0 items-center">
+              <div v-if="chapters.length > 1" class="vp-fold-5 ml-3 flex gap-0.5 min-w-0 items-center">
                 <UiIconButton icon="i-carbon-skip-back-outline" label="Previous chapter" :kbd="hotkeys.tip('chapter-prev')" variant="glass" size="sm" @click="skipChapter(-1)" />
-                <span class="text-[12px] text-white/75 px-1 max-w-40 truncate">{{ currentChapter?.name }}</span>
+                <span class="vp-fold-1 text-[12px] text-white/75 px-1 max-w-40 truncate">{{ currentChapter?.name }}</span>
                 <UiIconButton icon="i-carbon-skip-forward-outline" label="Next chapter" :kbd="hotkeys.tip('chapter-next')" variant="glass" size="sm" @click="skipChapter(1)" />
                 <UiIconButton icon="i-carbon-fire" label="Next peak" :kbd="hotkeys.tip('next-peak')" variant="glass" size="sm" @click="sessionActions.nextPeak()" />
                 <UiIconButton icon="i-carbon-flag-filled" label="Finish — the most intense part" :kbd="hotkeys.tip('finish')" variant="glass" size="sm" @click="sessionActions.finish()" />
@@ -1887,13 +1887,13 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 
               <div class="flex-1" />
 
-              <UiIconButton icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" :kbd="hotkeys.tip('shuffle')" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
+              <UiIconButton class="vp-fold-3" icon="i-carbon-shuffle" :label="queue.shuffle ? 'Shuffle on' : 'Shuffle off'" :kbd="hotkeys.tip('shuffle')" variant="glass" size="md" :active="queue.shuffle" @click="playback.toggleShuffle()" />
               <UiIconButton
                 :icon="queue.repeatMode === 'one' ? 'i-carbon-repeat-one' : 'i-carbon-repeat'"
                 :label="queue.repeatMode === 'off' ? 'Repeat off' : queue.repeatMode === 'all' ? 'Repeat all' : 'Repeat one'"
-                :kbd="hotkeys.tip('repeat')" variant="glass" size="md" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
+                :kbd="hotkeys.tip('repeat')" variant="glass" size="md" class="vp-fold-3" :active="queue.repeatMode !== 'off'" @click="playback.cycleRepeat()"
               />
-              <UiIconButton icon="i-carbon-chart-histogram" label="Speed heatmap on the timeline" variant="glass" size="md" :active="heatmap" @click="heatmap = !heatmap" />
+              <UiIconButton class="vp-fold-3" icon="i-carbon-chart-histogram" label="Speed heatmap on the timeline" variant="glass" size="md" :active="heatmap" @click="heatmap = !heatmap" />
 
               <!-- Subtitles, with the same in-player menu as speed below. -->
               <div v-if="subs.tracks.length" class="relative">
@@ -2341,6 +2341,41 @@ defineExpose({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume,
 .vp-title-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+/* The fullscreen bar gives way by its own width (a narrow or scaled-up
+   screen), least needed first: the chapter's name, the intensity slider (its
+   number stays, and the keys), shuffle, repeat and the heatmap switch (their
+   keys still work), the volume slider, then the chapter buttons. Play, the
+   time, speed, up next and Exit fullscreen never go: the row used to run off
+   the right edge and take Exit with it. */
+.vp-fsbar {
+  container-type: inline-size;
+}
+@container (max-width: 1200px) {
+  .vp-fold-1 {
+    display: none !important;
+  }
+}
+@container (max-width: 1060px) {
+  .vp-fold-2 {
+    display: none !important;
+  }
+}
+@container (max-width: 940px) {
+  .vp-fold-3 {
+    display: none !important;
+  }
+}
+@container (max-width: 800px) {
+  .vp-fold-4 {
+    display: none !important;
+  }
+}
+@container (max-width: 680px) {
+  .vp-fold-5 {
+    display: none !important;
+  }
 }
 
 /* Fullscreen bar slides up out of the bottom edge. */
