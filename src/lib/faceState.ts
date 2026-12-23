@@ -167,6 +167,20 @@ export const EXPR_TIMING = {
   shockHoldMs: 2500,
 } as const
 
+/** The part of the timing the user's mood setting can change (kerfusLook's moodTiming). */
+export interface ExprTiming {
+  dwellMs: number
+  /** Takes EXPR_BAND's place. */
+  band: number
+  sleepAfterMs: number
+}
+
+export const DEFAULT_EXPR_TIMING: ExprTiming = {
+  dwellMs: EXPR_TIMING.dwellMs,
+  band: EXPR_BAND,
+  sleepAfterMs: EXPR_TIMING.sleepAfterMs,
+}
+
 export interface ExprState {
   expr: FaceExpression
   /** When `expr` was put on. */
@@ -185,43 +199,44 @@ export function initialExprState(now: number): ExprState {
 /**
  * Ladder step for an intensity, given the step currently worn.
  *
- * Climbing needs the full threshold; falling back needs to drop EXPR_BAND
- * under it. Without the gap, an intensity hovering at 0.6 would flip between
+ * Climbing needs the full threshold; falling back needs to drop `band`
+ * (EXPR_BAND unless the mood says otherwise) under it. Without the gap, an intensity hovering at 0.6 would flip between
  * focused and excited every frame.
  */
-export function ladderStep(current: number, x: number): number {
+export function ladderStep(current: number, x: number, band: number = EXPR_BAND): number {
   let step = Math.max(0, Math.min(LADDER.length - 1, current))
   while (step < LADDER.length - 1 && x >= EXPR_UP[step])
     step++
-  while (step > 0 && x < EXPR_UP[step - 1] - EXPR_BAND)
+  while (step > 0 && x < EXPR_UP[step - 1] - band)
     step--
   return step
 }
 
 /** What the inputs want right now, before any dwell. */
-export function targetExpression(prev: ExprState, input: { active: boolean, intensity: number, panic: boolean }, now: number): FaceExpression {
+export function targetExpression(prev: ExprState, input: { active: boolean, intensity: number, panic: boolean }, now: number, timing: ExprTiming = DEFAULT_EXPR_TIMING): FaceExpression {
   if (input.panic)
     return 'shocked'
   if (prev.expr === 'shocked' && now - prev.since < EXPR_TIMING.shockHoldMs)
     return 'shocked'
   if (!input.active)
-    return now - prev.lastActiveAt >= EXPR_TIMING.sleepAfterMs ? 'sleepy' : 'calm'
+    return now - prev.lastActiveAt >= timing.sleepAfterMs ? 'sleepy' : 'calm'
   // Off the ladder (asleep, shocked), start from the bottom: the climb is
   // then decided by the thresholds alone, with nothing to be sticky about.
   const at = LADDER.indexOf(prev.expr)
-  return LADDER[ladderStep(at < 0 ? 0 : at, clamp01(input.intensity))]
+  return LADDER[ladderStep(at < 0 ? 0 : at, clamp01(input.intensity), timing.band)]
 }
 
 /**
  * Advance the expression one sample.
  *
  * Panic is the one change that does not wait. Everything else has to be asked
- * for continuously for `dwellMs` before it shows.
+ * for continuously for `dwellMs` before it shows. `timing` is the user's mood
+ * setting; without it this is the built-in timing.
  */
-export function stepExpression(prev: ExprState, input: { active: boolean, intensity: number, panic: boolean }, now: number): ExprState {
+export function stepExpression(prev: ExprState, input: { active: boolean, intensity: number, panic: boolean }, now: number, timing: ExprTiming = DEFAULT_EXPR_TIMING): ExprState {
   const lastActiveAt = input.active || input.panic ? now : prev.lastActiveAt
   const base = { ...prev, lastActiveAt }
-  const want = targetExpression(base, input, now)
+  const want = targetExpression(base, input, now, timing)
 
   if (want === prev.expr) {
     // While panic holds, keep restarting the clock, so the linger after it
@@ -233,7 +248,7 @@ export function stepExpression(prev: ExprState, input: { active: boolean, intens
     return { expr: 'shocked', since: now, pending: null, pendingSince: now, lastActiveAt }
   if (prev.pending !== want)
     return { ...base, pending: want, pendingSince: now }
-  if (now - prev.pendingSince >= EXPR_TIMING.dwellMs)
+  if (now - prev.pendingSince >= timing.dwellMs)
     return { expr: want, since: now, pending: null, pendingSince: now, lastActiveAt }
   return base
 }

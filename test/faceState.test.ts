@@ -1,8 +1,9 @@
-import type { ExprState, FaceInputs, FaceMessage } from '../src/lib/faceState'
+import type { ExprState, ExprTiming, FaceInputs, FaceMessage } from '../src/lib/faceState'
 import { describe, expect, it } from 'vitest'
 import {
   buildFaceMessage,
   cleanTitle,
+  DEFAULT_EXPR_TIMING,
   DEFAULT_SIGNALS,
   deriveIntensity,
   derivePhase,
@@ -144,6 +145,60 @@ describe('stepExpression', () => {
     expect(s.expr).toBe('sleepy')
     s = run(s, active(0.7), 60_000, EXPR_TIMING.dwellMs + 200)
     expect(s.expr).toBe('excited')
+  })
+})
+
+describe('stepExpression with the mood\'s timing', () => {
+  const active = (intensity: number) => ({ active: true, intensity, panic: false })
+  const idle = { active: false, intensity: 0, panic: false }
+  /** As `run`, with a timing. */
+  function runWith(timing: ExprTiming, state: ExprState, input: { active: boolean, intensity: number, panic: boolean }, from: number, ms: number, step = 100) {
+    let s = state
+    for (let t = from; t <= from + ms; t += step)
+      s = stepExpression(s, input, t, timing)
+    return s
+  }
+
+  it('is the built-in timing when given the defaults', () => {
+    let a = initialExprState(0)
+    let b = initialExprState(0)
+    for (let t = 0; t < 120_000; t += 100) {
+      const input = t < 40_000 ? active(0.5 + Math.sin(t / 900) * 0.45) : t < 100_000 ? idle : { active: true, intensity: 0.9, panic: t > 110_000 }
+      a = stepExpression(a, input, t)
+      b = stepExpression(b, input, t, DEFAULT_EXPR_TIMING)
+      expect(b).toEqual(a)
+    }
+  })
+
+  it('a longer dwell keeps a shorter wish from showing', () => {
+    const steady = { ...DEFAULT_EXPR_TIMING, dwellMs: 3000 }
+    let s = runWith(steady, initialExprState(0), active(0.7), 0, 2000)
+    expect(s.expr).toBe('calm')
+    expect(s.pending).toBe('excited')
+    s = runWith(steady, s, active(0.7), 2100, 1000)
+    expect(s.expr).toBe('excited')
+  })
+
+  it('a wider band holds an expression further down', () => {
+    expect(ladderStep(2, 0.5, 0.12)).toBe(2) // excited holds down to 0.48
+    expect(ladderStep(2, 0.5)).toBe(1)
+    expect(ladderStep(2, 0.47, 0.12)).toBe(1)
+    expect(ladderStep(2, 0.57, 0.04)).toBe(2)
+    expect(ladderStep(2, 0.55, 0.04)).toBe(1)
+    const steady = { ...DEFAULT_EXPR_TIMING, band: 0.12 }
+    let s = runWith(steady, initialExprState(0), active(0.7), 0, 3000)
+    s = runWith(steady, s, active(0.5), 3100, 5000)
+    expect(s.expr).toBe('excited')
+  })
+
+  it('nods off when the mood says', () => {
+    const quick = { ...DEFAULT_EXPR_TIMING, sleepAfterMs: 20_000 }
+    let s = runWith(quick, initialExprState(0), idle, 0, 19_000, 500)
+    expect(s.expr).toBe('calm')
+    s = runWith(quick, s, idle, 20_000, EXPR_TIMING.dwellMs + 500, 500)
+    expect(s.expr).toBe('sleepy')
+    // Panic does not wait for any of it.
+    expect(stepExpression(s, { active: false, intensity: 0, panic: true }, 30_000, { ...quick, dwellMs: 3000 }).expr).toBe('shocked')
   })
 })
 

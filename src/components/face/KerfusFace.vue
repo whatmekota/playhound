@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { FaceMessage } from '~/lib/faceState'
-import type { KerfusColor } from '~/lib/kerfus'
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { KERFUS as K, KERFUS_BLUSH, KERFUS_BOX, KERFUS_COLORS, kerfusPose } from '~/lib/kerfus'
 import { cancelPaint, requestPaint } from '~/lib/videoSolo'
@@ -20,24 +19,31 @@ import { cancelPaint, requestPaint } from '~/lib/videoSolo'
 const props = withDefaults(defineProps<{
   msg: FaceMessage | null
   edging?: boolean
-  color?: KerfusColor
+  /** A finish just happened: heart eyes and a blush while it is set. Panic and an edge still win. */
+  celebrate?: boolean
+  /** The colour of his lines, any CSS colour (kerfusLook's resolveInk). */
+  ink?: string
   /** Draw it as a dot-matrix screen. Off for small previews, where it only shimmers. */
   led?: boolean
   /** Glow around the lines. */
   glow?: boolean
-}>(), { edging: false, color: 'blue', led: false, glow: true })
+}>(), { edging: false, celebrate: false, ink: KERFUS_COLORS.blue, led: false, glow: true })
 
 const id = useId()
-const ink = computed(() => KERFUS_COLORS[props.color])
 
 const intensity = computed(() => props.msg?.intensity ?? 0)
-const pose = computed(() => kerfusPose({
-  expr: props.msg?.expr ?? null,
-  panicked: !!props.msg?.panic,
-  edging: props.edging,
-  intensity: intensity.value,
-  hearts: 'never',
-}))
+const pose = computed(() => {
+  const expr = props.msg?.expr ?? null
+  // Celebrating, he is flustered whatever he was (asleep, even), bar a fright.
+  const party = props.celebrate && expr !== 'shocked'
+  return kerfusPose({
+    expr: party ? 'flustered' : expr,
+    panicked: !!props.msg?.panic,
+    edging: props.edging,
+    intensity: intensity.value,
+    hearts: party ? 'always' : 'never',
+  })
+})
 /** Something is driving strokes, so the bob has a rhythm to ride. */
 const moving = computed(() => {
   const m = props.msg

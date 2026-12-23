@@ -3,6 +3,7 @@ import type { FaceExpression, FaceSignals } from '~/lib/faceState'
 import type { KerfusColor } from '~/lib/kerfus'
 import { computed, ref } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
+import KerfusMoodControls from '~/components/face/KerfusMoodControls.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -16,6 +17,7 @@ import { RC_PORT, remoteRoom } from '~/composables/useRemoteLink'
 import { toast } from '~/composables/useToast'
 import { FACE_RATE_MAX, FACE_RATE_MIN } from '~/lib/faceState'
 import { KERFUS_COLORS } from '~/lib/kerfus'
+import { moodSummary, resolveInk } from '~/lib/kerfusLook'
 import { remoteEnabled } from '~/stores/remoteStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useUiStore } from '~/stores/uiStore'
@@ -95,7 +97,8 @@ const bytes = computed(() => (json.value ? new TextEncoder().encode(JSON.stringi
 // ─── Screen face ─────────────────────────────────────────────────────────────
 const screen = faceScreenSettings()
 const ctl = useSessionControlStore()
-const edging = computed(() => ctl.phase === 'falling' || ctl.phase === 'holding')
+const edging = computed(() => screen.value.mood.onEdge && (ctl.phase === 'falling' || ctl.phase === 'holding'))
+const moodOpen = ref(true)
 const COLORS = Object.entries(KERFUS_COLORS) as [KerfusColor, string][]
 
 // ─── Sending ─────────────────────────────────────────────────────────────────
@@ -268,7 +271,7 @@ function turnOnRelay() {
     <!-- ─── Screen face: Kerfus in a window of its own ───────────────────── -->
     <UiSection title="Screen face" icon="i-carbon-screen" :live="face.screenOpen.value" :summary="face.windowOpen.value ? 'open' : ui.isFloatingOpen('kerfus') ? 'floating' : undefined">
       <div class="rounded-[var(--radius-lg)] bg-black flex h-[96px] items-center justify-center overflow-hidden">
-        <KerfusFace class="h-full" :msg="msg" :edging="edging" :color="screen.color" />
+        <KerfusFace class="h-full" :msg="msg" :edging="edging" :celebrate="face.celebrating.value" :ink="resolveInk(screen)" />
       </div>
       <p class="hint">
         Kerfus, in a window you can put on a second monitor, or floating in a corner over the app. It follows the session
@@ -302,6 +305,11 @@ function turnOnRelay() {
         </div>
       </div>
       <UiSwitch v-model="screen.led" size="sm" label="Dot-matrix look" hint="Draw it as an LED panel, like the robot's screen" />
+    </UiSection>
+
+    <!-- ─── Mood: which expressions he shows, on every face ──────────────── -->
+    <UiSection v-model:open="moodOpen" title="Mood" icon="i-carbon-face-satisfied" collapsible :summary="moodSummary(screen.mood)">
+      <KerfusMoodControls />
     </UiSection>
 
     <!-- ─── What and how often ────────────────────────────────────────────── -->

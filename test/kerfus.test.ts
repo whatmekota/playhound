@@ -24,4 +24,12 @@ describe('kerfusPose', () => {
     expect(kerfusPose({ ...base, expr: 'flustered', hearts: 'auto' }).eyes).toBe('squeeze')
     expect(kerfusPose({ ...base, expr: 'calm', hearts: 'always' }).eyes).toBe('hearts')
   })
+
+  it('can wear hearts in place of the flustered face, and only then', () => {
+    expect(kerfusPose({ ...base, expr: 'flustered', hearts: 'flustered' })).toMatchObject({ eyes: 'hearts', blush: true })
+    for (const expr of ['calm', 'focused', 'excited', 'sleepy', 'shocked'] as const)
+      expect(kerfusPose({ ...base, expr, hearts: 'flustered' }).eyes).not.toBe('hearts')
+    expect(kerfusPose({ ...base, expr: 'flustered', hearts: 'flustered', panicked: true }).eyes).toBe('shut')
+    expect(kerfusPose({ ...base, expr: 'flustered', hearts: 'flustered', edging: true }).eyes).toBe('sad')
+  })
 })

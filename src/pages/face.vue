@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useEventListener, useIdle } from '@vueuse/core'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import KerfusFace from '~/components/face/KerfusFace.vue'
 import { faceScreenSettings, useFaceFeed } from '~/composables/useFaceScreen'
-import { KERFUS_COLORS } from '~/lib/kerfus'
+import { resolveInk } from '~/lib/kerfusLook'
 
 defineOptions({ name: 'FacePage' })
 
@@ -17,7 +17,8 @@ defineOptions({ name: 'FacePage' })
  * then closes, and the Face panel can close it from the main window.
  */
 const cfg = faceScreenSettings()
-const { msg, edging, connected, line, bye } = useFaceFeed({ onClose: close })
+const ink = computed(() => resolveInk(cfg.value))
+const { msg, edging, celebrate, connected, line, bye } = useFaceFeed({ onClose: close })
 
 onMounted(() => {
   document.title = 'playhound face'
@@ -56,9 +57,9 @@ const { idle } = useIdle(2500)
 
 <template>
   <main class="face-page" :class="{ 'cursor-none': idle }" @dblclick="toggleFullscreen">
-    <KerfusFace class="face" :msg="connected ? msg : null" :edging="connected && edging" :color="cfg.color" :led="cfg.led" />
+    <KerfusFace class="face" :msg="connected ? msg : null" :edging="connected && edging" :celebrate="connected && celebrate" :ink="ink" :led="cfg.led" />
     <Transition name="line">
-      <p v-if="line" :key="line" class="line" :style="{ color: KERFUS_COLORS[cfg.color] }">
+      <p v-if="line" :key="line" class="line" :style="{ color: ink }">
         {{ line }}
       </p>
     </Transition>
@@ -70,7 +71,7 @@ const { idle } = useIdle(2500)
         <span class="i-carbon-close" />
       </button>
     </div>
-    <p class="status" :class="{ shown: !connected || !idle }" :style="{ color: KERFUS_COLORS[cfg.color] }">
+    <p class="status" :class="{ shown: !connected || !idle }" :style="{ color: ink }">
       {{ connected ? (fullscreen ? 'Esc leaves full screen' : 'double-click for full screen · Esc closes') : 'waiting for playhound' }}
     </p>
   </main>

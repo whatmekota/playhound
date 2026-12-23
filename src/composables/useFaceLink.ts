@@ -13,6 +13,7 @@ import {
   stepExpression,
 } from '~/lib/faceState'
 import { sampleEnvelope } from '~/lib/funscriptAnalysis'
+import { CELEBRATE_MS, moodTiming, wornExpression } from '~/lib/kerfusLook'
 import { KEYS } from '~/lib/persist'
 import { momentIntensity, speedDistribution } from '~/lib/scriptIntensity'
 import { useAudioStore } from '~/stores/audio'
@@ -22,8 +23,9 @@ import { usePlayerStore } from '~/stores/playerStore'
 import { useSafetyStore } from '~/stores/safetyStore'
 import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
+import { useStatsStore } from '~/stores/statsStore'
 import { useButtplug } from './useButtplug'
-import { faceScreenOpen, faceWindowOpen, hostFaceScreens, publishFaceFrame } from './useFaceScreen'
+import { faceScreenOpen, faceScreenSettings, faceWindowOpen, hostFaceScreens, publishFaceFrame } from './useFaceScreen'
 import { useHandy } from './useHandy'
 import { useRemoteStatus } from './useRemoteStatus'
 import { analyseActions, scriptAnalysisKey } from './useScriptAnalysis'
@@ -54,8 +56,11 @@ let settings: Ref<FaceLinkSettings> | null = null
 let started = false
 
 const preview = shallowRef<FaceMessage | null>(null)
+/** The expression worn, after the user's mood settings (which ones he may show). */
 const expression = ref<FaceExpression>('calm')
 const pendingExpression = ref<FaceExpression | null>(null)
+/** A finish is being celebrated on the screen faces. */
+const celebrating = ref(false)
 const sentCount = ref(0)
 const lastSentAt = ref(0)
 /** Last time a frame from the face identified itself (see docs/face-protocol.md). */
@@ -102,6 +107,14 @@ function start() {
     const bp = useButtplug()
     const handy = useHandy()
     const ctl = useSessionControlStore()
+    const stats = useStatsStore()
+    /** The user's say in the mood: which expressions, how lively, the reactions. */
+    const screen = faceScreenSettings()
+    /** A finish is celebrated until then (performance.now()). */
+    let celebrateUntil = 0
+    watch(() => stats.finishSeq, () => {
+      celebrateUntil = performance.now() + CELEBRATE_MS
+    })
 
     /** Each script's sorted speeds, kept as long as its shared analysis is. */
     const distributions = new WeakMap<object, Float64Array>()
@@ -150,18 +163,22 @@ function start() {
       const t = performance.now()
       now.value = t
       const input = snapshot()
-      expr = stepExpression(expr, { active: isActive(input), intensity: deriveIntensity(input).value, panic: input.panicked }, t)
-      expression.value = expr.expr
-      pendingExpression.value = expr.pending
+      const mood = screen.value.mood
+      expr = stepExpression(expr, { active: isActive(input), intensity: deriveIntensity(input).value, panic: input.panicked }, t, moodTiming(mood))
+      // The mood is applied to what goes out, not to the state: see wornExpression.
+      const worn = wornExpression(expr, mood, t < celebrateUntil)
+      expression.value = worn.shown
+      pendingExpression.value = worn.pending
+      celebrating.value = worn.celebrate
 
-      const msg = buildFaceMessage(input, expr.expr, cfg.value.signals)
+      const msg = buildFaceMessage(input, worn.board, cfg.value.signals)
       preview.value = msg
 
       // A face window gets every frame: it is local, so there is nothing to save.
       screenOpen.value = faceScreenOpen(t)
       windowOpen.value = faceWindowOpen(t)
       if (screenOpen.value)
-        publishFaceFrame(buildFaceMessage(input, expr.expr), ctl.phase === 'falling' || ctl.phase === 'holding')
+        publishFaceFrame(buildFaceMessage(input, worn.shown), mood.onEdge && (ctl.phase === 'falling' || ctl.phase === 'holding'), worn.celebrate)
 
       const send = status.send.value
       if (!cfg.value.enabled || !send || !audience.value)
@@ -274,6 +291,7 @@ export function useFaceLink() {
     preview,
     expression,
     pendingExpression,
+    celebrating,
     sentCount,
     lastSentAt,
     now,
