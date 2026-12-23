@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { EffectScope } from 'vue'
 import type { DesktopDisplay } from '~/lib/browserApi'
 import type { PlayerAction } from '~/lib/hotkeys'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useElementSize, useLocalStorage } from '@vueuse/core'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, effectScope, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import ThanksAfterVideo from '~/components/thanks/ThanksAfterVideo.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiIconButton from '~/components/ui/UiIconButton.vue'
@@ -1294,12 +1295,25 @@ const volumeModel = computed({
 })
 
 // ─── Mini progress line ──────────────────────────────────────────────────────
+// Followed only while the mini player is there to show it: on the player
+// view, in fullscreen and popped out there is no line, and nothing runs for it.
 const miniBar = ref<HTMLElement | null>(null)
-const { redraw: redrawMiniBar } = useSmoothPlayhead((t) => {
-  const d = player.videoDuration
-  miniBar.value?.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
-}, true)
-watch(miniBar, el => el && redrawMiniBar())
+let miniBarScope: EffectScope | null = null
+watch(miniBar, (el) => {
+  miniBarScope?.stop()
+  miniBarScope = null
+  if (!el)
+    return
+  miniBarScope = effectScope(true)
+  miniBarScope.run(() => {
+    const { redraw } = useSmoothPlayhead((t) => {
+      const d = player.videoDuration
+      el.style.setProperty('--p', String(d > 0 ? Math.min(1, t / d) : 0))
+    }, true)
+    redraw()
+  })
+})
+onBeforeUnmount(() => miniBarScope?.stop())
 
 function closeMini() {
   // The shell's contract predates the camelCase rule.
