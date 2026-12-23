@@ -355,7 +355,7 @@ const triggerHint = computed(() => (r: Rule) => {
           v-for="(r, i) in rules"
           :key="r.id"
           class="well flex flex-col relative"
-          :class="r.enabled ? '' : 'opacity-60'"
+          :class="r.enabled ? '' : 'opacity-75'"
         >
           <span v-if="justFired(r.id)" :key="lastFired[r.id]" class="rule-fired" aria-hidden="true" />
           <div class="py-2 pl-2.5 pr-1 flex gap-2.5 items-start">
