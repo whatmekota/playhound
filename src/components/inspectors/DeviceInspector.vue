@@ -21,6 +21,7 @@ import { useHandy } from '~/composables/useHandy'
 import { useHeartRate } from '~/composables/useHeartRate'
 import { useHeartSteer } from '~/composables/useHeartSteer'
 import { useOfsServer } from '~/composables/useOfsServer'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { useSettings } from '~/composables/useSettings'
 import { axisOutput, useTCode } from '~/composables/useTCode'
 import { useTCodeNet } from '~/composables/useTCodeNet'
@@ -341,7 +342,8 @@ function setVibeMax(d: ButtplugClientDevice, v: number) {
 // ─── Heart rate ───────────────────────────────────────────────────────────────
 const hr = useHeartRate()
 const heart = hr.heartRate
-const heartOpen = ref(heart.status === 'connected' || heart.status === 'reconnecting' || !!hr.savedDevice.value)
+// Open by itself while a monitor is connected or remembered, until the user folds or opens it.
+const heartOpen = useSectionOpen('device', 'heart', () => heart.status === 'connected' || heart.status === 'reconnecting' || !!hr.savedDevice.value)
 const amazfitOpen = ref(false)
 const heartBusy = computed(() => heart.status === 'connecting')
 const heartLinked = computed(() => heart.status === 'connected' || heart.status === 'reconnecting')
@@ -545,7 +547,7 @@ const steerGraph = computed(() => {
 const live = computed(() => status.value.tone === 'ok' || status.value.tone === 'info')
 
 // ─── Axes ─────────────────────────────────────────────────────────────────────
-const axesOpen = ref(true)
+const axesOpen = useSectionOpen('device', 'axes', true)
 const expanded = ref<string | null>(null)
 function toggleAxis(ch: string) {
   expanded.value = expanded.value === ch ? null : ch
@@ -639,7 +641,7 @@ onBeforeUnmount(stopFrames)
 // ─── Latency ──────────────────────────────────────────────────────────────────
 // Rarely needed, so it sits closed and only says what it is set to.
 const latency = useDeviceLatency()
-const latencyOpen = ref(false)
+const latencyOpen = useSectionOpen('device', 'latency', false)
 const latencySummary = computed(() => {
   const device = latency.value ? `${latency.value > 0 ? '+' : '−'}${Math.abs(latency.value)} ms` : ''
   const ears = headphoneDelayMs() ? `headphones ${headphoneDelayMs()} ms` : ''
@@ -647,7 +649,7 @@ const latencySummary = computed(() => {
 })
 
 // ─── Presets ──────────────────────────────────────────────────────────────────
-const presetsOpen = ref(false)
+const presetsOpen = useSectionOpen('device', 'presets', false)
 const activePresetId = computed(() => device.detectActivePreset())
 const activePresetName = computed(() =>
   device.allPresets.find(p => p.id === activePresetId.value)?.name ?? 'Custom',
@@ -742,7 +744,7 @@ const moreMenu = computed<MenuItem[]>(() => [
   { label: 'Reset all axes', icon: 'i-carbon-reset', danger: true, run: resetAxes },
 ])
 
-const logOpen = ref(false)
+const logOpen = useSectionOpen('device', 'log', false)
 /**
  * How many lines the log holds, looked at once a second: read straight in the template, every
  * command sent (dozens a second) rendered this whole panel again, with the log closed.

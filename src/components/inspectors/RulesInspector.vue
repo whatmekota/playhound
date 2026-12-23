@@ -16,6 +16,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useRules } from '~/composables/useRules'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { toast } from '~/composables/useToast'
 import { MAX_LINE_DROP } from '~/lib/heartRate'
 import {
@@ -45,6 +46,9 @@ import RuleParamField from './RuleParamField.vue'
 const { config, log, firedCount, lastFired, live, paused, tryRule, clearLog } = useRules()
 
 const rules = computed(() => config.value.rules)
+
+const limitsOpen = useSectionOpen('rules', 'limits', true)
+const logOpen = useSectionOpen('rules', 'log', true)
 const onCount = computed(() => rules.value.filter(r => r.enabled).length)
 
 // A clock for "2m ago"; slow, nothing here needs to be exact.
@@ -501,7 +505,7 @@ const triggerHint = computed(() => (r: Rule) => {
     </UiSection>
 
     <!-- ─── Limits ─────────────────────────────────────────────────────────── -->
-    <UiSection title="Limits" icon="i-carbon-meter" :summary="`${config.maxPerMinute} a minute`" collapsible>
+    <UiSection v-model:open="limitsOpen" title="Limits" icon="i-carbon-meter" :summary="`${config.maxPerMinute} a minute`" collapsible>
       <UiSlider
         v-model="config.maxPerMinute"
         label="Most firings a minute"
@@ -514,7 +518,7 @@ const triggerHint = computed(() => (r: Rule) => {
     </UiSection>
 
     <!-- ─── Log ────────────────────────────────────────────────────────────── -->
-    <UiSection title="What fired" icon="i-carbon-catalog" :summary="log.length ? `last ${log.length}` : 'nothing yet'" collapsible>
+    <UiSection v-model:open="logOpen" title="What fired" icon="i-carbon-catalog" :summary="log.length ? `last ${log.length}` : 'nothing yet'" collapsible>
       <template v-if="log.length" #actions>
         <UiButton size="xs" variant="ghost" icon="i-carbon-erase" @click="clearLog">
           Clear

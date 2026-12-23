@@ -2,10 +2,14 @@
 import type { Backup, BackupFiles, PluginSize, RestoreResult, StorageInventory } from '~/lib/backup'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { countMoment } from '~/composables/achievementEvents'
+import { useSectionOpen } from '~/composables/useSectionOpen'
 import { toast } from '~/composables/useToast'
 import { isAndroidApp } from '~/lib/android/detect'
 import { backupErrorMessage, buildBackup, inventory, LARGE_PLUGIN_VALUE, LEAVE_OUT_ABOVE, leftOutOf, openBackup, pluginSizes, restoreBackup, saveBackup, summarize } from '~/lib/backup'
 import { desktop, onAndroid } from '~/lib/browserApi'
+
+const detailsOpen = useSectionOpen('backup', 'details', false)
+const notCoveredOpen = useSectionOpen('backup', 'notCovered', false)
 
 const inv = ref<StorageInventory | null>(null)
 const refreshing = ref(false)
@@ -288,7 +292,7 @@ function fmtBytes(n: number) {
       </ul>
     </UiSection>
 
-    <UiSection v-if="inv" title="Details" icon="i-carbon-catalog" collapsible :open="false" :summary="`${inv.local.length + inv.idb.length} entries`">
+    <UiSection v-if="inv" v-model:open="detailsOpen" title="Details" icon="i-carbon-catalog" collapsible :summary="`${inv.local.length + inv.idb.length} entries`">
       <div class="flex flex-col gap-2">
         <p class="eyebrow">
           Browser storage
@@ -392,7 +396,7 @@ function fmtBytes(n: number) {
       </Transition>
     </UiSection>
 
-    <UiSection title="Not covered" icon="i-carbon-information" collapsible :open="false">
+    <UiSection v-model:open="notCoveredOpen" title="Not covered" icon="i-carbon-information" collapsible>
       <p class="hint">
         Saved folder permissions cannot move between addresses, and browsers drop them between
         sessions — if the library is empty but the numbers above are not zero, re-pick the folder
