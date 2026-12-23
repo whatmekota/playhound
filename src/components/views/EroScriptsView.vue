@@ -9,7 +9,9 @@ import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
+import type { VideoEntry } from '~/stores/libraryStore'
 import { useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
+import { showInLibrary } from '~/components/library/useLibraryTags'
 import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
@@ -51,6 +53,7 @@ import { FIELD_LABELS } from '~/lib/topicFilters'
 import { indexPost, indexTopics } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
 import { useLibraryStore } from '~/stores/libraryStore'
+import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -262,12 +265,18 @@ const { loadScriptFiles } = useFunscript()
 const player = usePlayerStore()
 const ui = useUiStore()
 const library = useLibraryStore()
+const playback = usePlaybackStore()
 
 // ─── In the library ───────────────────────────────────────────────────────────
 // A topic is marked when a library video's saved link points at it (useLibraryTopics.ts).
 // The links are read from storage here, as the Library view does: without it they are
 // only known once that view was opened. Videos already looked up are skipped.
 watch(() => library.loadedAt, () => void loadUserMeta(library.videos), { immediate: true })
+/** Play a library video from the post it came from. */
+function playFromLibrary(v: VideoEntry) {
+  ui.openView('player')
+  void playback.play(v)
+}
 
 function lsGet(key: string) {
   try {
@@ -2442,6 +2451,21 @@ onBeforeUnmount(() => {
                   </UiBadge>
                 </div>
               </div>
+
+              <!-- The videos of the library that came from this post -->
+              <section v-if="inLibrary(openTopic.id)" class="flex flex-col gap-2">
+                <h3 class="eyebrow">
+                  In your library
+                </h3>
+                <div class="flex flex-col gap-1">
+                  <div v-for="v in inLibrary(openTopic.id)" :key="v.path || v.name" class="pl-2 pr-1 well flex gap-2 h-10 items-center">
+                    <span class="i-carbon-video-chat text-ok shrink-0" />
+                    <span v-tip="v.name" class="text-[12px] text-fg flex-1 truncate">{{ v.basename }}</span>
+                    <UiIconButton icon="i-carbon-play-filled-alt" label="Play" size="sm" @click="playFromLibrary(v)" />
+                    <UiIconButton icon="i-carbon-search-locate" label="Show in library" size="sm" @click="showInLibrary(v.name)" />
+                  </div>
+                </div>
+              </section>
 
               <!-- Loading the post -->
               <div v-if="openTopic.loading || (openTopic.funscriptUrls === undefined && !openTopic.failed)" class="flex flex-col gap-2">

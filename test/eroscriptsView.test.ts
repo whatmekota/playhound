@@ -162,7 +162,7 @@ describe('eroScripts view', () => {
     recordDownload(3, { phase: 'done' }, ['gone.mp4'])
     metas.set('two.mp4', { url: 'https://discuss.eroscripts.com/t/topic-2/2' })
     const library = useLibraryStore()
-    library.videos = [{ name: 'one.mp4' }, { name: 'two.mp4' }] as any
+    library.videos = [{ name: 'one.mp4', basename: 'one', path: 'one.mp4' }, { name: 'two.mp4', basename: 'two', path: 'two.mp4' }] as any
     const { wrapper } = mountView()
     await flushPromises()
     const marks = (id: number) => wrapper.get(`[data-topic-id="${id}"]`).text()
@@ -181,6 +181,15 @@ describe('eroScripts view', () => {
     expect(wrapper.findAll('[data-topic-id]').map(c => c.attributes('data-topic-id'))).toEqual(['3'])
     await chip().trigger('click')
     expect(wrapper.findAll('[data-topic-id]')).toHaveLength(3)
+    // The open post names the video and offers to play it or show it, even when the post itself does not load.
+    await wrapper.get('[data-topic-id="2"]').trigger('click')
+    await flushPromises()
+    const sheet = wrapper.get('aside')
+    expect(sheet.text()).toContain('In your library')
+    expect(sheet.text()).toContain('two')
+    expect(sheet.find('[aria-label="Play"]').exists()).toBe(true)
+    expect(sheet.find('[aria-label="Show in library"]').exists()).toBe(true)
+    expect(sheet.text()).toContain('Could not load this post')
     wrapper.unmount()
   })
 
