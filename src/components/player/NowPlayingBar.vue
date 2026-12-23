@@ -286,6 +286,8 @@ function toggleBinaural() {
   }
 }
 
+/** The beat, as the dock's chip says it: "6", "7.5". */
+const binauralHz = computed(() => String(Number(audio.beatDelta.value.toFixed(1))))
 const binauralLabel = computed(() => `${audio.baseFrequency.value} Hz · Δ${audio.beatDelta.value.toFixed(1)}`)
 
 // ─── Slim progress (off the player view) ────────────────────────────────────
@@ -889,13 +891,13 @@ function onDockMenu(e: MouseEvent) {
               <span :class="audio.isPlaying.value ? 'i-carbon-stop-filled-alt' : 'i-carbon-play-filled-alt'" />
             </button>
             <button
-              v-tip="'Binaural settings'"
+              v-tip="`Binaural tone: ${binauralLabel} · open its settings`"
               type="button"
               class="np-chip num"
               :class="[ui.inspector === 'binaural' ? 'bg-fg/8 text-fg' : '', audio.isPlaying.value ? '!text-info' : '']"
               @click="ui.toggleInspector('binaural')"
             >
-              Δ{{ audio.beatDelta.value.toFixed(1) }}
+              <span class="font-sans">Binaural</span> {{ binauralHz }} Hz
               <span v-if="audio.phase.value !== 'idle'" class="font-sans capitalize">· {{ audio.phase.value }}</span>
             </button>
           </div>
@@ -971,6 +973,8 @@ function onDockMenu(e: MouseEvent) {
           />
         </div>
 
+        <!-- Sound | the queue and the window -->
+        <div class="mx-1.5 divider-x" />
         <UiIconButton
           v-if="show('queue')"
           icon="i-carbon-list-boxes"
