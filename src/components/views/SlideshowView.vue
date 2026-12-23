@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AdvanceMode } from '~/composables/useSlideshowEngine'
 import type { VideoEntry } from '~/stores/libraryStore'
-import type { SlideshowOverlay, TransitionName } from '~/stores/slideshow'
+import type { SlideshowItem, SlideshowOverlay, TransitionName } from '~/stores/slideshow'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiEmpty from '~/components/ui/UiEmpty.vue'
@@ -22,7 +22,9 @@ import { useSetupActions } from '~/composables/useMediaSetups'
 import { useSlideshowEngine } from '~/composables/useSlideshowEngine'
 import { toast } from '~/composables/useToast'
 import { isAndroidApp } from '~/lib/android/detect'
+import { vLazyThumb } from '~/lib/thumbs'
 import { useAudioStore } from '~/stores/audio'
+import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useSlideshowStore } from '~/stores/slideshow'
@@ -47,6 +49,7 @@ const {
 } = useSlideshowStore()
 const audioStore = useAudioStore()
 const ui = useUiStore()
+const library = useLibraryStore()
 const playback = usePlaybackStore()
 const player = usePlayerStore()
 
@@ -221,6 +224,23 @@ function onRowDragEnd() {
 function setDuration(id: string, e: Event) {
   const v = (e.target as HTMLInputElement).value
   updateItem(id, { duration: v ? Math.max(0.5, +v) : undefined })
+}
+
+/** Library videos by path and by name, for the slide list's pictures. */
+const libraryIndex = computed(() => {
+  const byPath = new Map<string, VideoEntry>()
+  const byName = new Map<string, VideoEntry>()
+  for (const v of library.videos) {
+    byPath.set(v.path, v)
+    if (!byName.has(v.name))
+      byName.set(v.name, v)
+  }
+  return { byPath, byName }
+})
+function libraryEntry(item: SlideshowItem): VideoEntry | null {
+  if (!item.lib)
+    return null
+  return libraryIndex.value.byPath.get(item.lib.path) ?? libraryIndex.value.byName.get(item.lib.name) ?? null
 }
 
 function ytThumb(id: string) {
@@ -597,10 +617,11 @@ function toggleTray(t: 'transition' | 'timing') {
                 v-for="(item, i) in items"
                 :key="item.id"
                 draggable="true"
-                class="group px-1 border-t-2 rounded-[var(--radius-sm)] flex gap-2 h-10 cursor-pointer transition-colors items-center"
+                class="group px-1 border-y-2 border-transparent rounded-[var(--radius-sm)] flex gap-2 h-10 cursor-pointer transition-colors items-center"
                 :class="[
                   i === currentIndex ? 'bg-accent-soft' : 'hover:bg-fg/6',
-                  dragOver === i && dragFrom !== i ? 'border-accent' : 'border-transparent',
+                  // The line is where the slide will land: under the row when it comes from above.
+                  dragOver === i && dragFrom !== null && dragFrom !== i ? (dragFrom < i ? 'slide-drop-below' : 'slide-drop-above') : '',
                   dragFrom === i ? 'opacity-40' : '',
                 ]"
                 @click="goTo(i)"
@@ -614,8 +635,12 @@ function toggleTray(t: 'transition' | 'timing') {
                 <div class="rounded-[var(--radius-xs)] bg-surface-950 shrink-0 h-7 w-11 ring-1 ring-edge relative overflow-hidden">
                   <img v-if="item.type === 'youtube'" :src="ytThumb(item.src)" alt="" class="h-full w-full object-cover" draggable="false">
                   <span v-else-if="!item.src" v-tip="'Not in your library right now'" class="text-fg-faint center h-full w-full"><span class="i-carbon-video-chat text-[13px]" /></span>
-                  <img v-else-if="item.type === 'image'" :src="item.src" alt="" class="h-full w-full object-cover" draggable="false">
-                  <video v-else :src="`${item.src}#t=1`" preload="metadata" muted class="h-full w-full object-cover" />
+                  <img v-else-if="item.type === 'image'" :src="item.src" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" draggable="false">
+                  <!-- A video: its library picture, or an icon. Never a player per row: a long show would open hundreds. -->
+                  <span v-else v-lazy-thumb="libraryEntry(item)" class="text-fg-faint center h-full w-full">
+                    <img v-if="libraryEntry(item)?.thumbnailUrl" :src="libraryEntry(item)!.thumbnailUrl!" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" draggable="false">
+                    <span v-else class="i-carbon-video text-[13px]" />
+                  </span>
                   <span v-if="i === currentIndex && isPlaying" class="bg-black/40 center inset-0 absolute">
                     <span class="i-carbon-play-filled-alt text-[11px] text-white" />
                   </span>
@@ -803,6 +828,12 @@ function toggleTray(t: 'transition' | 'timing') {
 </template>
 
 <style scoped>
+.slide-drop-above {
+  border-top-color: var(--accent);
+}
+.slide-drop-below {
+  border-bottom-color: var(--accent);
+}
 .chrome {
   transform: translateX(-50%);
   transition:
