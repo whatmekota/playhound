@@ -248,6 +248,11 @@ function controlLoop() {
 }
 onMounted(() => (controlRaf = requestFrame(controlLoop)))
 onBeforeUnmount(() => cancelFrame(controlRaf))
+// Hypno fades back with an edge. `holdBack` moves every frame while an edge
+// falls or rebuilds: it goes onto the layer as a CSS variable from here, so
+// the shell's template does not re-render sixty times a second for it.
+const hypnoHold = ref<HTMLElement | null>(null)
+watchEffect(() => hypnoHold.value?.style.setProperty('--ph-hold', String(sessionControl.holdBack)), { flush: 'post' })
 // Panic cancels a running edge outright: on resume things come back as they
 // were, not halfway through a hold nobody remembers calling.
 watch(() => safety.panicked, p => p && sessionControl.reset())
@@ -311,6 +316,33 @@ onMounted(() => {
   stageRo.observe(stageEl.value)
 })
 onBeforeUnmount(() => stageRo?.disconnect())
+
+// The dock is taller on the player (its timeline row) than under the other
+// views, which moved the nav's lower buttons up and down on every view switch.
+// The nav keeps them where they sit over the tallest dock seen at this window
+// size, by the difference to the dock as it is now.
+const dockRef = ref<{ $el?: Element } | null>(null)
+const dockTallest = ref(0)
+const dockNow = ref(0)
+let dockRo: ResizeObserver | null = null
+onMounted(() => {
+  const el = dockRef.value?.$el
+  if (!(el instanceof HTMLElement))
+    return
+  dockRo = new ResizeObserver(() => {
+    const h = el.offsetHeight
+    // Hidden (a plugin's page without the idle dock): nothing to go by.
+    if (!h)
+      return
+    dockNow.value = h
+    dockTallest.value = Math.max(dockTallest.value, h)
+  })
+  dockRo.observe(el)
+})
+onBeforeUnmount(() => dockRo?.disconnect())
+// Another window size may wrap the dock differently: start again from what it is now.
+watch([win.width, win.height], () => (dockTallest.value = dockNow.value))
+const navLift = computed(() => Math.max(0, dockTallest.value - dockNow.value))
 
 /** Closed by hand while away from the player; comes back on the next track. */
 const miniDismissed = ref(false)
@@ -661,7 +693,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <UpdateBanner v-if="isAndroidApp && !phoneFs" />
 
     <div class="flex flex-1 min-h-0" :class="besideUpright ? 'flex-col' : ''">
-      <AppNav v-if="!compact" :style="hideIdleDock ? { marginBottom: 'var(--dock-h)' } : undefined" @open="openSingleVideo" />
+      <AppNav v-if="!compact" :lift="hideIdleDock ? 0 : navLift" :style="hideIdleDock ? { marginBottom: 'var(--dock-h)' } : undefined" @open="openSingleVideo" />
 
       <!-- Stage -->
       <main
@@ -700,7 +732,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
               <!-- A video file with no picture here: which codec, and how to convert it. -->
               <NoPictureStage v-else-if="player.noPicture && player.videoUrl" :compact="mini && !popout.active.value" />
               <!-- Fades back with an edge, like everything else that stimulates. -->
-              <div v-if="hypno.enabled && !mini" class="inset-0 absolute" :style="{ opacity: 1 - sessionControl.holdBack }">
+              <div v-if="hypno.enabled && !mini" ref="hypnoHold" class="hypno-hold inset-0 absolute">
                 <HypnoOverlay />
               </div>
               <!-- Plugins' layers: on the full-size player and in fullscreen,
@@ -736,7 +768,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <!-- The emulator docked above the player bar, upright -->
     <div v-if="emuDocked && !rail" id="ph-emu-dock-strip" class="emu-dock-strip border-t border-edge shrink-0" />
 
-    <NowPlayingBar v-if="!compact" v-show="!hideIdleDock" />
+    <NowPlayingBar v-if="!compact" v-show="!hideIdleDock" ref="dockRef" />
     <CompactDock v-else />
     <MobileNav v-if="compact && !phoneFs" :rail="rail" @open="openSingleVideo" />
 
@@ -791,6 +823,9 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
 </template>
 
 <style scoped>
+.hypno-hold {
+  opacity: calc(1 - var(--ph-hold, 0));
+}
 .player-box.is-morphing {
   transition:
     left var(--dur-slow) var(--ease-out),

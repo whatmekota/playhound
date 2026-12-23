@@ -15,6 +15,12 @@ import { useUiStore } from '~/stores/uiStore'
 import BrandMark from './BrandMark.vue'
 import DownloadsIndicator from './DownloadsIndicator.vue'
 
+/**
+ * `lift`: room to leave under the lower buttons, in px. The shell gives the
+ * height the dock is short of its tallest (it loses its timeline row away
+ * from the player), so these buttons stay put from one view to the next.
+ */
+const props = withDefaults(defineProps<{ lift?: number }>(), { lift: 0 })
 const emit = defineEmits<{ open: [] }>()
 const ui = useUiStore()
 const player = usePlayerStore()
@@ -165,7 +171,7 @@ const dlSummary = computed(() => downloadsSummary(downloads.values()))
     </div>
 
     <!-- Actions -->
-    <div class="px-2.5 py-2.5 border-t border-edge flex shrink-0 flex-col gap-0.5 overflow-x-hidden">
+    <div class="px-2.5 py-2.5 border-t border-edge flex shrink-0 flex-col gap-0.5 overflow-x-hidden" :style="props.lift ? { marginBottom: `${props.lift}px` } : undefined">
       <button
         v-if="downloads.size"
         v-tip="ui.navExpanded ? undefined : { text: `Downloads: ${summaryText(dlSummary)}`, placement: 'right' }"
