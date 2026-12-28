@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,9 +18,11 @@ import { createPluginHttp } from './pluginhttp.mjs'
 import { createPresence, sanitiseActivity, validClientId } from './presence.mjs'
 import { probe, serveStatic } from './serve.mjs'
 import { setupTcodeUdp } from './tcodenet.mjs'
+import { createTray } from './tray.mjs'
 import { createUpdater, UPDATER_SESSION } from './updater.mjs'
 import { BROWSING_PARTITION, setupWebviews } from './webview.mjs'
 import { createXrServer } from './xr.mjs'
+import { autoZoom } from './zoom.mjs'
 
 /**
  * playhound desktop shell.
@@ -80,6 +83,16 @@ function readState() {
   }
 }
 const state = readState()
+
+/** Quitting for real (Quit in the tray, an update, the OS): the window then closes instead of going to the tray. */
+let quitting = false
+/** The icon in the tray (tray.mjs), made at boot. */
+let tray = null
+/** Whether playhound keeps an icon in the tray: Settings → Startup, on unless turned off. */
+const trayWanted = () => state.tray !== false
+/** Whether closing the window leaves playhound running in the tray (downloads and devices go on). */
+const closesToTray = () => trayWanted() && state.closeToTray !== false
+
 function saveState() {
   try {
     fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true })
@@ -131,6 +144,16 @@ function lanAddresses() {
 // ── Single instance ──────────────────────────────────────────────────────────
 
 let win = null
+
+/** Bring the main window back: from the tray, a second launch, or the dock. */
+function showWindow() {
+  if (!win)
+    return
+  if (win.isMinimized())
+    win.restore()
+  win.show()
+  win.focus()
+}
 /** Origin of the page the main window loads; IPC from anything else is ignored. */
 let appOrigin = null
 /** The main window's Bluetooth chooser, told by the page what it is about to ask for. */
@@ -140,6 +163,20 @@ let bluetooth = null
 let updater = null
 /** Plugins' web views (desktop/webview.mjs); made at boot. */
 let webviews = null
+/** Interface size as the page set it: a zoom, or 0 for Auto (from the screen the window is on). */
+let zoomPick = 1
+
+/** Put the interface size on the window; the zoom it came to. */
+function applyZoom() {
+  if (!win || win.isDestroyed())
+    return null
+  const factor = zoomPick > 0 ? zoomPick : autoZoom(screen.getDisplayMatching(win.getBounds()).size)
+  if (Math.abs(win.webContents.getZoomFactor() - factor) > 0.001) {
+    win.webContents.setZoomFactor(factor)
+    webviews?.relayout()
+  }
+  return factor
+}
 /** Plugins' TCP sockets (desktop/netsocket.mjs); made at boot. */
 let sockets = null
 /** Plugins' addresses on the LAN server (desktop/pluginhttp.mjs); made at boot. */
@@ -167,14 +204,20 @@ if (!app.requestSingleInstanceLock()) {
   // through 'second-instance' below.
   app.exit(0)
 }
+else if (process.argv.includes('--quit')) {
+  // Asked to close a playhound that is not running: nothing to start.
+  app.exit(0)
+}
 else {
-  app.on('second-instance', () => {
-    if (!win)
+  // `playhound --quit` closes the one running as the tray's Quit does (the download list kept, sing-box,
+  // Xray and Intiface stopped), whatever closing the window does; any other second start focuses it.
+  app.on('second-instance', (_event, argv) => {
+    if (argv.includes('--quit')) {
+      quitting = true
+      app.quit()
       return
-    if (win.isMinimized())
-      win.restore()
-    win.show()
-    win.focus()
+    }
+    showWindow()
   })
   app.whenReady().then(boot)
 }
@@ -202,6 +245,8 @@ const envProxy = () => process.env.HTTPS_PROXY || process.env.https_proxy || pro
  */
 /** The proxy's login, when its address carries one: Chromium asks for it (see the 'login' handler). */
 let proxyLogin = null
+/** Proxy logins of the routes, by proxy host, for the 'login' handler. */
+const routeLogins = new Map()
 
 async function applyProxy(ses, proxy) {
   try {
@@ -229,9 +274,12 @@ async function applyProxy(ses, proxy) {
 // Chromium takes no login in the proxy rules; it asks when the proxy wants
 // one. Without this a proxy with a password left web pages failing with 407.
 app.on('login', (event, _wc, _details, authInfo, callback) => {
-  if (authInfo.isProxy && proxyLogin && authInfo.host === proxyLogin.host) {
+  if (!authInfo.isProxy)
+    return
+  const login = proxyLogin && authInfo.host === proxyLogin.host ? proxyLogin : routeLogins.get(authInfo.host)
+  if (login) {
     event.preventDefault()
-    callback(proxyLogin.username, proxyLogin.password)
+    callback(login.username, login.password)
   }
 })
 
@@ -244,6 +292,136 @@ const ES_PARTITION = 'persist:eroscripts'
 const ES_URL = 'https://discuss.eroscripts.com'
 const esSession = () => session.fromPartition(ES_PARTITION)
 let esLoginWin = null
+
+// ── The forum's routes ───────────────────────────────────────────────────────
+// Settings → Network can list several ways to the forum (Direct, proxy
+// profiles; server/routes.mjs). Chromium takes one proxy per session, so
+// each way gets a session of its own, kept in memory, that borrows the
+// forum's cookies from the real one for each request and gives back what
+// the forum changed (Discourse swaps its session token every few minutes,
+// and a token swapped in a borrowed session must not be lost).
+
+/** A session per way: key 'direct' or the proxy's address. */
+const routeSessions = new Map()
+
+function routeSession(route) {
+  const key = route.proxy ?? 'direct'
+  let entry = routeSessions.get(key)
+  if (!entry) {
+    const ses = session.fromPartition(`es-route-${createHash('sha1').update(key).digest('hex').slice(0, 12)}`)
+    ses.setUserAgent(esSession().getUserAgent())
+    let ready
+    if (route.proxy) {
+      const u = new URL(route.proxy)
+      if (u.username)
+        routeLogins.set(u.hostname, { username: decodeURIComponent(u.username), password: decodeURIComponent(u.password) })
+      ready = ses.setProxy({ proxyRules: `${u.protocol === 'https:' ? 'https://' : ''}${u.host}`, proxyBypassRules: '<local>' })
+    }
+    else {
+      ready = ses.setProxy({ mode: 'direct' })
+    }
+    entry = { ses, ready: ready.catch(() => {}) }
+    routeSessions.set(key, entry)
+  }
+  return entry
+}
+
+const cookieKey = c => `${c.name}|${c.path}`
+function cookieDetails(c) {
+  return {
+    url: ES_URL,
+    name: c.name,
+    value: c.value,
+    path: c.path,
+    secure: c.secure,
+    httpOnly: c.httpOnly,
+    sameSite: c.sameSite,
+    ...(c.expirationDate ? { expirationDate: c.expirationDate } : {}),
+    ...(c.hostOnly ? {} : { domain: c.domain }),
+  }
+}
+
+/**
+ * The forum's cookies from one session into another (and those the other
+ * has that the first has not, out). Returns what was copied, by name and
+ * path, so only what the request itself changed is given back.
+ */
+async function copyForumCookies(from, to) {
+  const [have, had] = await Promise.all([from.cookies.get({ url: ES_URL }), to.cookies.get({ url: ES_URL })])
+  const copied = new Map(have.map(c => [cookieKey(c), c.value]))
+  await Promise.all([
+    ...have.map(c => to.cookies.set(cookieDetails(c)).catch(() => {})),
+    ...had.filter(c => !copied.has(cookieKey(c))).map(c => to.cookies.remove(ES_URL, c.name).catch(() => {})),
+  ])
+  return copied
+}
+
+/**
+ * The cookies a request through a borrowed session changed (a new token
+ * above all), back into the forum's own. Compared with what was lent, not
+ * with the forum's session now: a token it renewed meanwhile stays.
+ */
+async function returnForumCookies(from, to, lent) {
+  const now = await from.cookies.get({ url: ES_URL })
+  await Promise.all(now.filter(c => lent.get(cookieKey(c)) !== c.value).map(c => to.cookies.set(cookieDetails(c)).catch(() => {})))
+}
+
+/**
+ * A forum request through the app's session, one way: `route` undefined for
+ * the session's own (the general proxy), else { id, proxy } with proxy null
+ * for straight there.
+ */
+async function forumFetch(url, init, route) {
+  if (!route)
+    return esSession().fetch(url, init)
+  const { ses, ready } = routeSession(route)
+  await ready
+  const lent = await copyForumCookies(esSession(), ses)
+  const res = await ses.fetch(url, init)
+  await returnForumCookies(ses, esSession(), lent).catch(() => {})
+  return res
+}
+
+/** Ways that are gone: their sessions and logins go too. */
+function dropRouteSessions(live) {
+  const keep = new Set(live.map(r => r.proxy ?? 'direct'))
+  for (const [key, entry] of routeSessions) {
+    if (!keep.has(key)) {
+      routeSessions.delete(key)
+      void entry.ses.clearStorageData().catch(() => {})
+      void entry.ses.closeAllConnections().catch(() => {})
+    }
+  }
+  const hosts = new Set(live.filter(r => r.proxy).map(r => new URL(r.proxy).hostname))
+  for (const host of routeLogins.keys()) {
+    if (!hosts.has(host))
+      routeLogins.delete(host)
+  }
+}
+
+/** DoH servers for Chromium, addressed by IP (server/dns.mjs). */
+const DOH_TEMPLATES = ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query', 'https://9.9.9.9/dns-query']
+
+/**
+ * Chromium's resolver, as Settings → Network says (server/dns.mjs). Chromium
+ * has no "the system's, then DoH where it fails": its "automatic" mode with
+ * servers given asks them first. So "system, then DoH" (the default) leaves
+ * the window as Electron has it (DoH only where the system's own resolver
+ * offers it), and the fallback is the local proxy's, where MEGA, the
+ * resolvers, streams and downloads go. "DoH only" moves the window, the
+ * EroScripts browser included, to DoH as well; "system" turns DoH off.
+ */
+function applyDns(mode) {
+  try {
+    if (mode === 'doh')
+      app.configureHostResolver({ secureDnsMode: 'secure', secureDnsServers: DOH_TEMPLATES })
+    else
+      app.configureHostResolver({ secureDnsMode: mode === 'system' ? 'off' : 'automatic', secureDnsServers: [] })
+  }
+  catch (err) {
+    console.warn('[playhound] Could not set the resolver:', err.message)
+  }
+}
 
 async function esSignedIn() {
   try {
@@ -339,10 +517,64 @@ function openEsThread(pagePath) {
   void esThreadWin.loadURL(url)
 }
 
+/** Chromium's own user agent, without the app's and Electron's names: what a site's check sees from a browser. */
+function browserUa(ses) {
+  return ses.getUserAgent().replace(/\s(?:playhound|Electron)\/\S+/gi, '')
+}
+
+/** How long a hidden window waits for Cloudflare's check to let it in. */
+const CHECK_WAIT_MS = 25_000
+/** Checks being passed now, by host: one window a host at a time. */
+const passing = new Map()
+
+/**
+ * Open the page in a hidden window of the resolver's session until Cloudflare's check for a person lets it in
+ * (its cf_clearance cookie, which the session's requests then carry). False when it didn't within CHECK_WAIT_MS:
+ * a check that wants a click, or a host that turns the address away.
+ */
+function passCheck(ses, url) {
+  const host = new URL(url).hostname
+  const going = passing.get(host)
+  if (going)
+    return going
+  const pass = new Promise((resolve) => {
+    const win = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    win.webContents.setAudioMuted(true)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    let poll = null
+    let timer = null
+    const finish = (ok) => {
+      clearInterval(poll)
+      clearTimeout(timer)
+      if (!win.isDestroyed())
+        win.destroy()
+      resolve(ok)
+    }
+    poll = setInterval(() => {
+      void ses.cookies.get({ url }).then(cs => cs.some(c => c.name === 'cf_clearance') && finish(true), () => {})
+    }, 500)
+    timer = setTimeout(() => finish(false), CHECK_WAIT_MS)
+    win.loadURL(url, { userAgent: browserUa(ses) }).catch(() => {})
+  }).finally(() => passing.delete(host))
+  passing.set(host, pass)
+  return pass
+}
+
 async function resolverFetch() {
   const ses = session.fromPartition('resolver')
   await applyProxy(ses, envProxy())
-  return (url, init) => ses.fetch(url, init)
+  // One user agent for the window and the requests: Cloudflare's pass is good for the browser that earned it.
+  const ua = browserUa(ses)
+  ses.setUserAgent(ua)
+  const ask = (url, init = {}) => ses.fetch(url, { ...init, headers: { ...init.headers, 'User-Agent': ua } })
+  return async (url, init) => {
+    const res = await ask(url, init)
+    if (res.status !== 403 || res.headers.get('cf-mitigated') !== 'challenge')
+      return res
+    res.body?.cancel().catch(() => {})
+    await passCheck(ses, url)
+    return ask(url, init)
+  }
 }
 
 /**
@@ -396,6 +628,7 @@ async function boot() {
       window: win && event.sender === win.webContents ? windowState() : null,
       presence: win && event.sender === win.webContents ? presenceStatus : null,
       updates: win && event.sender === win.webContents ? updater?.state() ?? null : null,
+      tray: win && event.sender === win.webContents ? { tray: trayWanted(), closeToTray: closesToTray() } : null,
     }
   })
   ipcMain.on('ph:win', (event, action) => {
@@ -414,12 +647,38 @@ async function boot() {
       win.close()
     }
   })
-  // Interface size: the page's zoom, which scales everything evenly.
-  ipcMain.on('ph:zoom', (event, factor) => {
+  // Interface size: the page's zoom, which scales everything evenly. 0 is
+  // Auto, from the screen the window is on (zoom.mjs); the answer is the zoom
+  // it came to, for the setting to show.
+  ipcMain.handle('ph:zoom', (event, factor) => {
     if (!win || !fromMainWindow(event) || !Number.isFinite(factor))
-      return
-    win.webContents.setZoomFactor(Math.max(0.5, Math.min(3, factor)))
-    webviews?.relayout()
+      return null
+    zoomPick = factor > 0 ? Math.max(0.5, Math.min(3, factor)) : 0
+    return applyZoom()
+  })
+  // Auto follows the window to another screen, and a screen's new resolution or scaling.
+  screen.on('display-metrics-changed', () => !zoomPick && applyZoom())
+  screen.on('display-added', () => !zoomPick && applyZoom())
+  screen.on('display-removed', () => !zoomPick && applyZoom())
+  // The tray: Settings → Startup turns the icon and closing to it on and off;
+  // the page tells it how downloads are going, for its tooltip and menu.
+  ipcMain.handle('ph:tray:set', (event, change) => {
+    if (!fromMainWindow(event))
+      return null
+    if (typeof change?.tray === 'boolean')
+      state.tray = change.tray
+    if (typeof change?.closeToTray === 'boolean')
+      state.closeToTray = change.closeToTray
+    saveState()
+    if (trayWanted())
+      tray?.show()
+    else
+      tray?.hide()
+    return { tray: trayWanted(), closeToTray: closesToTray() }
+  })
+  ipcMain.on('ph:tray:status', (event, text) => {
+    if (fromMainWindow(event))
+      tray?.setStatus(typeof text === 'string' ? text : '')
   })
   // Discord Rich Presence: the page decides what to show, this owns the pipe.
   // Only the main window may set it, and its payload is sanitised regardless.
@@ -613,8 +872,13 @@ async function boot() {
     // Chromium. They get their own throwaway session, routed through the same
     // HTTP(S)_PROXY the rest of the resolvers use.
     browserFetch: await resolverFetch(),
-    // Forum requests without a pasted cookie go through the app's own session.
-    forumFetch: (url, init) => esSession().fetch(url, init),
+    // Forum requests without a pasted cookie go through the app's own session,
+    // one way or another (forumFetch above).
+    forumFetch,
+    // The ways changed (Settings → Network): sessions of ways gone go too.
+    onRoutes: dropRouteSessions,
+    // The DNS setting changed: Chromium's resolver follows.
+    onDns: applyDns,
     // Settings → Network changed the proxy (null: back to the environment's or none).
     onProxy: (proxy) => {
       void applyProxy(session.fromPartition('resolver'), proxy)
@@ -673,6 +937,20 @@ async function boot() {
   }
 
   createWindow(url)
+  tray = createTray({
+    icon: iconPath(),
+    show: showWindow,
+    openView: (view) => {
+      showWindow()
+      win?.webContents.send('ph:tray:open', view)
+    },
+    quit: () => {
+      quitting = true
+      app.quit()
+    },
+  })
+  if (trayWanted())
+    tray.show()
   updater.start()
 }
 
@@ -908,10 +1186,25 @@ function createWindow(url) {
   if (state.maximized)
     win.maximize()
   win.once('ready-to-show', () => win?.show())
+  // Moved to another screen: Auto picks that screen's size.
+  win.on('moved', () => !zoomPick && applyZoom())
 
-  win.on('close', () => {
+  win.on('close', (event) => {
     if (!win)
       return
+    // Closed to the tray: the page, its downloads and devices go on, out of sight.
+    if (!quitting && closesToTray() && tray?.shown) {
+      event.preventDefault()
+      state.maximized = win.isMaximized()
+      state.bounds = win.getNormalBounds()
+      if (!state.trayHinted) {
+        state.trayHinted = true
+        tray.notify('playhound is still running', 'It went to the tray, where downloads carry on. Right-click its icon to quit, or turn this off in Settings → Startup.')
+      }
+      saveState()
+      win.hide()
+      return
+    }
     // It lives off this window's page; it cannot outlive it.
     if (popout && !popout.isDestroyed())
       popout.close()
@@ -1044,7 +1337,6 @@ function openExternal(target) {
 // An error while closing (a page or view sending to a window already gone)
 // is no reason for a dialog: the app is going away anyway. Before that,
 // errors get the same dialog Electron shows by default.
-let quitting = false
 app.on('before-quit', () => {
   quitting = true
 })
@@ -1058,7 +1350,10 @@ app.on('window-all-closed', () => {
   quitting = true
   app.quit()
 })
+// macOS: the dock icon brings back a window closed to the menu bar.
+app.on('activate', showWindow)
 app.on('will-quit', () => {
+  tray?.hide()
   globalShortcut.unregisterAll()
   presence.dispose()
   proxy?.close()

@@ -12,7 +12,9 @@
 
 import crypto from 'node:crypto'
 import { API, File as MegaFile } from 'megajs'
+import { pixeldrainItems, pixeldrainListing, pmvhavenVideo } from './hostPages.mjs'
 import { cookiesOf, getJson, netFetch, UA } from './net.mjs'
+import { describeError } from './routeChain.mjs'
 import { extract as ytdlp } from './ytdlp.mjs'
 
 // Audio files too: a scripted track plays like a video, with no picture.
@@ -32,7 +34,10 @@ const byName = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: tr
 
 // ─── Pixeldrain ───────────────────────────────────────────────────────────────
 const PD_HEADERS = { Referer: 'https://pixeldrain.com/', Origin: 'https://pixeldrain.com' }
-const pdSource = (id, name) => ({ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: `https://pixeldrain.com/api/file/${id}`, headers: PD_HEADERS, name } })
+/** Subfolders of a filesystem share looked in, at most. */
+const PD_DIRS = 24
+// With the SHA-256 Pixeldrain gives, for the check at the end of a download (downloads.mjs).
+const pdSource = (id, name, sha256) => ({ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: `https://pixeldrain.com/api/file/${id}`, headers: PD_HEADERS, name, ...(/^[a-f\d]{64}$/i.test(sha256 ?? '') ? { hash: { algo: 'sha256', value: sha256, from: 'Pixeldrain' } } : {}) } })
 
 async function pixeldrain(u) {
   const [, kind, id] = u.pathname.match(/^\/([uld]|api\/file)\/([\w-]+)/) ?? []
@@ -41,24 +46,30 @@ async function pixeldrain(u) {
     if (!info?.name)
       throw new ResolveError('Pixeldrain: file not found')
     // A zip or a picture: resolve() says there is no video there.
-    return VIDEO.test(info.name) ? [one(info.name, [pdSource(id, info.name)], info.size)] : []
+    return VIDEO.test(info.name) ? [one(info.name, [pdSource(id, info.name, info.hash_sha256)], info.size)] : []
   }
   if (kind === 'l') {
     const list = await netFetch(`https://pixeldrain.com/api/list/${id}`).then(r => r.json())
-    return (list.files ?? []).filter(f => VIDEO.test(f.name)).map(f => one(f.name, [pdSource(f.id, f.name)], f.size))
+    return (list.files ?? []).filter(f => VIDEO.test(f.name)).map(f => one(f.name, [pdSource(f.id, f.name, f.hash_sha256)], f.size))
   }
   if (kind === 'd') {
-    // Filesystem shares: list the folder (or stat the file) under /api/filesystem.
-    const rest = u.pathname.slice(3)
-    const stat = await netFetch(`https://pixeldrain.com/api/filesystem/${rest}?stat`).then(r => r.json())
-    const node = stat?.path?.[stat.base_index ?? stat.path.length - 1]
-    const files = node?.type === 'dir' ? (stat.children ?? []) : [node].filter(Boolean)
-    return files.filter(f => f.type === 'file' && VIDEO.test(f.name)).map(f => one(f.name, [{
-      label: 'Original',
-      height: 0,
-      kind: 'file',
-      target: { type: 'http', url: `https://pixeldrain.com/api/filesystem${f.path.split('/').map(encodeURIComponent).join('/')}`, headers: PD_HEADERS, name: f.name },
-    }], f.file_size))
+    // Filesystem shares: the folder (or the file) under /api/filesystem, and its subfolders two deep (a share often
+    // keeps a video once per quality: "1080p/", "2160p/"), at most PD_DIRS of them.
+    const stat = p => netFetch(`https://pixeldrain.com/api/filesystem${p.split('/').map(encodeURIComponent).join('/')}?stat`).then(r => r.json())
+    const files = []
+    let level = [decodeURIComponent(u.pathname.slice(2))]
+    for (let depth = 0, asked = 0; depth < 3 && level.length; depth++) {
+      const next = []
+      for (const listing of await Promise.all(level.map(stat))) {
+        const { files: here, dirs } = pixeldrainListing(listing)
+        files.push(...here)
+        if (depth < 2)
+          next.push(...dirs.slice(0, Math.max(0, PD_DIRS - asked - next.length)))
+      }
+      asked += next.length
+      level = next
+    }
+    return pixeldrainItems(files, f => ({ type: 'http', url: `https://pixeldrain.com/api/filesystem${f.path.split('/').map(encodeURIComponent).join('/')}`, headers: PD_HEADERS, name: f.name }))
   }
   throw new ResolveError('Pixeldrain: unknown link shape')
 }
@@ -145,7 +156,8 @@ async function gofile(u, retried = false) {
     // A link can be to one file rather than a folder.
     for (const c of res.data.type === 'file' ? [res.data] : Object.values(res.data.children ?? {})) {
       if (c.type === 'file' && VIDEO.test(c.name) && c.link) {
-        items.push(one(c.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: c.link, headers: { Cookie: `accountToken=${token}` }, name: c.name } }], c.size))
+        const hash = /^[a-f\d]{32}$/i.test(c.md5 ?? '') ? { hash: { algo: 'md5', value: c.md5, from: 'Gofile' } } : {}
+        items.push(one(c.name, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: c.link, headers: { Cookie: `accountToken=${token}` }, name: c.name, ...hash } }], c.size))
       }
       else if (c.type === 'folder' && depth < 2) {
         await walk(c.id, depth + 1)
@@ -165,7 +177,7 @@ async function iwara(u) {
     throw new ResolveError('Iwara: not a video link')
   const { data: info } = await getJson(`https://api.iwara.tv/video/${id}`)
   if (!info?.fileUrl)
-    throw new ResolveError(info?.message === 'errors.privateVideo' ? 'Iwara: private video' : `Iwara: ${info?.message ?? 'no file'}`)
+    throw new ResolveError(info?.message === 'errors.privateVideo' ? 'Iwara: private video' : info?.message === 'errors.notFound' ? 'Iwara: video removed' : `Iwara: ${info?.message ?? 'no file'}`)
   const f = new URL(info.fileUrl)
   const xv = crypto.createHash('sha1').update(`${f.pathname.split('/').pop()}_${f.searchParams.get('expires')}_5nFp9kmbNnHdAFhaqMvt`).digest('hex')
   const { data: list } = await getJson(info.fileUrl, { 'X-Version': xv, 'Referer': 'https://www.iwara.tv/' })
@@ -219,11 +231,15 @@ async function rule34video(u) {
 // The original upload sits on their S3 bucket; its URL is in the page's Nuxt
 // payload with "/" escaped as /.
 async function pmvhaven(u) {
-  const html = (await netFetch(u.href).then(r => r.text())).replace(/\\u002F/g, '/')
-  const original = html.match(/https:\/\/[^"\s]+?\/videos\/[^"\s]+?\.mp4(?=")/)?.[0]
-  if (!original)
-    throw new ResolveError('PMVHaven: no video on the page')
-  return [one(metaTitle(html).replace(/ - PMVHaven$/, ''), [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: original, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }])]
+  const res = await netFetch(u.href)
+  const html = await res.text()
+  if (res.status === 404)
+    throw new ResolveError('PMVHaven: video removed')
+  const found = pmvhavenVideo(html)
+  if (!found)
+    throw new ResolveError(`PMVHaven: no video on the page${res.ok ? '' : ` (it answered ${res.status})`}`)
+  const title = found.title ?? metaTitle(html.replace(/\\u002F/g, '/')).replace(/ - PMVHaven$/, '')
+  return [one(title, [{ label: 'Original', height: found.height, kind: 'file', target: { type: 'http', url: found.url, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }], found.size)]
 }
 
 // ─── Soundgasm ────────────────────────────────────────────────────────────────
@@ -243,7 +259,27 @@ async function soundgasm(u) {
 // for their videos. Anonymous MEGA has a transfer quota per IP.
 const megaApi = new API(false, { fetch: (url, init) => netFetch(url, init) })
 
-async function mega(u) {
+/**
+ * A MEGA link as megajs reads it. megajs takes only mega.nz and mega.co.nz
+ * as the host, and refused www.mega.nz and mega.io links ("Invalid URL:
+ * wrong hostname"), so those looked offline although the file was there.
+ * An embedded player's link is the file's: /embed/ID#key is /file/ID#key,
+ * and the old /embed#!ID!key is /#!ID!key.
+ */
+export function megaLink(href) {
+  const u = new URL(href)
+  u.protocol = 'https:'
+  u.hostname = 'mega.nz'
+  u.port = ''
+  if (u.pathname.startsWith('/embed/'))
+    u.pathname = `/file/${u.pathname.slice('/embed/'.length)}`
+  else if (u.pathname === '/embed' || u.pathname === '/embed/')
+    u.pathname = '/'
+  return u
+}
+
+async function mega(link) {
+  const u = megaLink(link.href)
   // A link can point at one file or subfolder inside a folder. megajs reads
   // "/file/<id>" after the key itself, but not "/folder/<id>".
   const sub = /\/folder\/([\w-]+)$/.exec(u.hash)?.[1]
@@ -269,7 +305,7 @@ const HOSTS = [
   { re: /(?:^|\.)iwara\.tv$/, id: 'iwara', label: 'Iwara', fn: iwara },
   { re: /(?:^|\.)rule34video\.com$/, id: 'rule34video', label: 'Rule34Video', fn: rule34video },
   { re: /(?:^|\.)pmvhaven\.com$/, id: 'pmvhaven', label: 'PMVHaven', fn: pmvhaven },
-  { re: /(?:^|\.)mega\.(?:nz|io)$/, id: 'mega', label: 'MEGA', fn: mega },
+  { re: /(?:^|\.)mega\.(?:nz|io|co\.nz)$/, id: 'mega', label: 'MEGA', fn: mega },
   { re: /(?:^|\.)soundgasm\.net$/, id: 'soundgasm', label: 'Soundgasm', fn: soundgasm },
 ]
 
@@ -285,14 +321,53 @@ export async function resolve(href) {
     throw new ResolveError('Only http(s) links')
   const host = HOSTS.find(h => h.re.test(u.hostname))
   if (host) {
-    const items = (await host.fn(u)).slice(0, MAX_ITEMS)
+    let found
+    try {
+      found = await host.fn(u)
+    }
+    catch (err) {
+      throw unreachable(err, host.label)
+    }
+    const items = found.slice(0, MAX_ITEMS)
     if (!items.length)
       throw new ResolveError(`${host.label}: no video there`)
     return { host: host.id, label: host.label, items }
   }
   // Everything else: yt-dlp knows far more sites than we ever will.
-  const { title, sources } = await ytdlp(u.href)
+  const { title, sources } = await ytdlpRouted(u.href)
   return { host: 'ytdlp', label: u.hostname.replace(/^www\./, ''), items: [one(title ?? u.hostname, sources)] }
+}
+
+/**
+ * A host that could not be reached, said so: fetch's bare "fetch failed"
+ * meant nothing on screen, and a MEGA link behind a resolver that hides MEGA
+ * looked like a dead file. Every other error is the host's answer, kept.
+ */
+function unreachable(err, label) {
+  if (err?.code === 'ROUTES_FAILED' || err instanceof ResolveError)
+    return err
+  if (err instanceof TypeError || /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i.test(`${err?.message} ${err?.cause?.code ?? ''}`))
+    return new ResolveError(`Could not reach ${label}: ${describeError(err?.cause ?? err)}. If it is blocked where you are, set up a proxy or DNS over HTTPS in Settings → Network.`)
+  return err
+}
+
+/** yt-dlp's complaints that mean the way failed, not the page: worth another way. */
+const YTDLP_NETWORK = /timed out|connection (?:refused|reset|aborted)|getaddrinfo|name or service|nodename nor servname|unable to download (?:webpage|api)|tunnel connection failed|proxy|ssl|certificate|network is unreachable|HTTP Error (?:403|5\d\d)/i
+
+/** yt-dlp, through the ways yt-dlp's sites go (routes.mjs) while routes are on; as before otherwise. */
+async function ytdlpRouted(href) {
+  // Loaded here, not at the top: the resolvers themselves need none of it.
+  const { chainFor, chainOn, routesFailed } = await import('./routes.mjs')
+  if (!chainOn())
+    return ytdlp(href)
+  const { answer, attempts } = await chainFor('ytdlp').run(
+    level => ytdlp(href, { proxy: level ? (level.proxy ?? '') : undefined }),
+    // yt-dlp takes a while on a good day: each way gets longer than a request would.
+    { levelMs: 90_000, singleMs: 120_000, retryable: err => err?.code !== 'needs-ytdlp' && YTDLP_NETWORK.test(err?.message ?? '') },
+  )
+  if (!answer)
+    throw routesFailed('ytdlp', attempts)
+  return answer
 }
 
 export { ResolveError }

@@ -37,7 +37,7 @@ function remove(a: ChipAction) {
   else if (a.kind === 'new')
     props.f.setNew(false)
   else if (a.kind === 'streamable')
-    props.f.setStreamableOnly(false)
+    props.f.setVideo('any')
   else
     props.f.setDuration(null, null)
 }

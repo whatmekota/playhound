@@ -16,6 +16,7 @@ import process from 'node:process'
 import { netFetch, proxyInfo } from './net.mjs'
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/'
+const RELEASES_API = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest'
 const ASSET = { win32: 'yt-dlp.exe', darwin: 'yt-dlp_macos', linux: 'yt-dlp' }[process.platform] ?? 'yt-dlp'
 const UPDATE_EVERY_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -28,10 +29,16 @@ export function setBinDir(dir) {
 
 const own = () => path.join(binDir, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
 
-function run(bin, args, timeout = 60_000) {
-  // yt-dlp reads HTTP(S)_PROXY by itself; a proxy set in the app is passed.
+/**
+ * Run yt-dlp. `proxy`: undefined for the general way (it reads HTTP(S)_PROXY
+ * by itself; a proxy set in the app is passed), '' for straight there (none,
+ * the environment's included), or a proxy address: one of the routes.
+ */
+function run(bin, args, timeout = 60_000, proxy = undefined) {
   const { configured } = proxyInfo()
-  if (configured)
+  if (proxy !== undefined)
+    args = ['--proxy', proxy, ...args]
+  else if (configured)
     args = ['--proxy', configured, ...args]
   // Its messages in UTF-8, not Windows' code page (which turned a ’ into �).
   args = ['--encoding', 'utf-8', ...args]
@@ -70,7 +77,16 @@ export async function status() {
   return { installed: true, installing: false, version, own: bin === own() }
 }
 
-/** Download the official release into binDir. */
+/** The latest yt-dlp release on GitHub: its version (a date, as `yt-dlp --version` says it) and its page. */
+export async function latest() {
+  const res = await netFetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } })
+  if (!res.ok)
+    throw new Error(`GitHub answered ${res.status} when asked for the latest yt-dlp`)
+  const info = await res.json()
+  return { version: String(info.tag_name ?? '').replace(/^v/, ''), url: info.html_url ?? null }
+}
+
+/** Download the official release into binDir (getting it, or updating it). */
 export function install() {
   installing ??= (async () => {
     fs.mkdirSync(binDir, { recursive: true })
@@ -147,9 +163,10 @@ export function sourcesFrom(formats) {
 
 /**
  * Ask yt-dlp about a page. Returns { title, sources: [{ label, height, kind,
- * target }] }, best first, or throws with yt-dlp's own complaint.
+ * target }] }, best first, or throws with yt-dlp's own complaint. `proxy`
+ * as for run(): one of the routes, or the general way when absent.
  */
-export async function extract(url) {
+export async function extract(url, { proxy } = {}) {
   const bin = await locate()
   if (!bin) {
     const err = new Error('This site needs yt-dlp')
@@ -157,7 +174,7 @@ export async function extract(url) {
     throw err
   }
   maybeUpdate()
-  const info = JSON.parse(await run(bin, ['-J', '--no-playlist', '--no-warnings', url]))
+  const info = JSON.parse(await run(bin, ['-J', '--no-playlist', '--no-warnings', url], 60_000, proxy))
   const entry = info._type === 'playlist' ? info.entries?.find(Boolean) : info
   if (!entry)
     throw new Error('yt-dlp found nothing to play there')

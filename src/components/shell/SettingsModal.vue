@@ -27,6 +27,7 @@ import { useUpdates } from '~/composables/useUpdates'
 import { useVideoSound } from '~/composables/useVideoSound'
 import { desktop } from '~/lib/browserApi'
 import { deleteForGood } from '~/lib/fsDelete'
+import { metadataFolderOn } from '~/lib/metadataFolder'
 import { createPartyCounter, partyOpen } from '~/lib/party'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
@@ -43,9 +44,11 @@ import AppearanceSettings from './AppearanceSettings.vue'
 import BrandMark from './BrandMark.vue'
 import EdgeSettings from './EdgeSettings.vue'
 import ForumWriteBudget from './ForumWriteBudget.vue'
+import NetRoutesSettings from './NetRoutesSettings.vue'
 import PrivacySettings from './PrivacySettings.vue'
 import ProxySettings from './ProxySettings.vue'
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from './settingsSections'
+import ToolUpdates from './ToolUpdates.vue'
 
 /**
  * App-wide settings. Feature settings (device, audio, hypno…) live in their
@@ -146,6 +149,11 @@ const openLink = (url: string) => window.open(url, '_blank', 'noopener')
 // Shared with SplashScreen; VueUse keeps same-key refs in sync.
 const splash = useLocalStorage('ph:ui.splash', true)
 const resumeOnStart = useLocalStorage(KEYS.resumeOnStart.key, true)
+// The desktop app's tray: kept by the main process (it decides what a close does before any page runs).
+const traySettings = ref(desktop?.tray?.settings() ?? { tray: false, closeToTray: false })
+const setTray = (change: { tray?: boolean, closeToTray?: boolean }) => void desktop?.tray?.set(change).then(s => (traySettings.value = s))
+const trayIcon = computed({ get: () => traySettings.value.tray, set: (v: boolean) => setTray({ tray: v }) })
+const closeToTray = computed({ get: () => traySettings.value.closeToTray, set: (v: boolean) => setTray({ closeToTray: v }) })
 const showAutoTags = useShowAutoTags()
 
 /** Pictures from the hottest part: switching it takes the scripted videos' pictures again. */
@@ -513,12 +521,26 @@ function runSetup() {
                   itself from GitHub.
                 </p>
               </div>
+              <ToolUpdates v-if="!isAndroidApp" />
             </template>
 
             <!-- Startup -->
             <template v-else-if="section === 'startup'">
               <div class="px-4 py-3 card flex flex-col gap-3">
                 <UiSwitch v-model="splash" label="Intro animation" hint="Plays once per browser session; reloads go straight in. Add ?nosplash to the address to skip it once." />
+              </div>
+              <div v-if="desktop?.tray" class="px-4 py-3 card flex flex-col gap-3" data-testid="settings-tray">
+                <UiSwitch
+                  v-model="trayIcon"
+                  label="Show in the tray"
+                  hint="An icon in the notification area (the menu bar on a Mac). Click it to bring playhound back; its menu opens Downloads or quits, and it says how downloads are going."
+                />
+                <UiSwitch
+                  v-model="closeToTray"
+                  :disabled="!trayIcon"
+                  label="Close to the tray"
+                  hint="Closing the window keeps playhound running in the tray, so downloads, devices and the remote carry on. Quit from the icon's menu. Needs the icon."
+                />
               </div>
               <div class="px-4 py-3 card flex flex-col gap-3">
                 <UiSwitch
@@ -659,6 +681,12 @@ function runSetup() {
                   @update:model-value="library.setAllAudio($event)"
                 />
                 <UiSwitch
+                  v-model="metadataFolderOn"
+                  label="Keep previews and video info in the library"
+                  hint="Pictures, scrub previews and each video's length and size are also saved in a _metadata folder inside each library folder. Another computer or a fresh install reading the folder finds them there, without opening every video again. Only written where playhound may already change files."
+                  data-testid="settings-metadata-folder"
+                />
+                <UiSwitch
                   v-if="desktop?.files?.trash"
                   v-model="deleteForGood"
                   label="Delete files for good"
@@ -679,6 +707,7 @@ function runSetup() {
             <!-- Network -->
             <template v-else-if="section === 'network'">
               <ProxySettings />
+              <NetRoutesSettings />
               <ForumWriteBudget />
               <ThanksSettings />
             </template>

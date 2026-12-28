@@ -30,6 +30,7 @@ import { frameScore, frameStats, isDull, nextRetakeMoment, retryMoments } from '
 import { hottestMoment } from '~/lib/hotMoment'
 import { metaDb, PICKED_IMAGE, PICKED_THUMB_PREFIX, thumbDb, videoMetaDb } from '~/lib/idb'
 import { applyCached, cachesNow, fileKey, libraryCaches, rememberDuration, rememberSize } from '~/lib/libraryCache'
+import { keptFor, metadataFolderOn, noteSpecs, readThumb, saveThumb, specsFor } from '~/lib/metadataFolder'
 import { KEYS } from '~/lib/persist'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { isVrVideo } from '~/lib/tags'
@@ -244,6 +245,66 @@ async function keep(entry: VideoEntry, g: Grab, picked?: number): Promise<void> 
     void metaDb.set(oneEyeKey(entry), 1).catch(() => {})
   if (g.topEye)
     void metaDb.set(topEyeKey(entry), 1).catch(() => {})
+  // Beside the video too, with the same marks, for another computer or a later reinstall.
+  if (entry.file && !entry.remote) {
+    saveThumb(entry.file, g.dataUrl, {
+      ...(g.oneEye ? { oneEye: true } : {}),
+      ...(g.topEye ? { topEye: true } : {}),
+      ...(picked !== undefined ? { picked } : scriptedVideo(entry) ? { from: wantFrom(entry) } : {}),
+    })
+  }
+}
+
+/** A picture this browser had before the folder kept them: copied there, with its marks, the first time it is shown. */
+async function shareCached(entry: VideoEntry) {
+  if (!metadataFolderOn.value || entry.remote || !entry.file || !entry.thumbnailUrl?.startsWith('data:'))
+    return
+  try {
+    if (await keptFor(entry.file, 'thumb'))
+      return
+    const [picked, from, oneEye, topEye] = await Promise.all([
+      pickedAt(entry),
+      metaDb.get<ThumbFrom>(fromKey(entry)),
+      metaDb.get(oneEyeKey(entry)),
+      metaDb.get(topEyeKey(entry)),
+    ])
+    saveThumb(entry.file, entry.thumbnailUrl, {
+      ...(oneEye ? { oneEye: true } : {}),
+      ...(topEye ? { topEye: true } : {}),
+      ...(picked !== undefined ? { picked } : from ? { from } : {}),
+    })
+  }
+  catch {}
+}
+
+/**
+ * The picture kept in the library's _metadata folder, when this browser has
+ * none: its marks go in first, as keep() writes them, then the cache takes it
+ * as its own. False when there is none, or it is not the one wanted now.
+ */
+async function fromFolder(entry: VideoEntry): Promise<boolean> {
+  if (entry.remote || !entry.file)
+    return false
+  const got = await readThumb(entry.file).catch(() => null)
+  if (!got)
+    return false
+  const { info } = got
+  try {
+    if (info.picked !== undefined)
+      await metaDb.set(pickKey(entry), info.picked)
+    else if (info.from)
+      await metaDb.set(fromKey(entry), info.from)
+    if (info.oneEye)
+      await metaDb.set(oneEyeKey(entry), 1)
+    if (info.topEye)
+      await metaDb.set(topEyeKey(entry), 1)
+    await thumbDb.set(entry.name, got.dataUrl)
+  }
+  catch {
+    entry.thumbnailUrl ??= got.dataUrl
+    return false
+  }
+  return fromCache(entry)
 }
 
 interface Drawn {
@@ -566,6 +627,11 @@ export function ensureThumb(entry: VideoEntry, opts: { lazy?: boolean } = {}): P
 
   const p = (async () => {
     if (await fromCache(entry)) {
+      inflight.delete(entry.name)
+      void shareCached(entry)
+      return
+    }
+    if (!hasThumb(entry) && await fromFolder(entry)) {
       inflight.delete(entry.name)
       return
     }
@@ -900,6 +966,8 @@ function setSize(entry: VideoEntry, w: number, h: number) {
   entry.width = w
   entry.height = h
   rememberSize(cacheKey(entry), [w, h])
+  if (!entry.remote)
+    noteSpecs(entry.file, { width: w, height: h })
 }
 const durInflight = new Map<string, Promise<void>>()
 
@@ -908,6 +976,8 @@ function setDuration(entry: VideoEntry, secs: number) {
     return
   entry.duration = secs
   rememberDuration(cacheKey(entry), secs)
+  if (!entry.remote)
+    noteSpecs(entry.file, { duration: secs })
 }
 
 async function probeDuration(entry: VideoEntry): Promise<void> {
@@ -1050,6 +1120,10 @@ export async function loadDurations(entries: VideoEntry[]) {
   const caches = cachesNow()
   if (caches)
     applyCached(entries.filter(e => e.duration === null), caches)
+  // Then what the library folders' _metadata says: read once per folder, not a file a video.
+  await applyFolderSpecs(entries)
+  if (run !== durationRun)
+    return
   const todo = entries.filter(e => e.duration === null && !e.remote && !noDuration.has(toRaw(e)))
   for (let i = 0; i < todo.length; i += BATCH) {
     // Each of these opens the file in a hidden decoder: not while something plays.
@@ -1061,6 +1135,30 @@ export async function loadDurations(entries: VideoEntry[]) {
       if (e.duration === null)
         noDuration.add(toRaw(e))
     }))
+  }
+}
+
+/**
+ * Lengths and picture sizes from each library folder's _metadata index, for
+ * entries this browser has not read yet; then what this browser knows that
+ * the folder does not is written there (an existing library fills it in).
+ */
+async function applyFolderSpecs(entries: VideoEntry[]) {
+  if (!metadataFolderOn.value)
+    return
+  const local = entries.filter(e => !e.remote && e.file)
+  await Promise.all(local.filter(e => e.duration === null || (!e.width && e.kind !== 'audio')).map(async (e) => {
+    const s = await specsFor(e.file).catch(() => null)
+    if (!s)
+      return
+    if (e.duration === null && s.duration !== undefined)
+      setDuration(e, s.duration)
+    if (!e.width && s.width && s.height)
+      setSize(e, s.width, s.height)
+  }))
+  for (const e of local) {
+    if (e.duration !== null || e.width)
+      noteSpecs(e.file, { duration: e.duration ?? undefined, width: e.width, height: e.height })
   }
 }
 

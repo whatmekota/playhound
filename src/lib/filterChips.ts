@@ -44,8 +44,12 @@ export function filterChips(f: TopicFilters, nameOf: (field: PickField, value: s
   }
   if (f.onlyNew)
     out.push({ key: 'new', text: 'New only', action: { kind: 'new' } })
-  if (f.streamableOnly)
+  if (f.multiOnly)
+    out.push({ key: 'streamable', text: 'Several videos', action: { kind: 'streamable' } })
+  else if (f.streamableOnly)
     out.push({ key: 'streamable', text: 'Streamable only', action: { kind: 'streamable' } })
+  else if (f.scriptOnly)
+    out.push({ key: 'streamable', text: 'Script only', action: { kind: 'streamable' } })
   if (f.minDuration !== null || f.maxDuration !== null)
     out.push({ key: 'duration', text: `Length ${durationText(f.minDuration, f.maxDuration)}`, action: { kind: 'duration' } })
   return out

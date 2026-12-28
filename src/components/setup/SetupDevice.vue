@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import EstimSection from '~/components/device/EstimSection.vue'
+import IntifaceEngineSection from '~/components/device/IntifaceEngineSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
 import TcodeNetLink from '~/components/device/TcodeNetLink.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -12,6 +13,7 @@ import { useCompactLayout } from '~/composables/useCompactLayout'
 import { explainSerialError, TONE_DOT, TONE_TILE, useDeviceConnect } from '~/composables/useDeviceConnect'
 import { sinkSupported, useEstim } from '~/composables/useEstim'
 import { useHandy } from '~/composables/useHandy'
+import { usesEngine } from '~/composables/useIntifaceEngine'
 import { useTCodeNet } from '~/composables/useTCodeNet'
 import { toast } from '~/composables/useToast'
 import { webSerial } from '~/lib/browserApi'
@@ -47,7 +49,7 @@ const KINDS = computed(() => ([
   webSerial.supported && { id: 'usb', icon: 'i-carbon-usb', title: 'Stroker on USB', sub: 'OSR2, SR6, SSR1 or another TCode device on a cable' },
   { id: 'network', icon: 'i-carbon-network-3', title: 'Stroker on WiFi', sub: net.udpAvailable ? 'An ESP32 build of an OSR or SR6, or restim' : 'An ESP32 build of an OSR or SR6, or restim over WebSocket' },
   { id: 'handy', icon: 'i-carbon-wifi', title: 'The Handy', sub: handy.bluetoothSupported ? 'Over WiFi with its connection key, or Bluetooth' : 'Over WiFi, with the connection key from the Handy app' },
-  { id: 'intiface', icon: 'i-brand-intiface', title: 'Toys through Intiface', sub: isAndroidApp ? 'Lovense, Kiiroo, We-Vibe and more, through Intiface Central on your PC' : 'Lovense, Kiiroo, We-Vibe and more, with Intiface Central' },
+  { id: 'intiface', icon: 'i-brand-intiface', title: 'Toys through Intiface', sub: isAndroidApp ? 'Lovense, Kiiroo, We-Vibe and more, through Intiface Central on your PC' : 'Lovense, Kiiroo, We-Vibe and more, through Intiface' },
   sinkSupported && { id: 'estim', icon: 'i-carbon-flash', title: 'E-stim box', sub: 'A stim box made for audio input. Experimental' },
 ] as (KindCard | false)[]).filter((k): k is KindCard => !!k))
 
@@ -271,7 +273,9 @@ defineExpose({ ready: connected })
 
       <!-- Intiface -->
       <template v-else-if="kind === 'intiface'">
+        <IntifaceEngineSection />
         <UiInput
+          v-if="!usesEngine"
           v-model="conn.bpUrl.value"
           icon="i-carbon-network-3"
           :label="isAndroidApp ? 'Intiface on your PC' : 'Intiface server'"
@@ -290,7 +294,7 @@ defineExpose({ ready: connected })
           :loading="conn.bpConnecting.value"
           @click="conn.connectIntiface()"
         >
-          Connect to Intiface
+          {{ usesEngine ? 'Start Intiface' : 'Connect to Intiface' }}
         </UiButton>
         <UiButton v-else variant="secondary" block icon="i-carbon-close" @click="conn.disconnectIntiface()">
           Disconnect
@@ -310,7 +314,7 @@ defineExpose({ ready: connected })
               :loading="bp.scanning.value"
               @click="bp.scanning.value ? bp.stopScan() : bp.startScan()"
             >
-              {{ bp.scanning.value ? 'Scanning' : 'Scan' }}
+              {{ bp.scanning.value ? 'Stop scan' : 'Scan' }}
             </UiButton>
           </div>
           <div v-for="d in bp.devices.value" :key="d.index" class="px-2 rounded-[var(--radius-sm)] bg-surface-850 flex gap-2 h-8 items-center">
@@ -322,9 +326,11 @@ defineExpose({ ready: connected })
           </p>
         </div>
         <p v-else class="hint m-0">
-          {{ isAndroidApp
-            ? 'Intiface Central runs on your PC and the toys connect to it. In its settings turn on "Listen on all network interfaces", start the server, then enter the PC\'s address here. Both must be on the same Wi-Fi.'
-            : 'Open Intiface Central and press Start Server first. Strokers follow the stroke; vibrators follow the script\'s speed.' }}
+          {{ usesEngine
+            ? 'playhound starts Intiface Engine and looks for your toys: switch them on. Strokers follow the stroke; vibrators follow the script\'s speed.'
+            : isAndroidApp
+              ? 'Intiface Central runs on your PC and the toys connect to it. In its settings turn on "Listen on all network interfaces", start the server, then enter the PC\'s address here. Both must be on the same Wi-Fi.'
+              : 'Open Intiface Central and press Start Server first. Strokers follow the stroke; vibrators follow the script\'s speed.' }}
         </p>
       </template>
     </section>

@@ -1,7 +1,8 @@
 /**
  * useButtplug — Buttplug.io integration via buttplug-js
  *
- * Connects to Intiface Central (or any Buttplug server) via WebSocket.
+ * Connects to Intiface Central (or any Buttplug server) via WebSocket, or to
+ * playhound's own Intiface Engine, started on the way (useIntifaceEngine).
  * Scans for devices and exposes a sendLinear() method that maps funscript
  * positions to linear strokers, and sendStrength() for toys that only know
  * "how hard" (vibrate, rotate, oscillate) — useVibeSync drives those, each
@@ -29,36 +30,58 @@ import {
   OutputType,
 } from 'buttplug'
 import { computed, reactive, ref, shallowRef } from 'vue'
+import { engineAddress } from '~/composables/useIntifaceEngine'
 import { toast } from '~/composables/useToast'
+import { keepTryingDelay, missingToys } from '~/lib/deviceMemory'
 import { KEYS } from '~/lib/persist'
 import { logCommand } from '~/lib/serialLog'
-import { retryDelay } from '~/lib/tcodeNet'
+import { resumeInterval } from '~/lib/tcodeNet'
 import { DEFAULT_VIBE } from '~/lib/vibeMap'
 import { useDeviceStore } from '~/stores/deviceStore'
 
 // ─── Singleton ────────────────────────────────────────────────────────────────
 let client: ButtplugClient | null = null
+/** Counts open() calls: one overtaken while it waited for the engine gives up. */
+let opens = 0
+/** How long Scan looks for toys before it stops by itself. */
+export const SCAN_MS = 20_000
+let scanTimer: ReturnType<typeof setTimeout> | null = null
 
 // ─── Coming back after a drop ─────────────────────────────────────────────────
 // Intiface's WebSocket drops now and then (Intiface Central restarted, the PC
 // slept, the phone's Wi-Fi blinked). A link the user connected and never
 // disconnected tries again by itself, as the TCode network link does: 1 s,
-// 2 s, 4 s, 8 s, then every 15 s, until it is back or they press Disconnect.
+// 2 s, 4 s, 8 s, then every 15 s (every 30 s once it has stayed away a few
+// minutes, lib/deviceMemory keepTryingDelay), until it is back or they press
+// Disconnect. At startup, Intiface used last is connected the same way
+// (autoConnect, from composables/useDeviceMemory.ts): Intiface Central is
+// often started after playhound, so nothing answering yet is no failure.
 
 /** The user connected and hasn't disconnected since. */
 let wanted = false
 let retryTimer: ReturnType<typeof setTimeout> | null = null
-/** Trying to get back after a drop. */
+/** The attempt the timer will make, so Retry now can make it at once. */
+let retryRun: (() => Promise<void>) | null = null
+/** Trying to get back after a drop, or to reach Intiface at startup. */
 const reconnecting = ref(false)
-/** Attempts since it dropped. */
+/** Why: it was up and dropped ('lost'), or it hasn't been up yet since playhound started ('startup'). */
+const reconnectReason = ref<'lost' | 'startup' | null>(null)
+/** Attempts since it dropped (or since startup). */
 const attempt = ref(0)
+/** When the next attempt is due (performance.now()), while reconnecting. */
+const retryAt = ref(0)
+/** When the link last came up (performance.now()): moves are eased in for a moment after (lib/tcodeNet resumeInterval). */
+let upAt = Number.NEGATIVE_INFINITY
 
 function stopRetrying() {
   if (retryTimer !== null)
     clearTimeout(retryTimer)
   retryTimer = null
+  retryRun = null
   reconnecting.value = false
+  reconnectReason.value = null
   attempt.value = 0
+  retryAt.value = 0
 }
 
 // ─── Shared reactive state ────────────────────────────────────────────────────
@@ -66,10 +89,20 @@ const connected = ref(false)
 const scanning = ref(false)
 const devices = shallowRef<ButtplugClientDevice[]>([])
 const error = ref<string | null>(null)
+/** Connected through playhound's own Intiface Engine, at this address; null otherwise. */
+const engineLink = ref<string | null>(null)
 const serverUrl = ref(localStorage.getItem(KEYS.buttplugUrl.key) ?? 'ws://localhost:12345')
 // On unless switched off: a toy that connects and then sits still because a
 // switch further down was off read as a broken connection.
 const enabled = ref(localStorage.getItem(KEYS.buttplugEnabled.key) !== 'false')
+
+/** The scan's over (stopped, timed out, or the link went): no timer left to end a later one. */
+function endScan() {
+  if (scanTimer !== null)
+    clearTimeout(scanTimer)
+  scanTimer = null
+  scanning.value = false
+}
 
 /** Per-toy vibration settings, keyed by device name. */
 let vibeStore: ReturnType<typeof useLocalStorage<Record<string, VibeSettings>>> | null = null
@@ -248,46 +281,102 @@ export function useButtplug() {
     wanted = connected.value
   }
 
-  /** The link dropped without anyone asking: try again shortly, and keep trying. */
+  /**
+   * Connect to Intiface used last, at startup: wanted from the start, so
+   * nothing answering yet is tried again (quietly, the panel says so) until it
+   * does or the user presses Stop. Resolves after the first attempt.
+   */
+  async function autoConnect(url = serverUrl.value) {
+    if (connected.value || reconnecting.value)
+      return
+    stopRetrying()
+    wanted = true
+    await open(url)
+    if (!wanted)
+      return
+    if (connected.value) {
+      const n = devices.value.length
+      toast.success('Connected to Intiface', { detail: n ? `${n} device${n === 1 ? '' : 's'} ready, as last time` : 'As last time. Looking for your toys…', icon: 'i-brand-intiface', key: 'bp' })
+    }
+    else {
+      reconnectReason.value = 'startup'
+      scheduleRetry(url)
+    }
+  }
+
+  /** The link dropped without anyone asking (or isn't there yet at startup): try again shortly, and keep trying. */
   function scheduleRetry(url: string) {
     if (!wanted || retryTimer !== null)
       return
     if (!reconnecting.value) {
       reconnecting.value = true
-      toast.warn('Lost Intiface', { detail: 'Trying to reconnect…', icon: 'i-brand-intiface', key: 'bp' })
+      reconnectReason.value ??= 'lost'
+      if (reconnectReason.value === 'lost')
+        toast.warn('Lost Intiface', { detail: 'Trying to reconnect…', icon: 'i-brand-intiface', key: 'bp' })
     }
-    const wait = retryDelay(attempt.value, Math.random())
+    const wait = keepTryingDelay(attempt.value, Math.random())
     attempt.value++
-    retryTimer = setTimeout(async () => {
+    retryAt.value = performance.now() + wait
+    const run = async () => {
       retryTimer = null
+      retryRun = null
       if (!wanted)
         return
       await open(url)
       if (!wanted)
         return
       if (connected.value) {
+        const startup = reconnectReason.value === 'startup'
         stopRetrying()
         const n = devices.value.length
-        toast.success('Back on Intiface', { detail: n ? `${n} device${n === 1 ? '' : 's'} ready` : 'Scan if your toy doesn\'t show up', icon: 'i-brand-intiface', key: 'bp' })
+        toast.success(startup ? 'Connected to Intiface' : 'Back on Intiface', { detail: n ? `${n} device${n === 1 ? '' : 's'} ready` : 'Scan if your toy doesn\'t show up', icon: 'i-brand-intiface', key: 'bp' })
         if (!n)
           void startScan()
       }
       else {
         scheduleRetry(url)
       }
-    }, wait)
+    }
+    retryRun = run
+    retryTimer = setTimeout(run, wait)
+  }
+
+  /** While reconnecting: make the next attempt now rather than wait for it. */
+  async function retryNow() {
+    const run = retryRun
+    if (!run || retryTimer === null)
+      return
+    clearTimeout(retryTimer)
+    await run()
   }
 
   async function open(url: string) {
+    const turn = ++opens
     if (client)
       await close()
     error.value = null
+    // The built-in engine, when it's the way: started (downloaded first, the
+    // first time) here, so a reconnect brings back an engine that stopped too.
+    let engine: string | null = null
+    try {
+      engine = await engineAddress()
+    }
+    catch (e: any) {
+      if (turn === opens)
+        error.value = e?.message ?? 'Intiface Engine did not start'
+      return
+    }
+    if (turn !== opens)
+      return
+    const to = engine ?? url
     const c = new ButtplugClient('playhound')
     client = c
     try {
       c.addListener('deviceadded', (d: ButtplugClientDevice) => {
         ensureVibe(d)
         devices.value = [...devices.value, d]
+        // A toy that just woke can be anywhere: ease into the motion, as on connect.
+        upAt = performance.now()
         void checkBatteries()
       })
       c.addListener('deviceremoved', (d: ButtplugClientDevice) => {
@@ -301,6 +390,8 @@ export function useButtplug() {
           return
         client = null
         connected.value = false
+        engineLink.value = null
+        endScan()
         devices.value = []
         clearLevels()
         watchBatteries(false)
@@ -308,13 +399,18 @@ export function useButtplug() {
       })
 
       // Use Browser WebSocket connector (works in browser, not Node)
-      const connector = new ButtplugBrowserWebsocketClientConnector(url)
+      const connector = new ButtplugBrowserWebsocketClientConnector(to)
       await c.connect(connector)
       if (client !== c)
         return
       connected.value = true
-      serverUrl.value = url
-      localStorage.setItem(KEYS.buttplugUrl.key, url)
+      upAt = performance.now()
+      engineLink.value = engine
+      // The address typed stays what it was: the engine's is its own business.
+      if (!engine) {
+        serverUrl.value = url
+        localStorage.setItem(KEYS.buttplugUrl.key, url)
+      }
       // client.devices is a Map<number, ButtplugClientDevice>
       devices.value = [...(c.devices as unknown as Map<number, ButtplugClientDevice>).values()]
       devices.value.forEach(ensureVibe)
@@ -332,6 +428,8 @@ export function useButtplug() {
   /** Disconnect at the user's word: no reconnecting after it. */
   async function disconnect() {
     wanted = false
+    // A connect still waiting for the engine gives up too.
+    opens++
     stopRetrying()
     await close()
   }
@@ -343,28 +441,58 @@ export function useButtplug() {
     try { await c?.disconnect() }
     catch {}
     connected.value = false
+    engineLink.value = null
+    endScan()
     devices.value = []
     clearLevels()
     watchBatteries(false)
   }
 
-  async function startScan() {
+  /** Look for toys for `ms` (or until Stop scan): Bluetooth ones turn up when they're switched on meanwhile. */
+  async function startScan(ms = SCAN_MS) {
     if (!client)
       return
+    if (scanTimer !== null)
+      clearTimeout(scanTimer)
     scanning.value = true
+    // A new scan's own time: an earlier one's end doesn't cut it short.
+    scanTimer = setTimeout(() => {
+      scanTimer = null
+      void stopScan()
+    }, ms)
     try { await client.startScanning() }
-    catch (e: any) { error.value = e?.message }
-    setTimeout(async () => {
-      try { await client?.stopScanning() }
-      catch {}
-      scanning.value = false
-    }, 5000)
+    catch (e: any) {
+      error.value = e?.message
+    }
   }
 
   async function stopScan() {
-    scanning.value = false
+    endScan()
     try { await client?.stopScanning() }
     catch {}
+  }
+
+  /**
+   * Scan until every toy named in `names` is back (matched by the name given
+   * it in Intiface, or the model's), or `ms` has passed: after a reconnect, the
+   * toys used last turn up without anyone pressing Scan. Resolves to the names
+   * still missing.
+   */
+  async function findToys(names: readonly string[], ms = 30_000): Promise<string[]> {
+    const present = () => devices.value.flatMap(d => [toyName(d), d.name])
+    let missing = missingToys(names, present())
+    const until = Date.now() + ms
+    // Asked each time round: a disconnect meanwhile ends the search.
+    const linked = () => client !== null
+    while (missing.length && linked() && Date.now() < until) {
+      if (!scanning.value)
+        void startScan()
+      await new Promise(r => setTimeout(r, 1000))
+      missing = missingToys(names, present())
+    }
+    if (!missing.length && scanning.value)
+      void stopScan()
+    return missing
   }
 
   /**
@@ -384,7 +512,9 @@ export function useButtplug() {
         pos = axisConfig.min + axisConfig.max - pos
     }
     pos = Math.max(0, Math.min(1, pos))
-    const dur = Math.max(50, Math.round(durationMs))
+    // Right after the link (or a toy) comes up the stroker can be anywhere:
+    // stretched moves glide it to the motion instead of throwing it there.
+    const dur = Math.max(50, resumeInterval(Math.round(durationMs), performance.now() - upAt))
 
     logCommand(`[BP] pos=${pos.toFixed(3)} dur=${dur}ms`)
 
@@ -474,10 +604,13 @@ export function useButtplug() {
   return {
     connected,
     reconnecting,
+    reconnectReason,
     attempt,
+    retryAt,
     scanning,
     devices,
     error,
+    engineLink,
     serverUrl,
     enabled,
     deviceCount,
@@ -489,9 +622,12 @@ export function useButtplug() {
     batteries,
     motorsOf,
     connect,
+    autoConnect,
+    retryNow,
     disconnect,
     startScan,
     stopScan,
+    findToys,
     sendLinear,
     stopAll,
     setEnabled,

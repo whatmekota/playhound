@@ -151,6 +151,29 @@ describe('tCode over a WebSocket', () => {
     expect(FakeSocket.all.length).toBe(1)
   })
 
+  it('at startup (persistent), keeps trying an address that worked before, and Retry now goes at once', async () => {
+    const net = useTCodeNet()
+    net.settings.value = { ...net.settings.value, link: 'network', preset: 'custom', protocol: 'ws', address: 'ws://192.168.1.99/ws' }
+    await net.connect({ persistent: true })
+    expect(net.status.value).toBe('connecting')
+    last().drop()
+    // Not up yet, but wanted: tried again like a drop rather than reported.
+    expect(net.status.value).toBe('reconnecting')
+    vi.advanceTimersByTime(1250)
+    expect(FakeSocket.all.length).toBe(2)
+    last().drop()
+    // The next wait is about 2 s; Retry now doesn't wait for it.
+    net.retryNow()
+    expect(FakeSocket.all.length).toBe(3)
+    last().open()
+    expect(net.status.value).toBe('connected')
+    expect(net.attempt.value).toBe(0)
+    // Once it has been up, a later disconnect stops it for good.
+    net.disconnect()
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.all.length).toBe(3)
+  })
+
   it('gives up on a socket that never opens', async () => {
     const net = useTCodeNet()
     net.applyPreset('esp32-ws')

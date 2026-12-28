@@ -157,6 +157,23 @@ describe('the New toggle', () => {
     f.setIncludeUnchecked(true)
     expect(f.shown.value.map(t => t.id)).toEqual([1, 2])
   })
+
+  it('script only shows the checked posts with no streamable video, and switches streamable only off', async () => {
+    const { indexPost } = await import('~/lib/topicIndex')
+    const f = m.useTopicFilters(() => [t1, t2])
+    f.setStreamableOnly(true)
+    f.setScriptOnly(true)
+    expect(f.filters.value).toMatchObject({ scriptOnly: true, streamableOnly: false })
+    f.setIncludeUnchecked(false)
+    await indexPost(t1, 'text', undefined, ['https://gofile.io/d/abc'])
+    await indexPost(t2, 'text', undefined, ['https://example.com/scripts.zip'])
+    await m.loadFilterIndex()
+    expect(f.shown.value.map(t => t.id)).toEqual([2])
+    f.setVideo('streamable')
+    expect(f.shown.value.map(t => t.id)).toEqual([1])
+    f.setVideo('any')
+    expect(f.active.value).toEqual([])
+  })
 })
 
 describe('opening a topic', () => {

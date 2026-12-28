@@ -20,7 +20,7 @@ import type { HotkeyId } from './hotkeys'
 export type ViewId
   = | 'player' | 'library' | 'playlists' | 'clips'
     | 'wall' | 'slideshow'
-    | 'eroscripts' | 'organizer' | 'stats'
+    | 'eroscripts' | 'downloads' | 'organizer' | 'stats'
     | 'plugin'
 
 export type InspectorId
@@ -84,6 +84,7 @@ export const VIEW_GROUPS: ViewGroup<ViewId>[] = [
     label: 'Tools',
     items: [
       { id: 'eroscripts', kind: 'view', label: 'EroScripts', icon: 'i-carbon-cloud-download', hint: 'Browse and fetch scripts from EroScripts' },
+      { id: 'downloads', kind: 'view', label: 'Downloads', icon: 'i-carbon-download', hint: 'Videos saving from posts: each connection, pause and resume, speed limit' },
       { id: 'organizer', kind: 'view', label: 'Organizer', icon: 'i-carbon-folder-move-to', hint: 'Rename videos and scripts together' },
       { id: 'stats', kind: 'view', label: 'Stats', icon: 'i-carbon-chart-bar', hint: 'Watch and session history' },
     ],

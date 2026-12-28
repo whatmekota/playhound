@@ -1,4 +1,5 @@
 import type { ResolvedStream, StreamItem, StreamSource } from '../streamHosts'
+import { pixeldrainItems, pixeldrainListing, pmvhavenVideo as pmvhavenData } from '../../../server/hostPages.mjs'
 import { cookiesOf, nativeFetch, registerMega, registerStream } from './net'
 
 /**
@@ -73,16 +74,15 @@ const PD_HEADERS = { Referer: 'https://pixeldrain.com/', Origin: 'https://pixeld
 const pdSource = (id: string, name: string): PendingSource => ({ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: `https://pixeldrain.com/api/file/${id}`, headers: PD_HEADERS, name } })
 
 /** The files of a /d/ (filesystem) share, from its ?stat answer. */
-export function pixeldrainFsFiles(stat: any): PendingItem[] {
-  const node = stat?.path?.[stat.base_index ?? stat.path.length - 1]
-  const files: any[] = node?.type === 'dir' ? (stat.children ?? []) : [node].filter(Boolean)
-  return files.filter(f => f.type === 'file' && VIDEO.test(f.name)).map(f => one(f.name, [{
-    label: 'Original',
-    height: 0,
-    kind: 'file',
-    target: { type: 'http', url: `https://pixeldrain.com/api/filesystem${String(f.path).split('/').map(encodeURIComponent).join('/')}`, headers: PD_HEADERS, name: f.name },
-  }], f.file_size ?? null))
+const pdFsUrl = (p: string) => `https://pixeldrain.com/api/filesystem${String(p).split('/').map(encodeURIComponent).join('/')}`
+
+/** A filesystem share's videos from its files (server/hostPages.mjs: a video kept per quality folder is one item). */
+export function pixeldrainFsFiles(stat: any, more: any[] = []): PendingItem[] {
+  return pixeldrainItems([...pixeldrainListing(stat).files, ...more], (f: any) => ({ type: 'http', url: pdFsUrl(f.path), headers: PD_HEADERS, name: f.name })) as PendingItem[]
 }
+
+/** Subfolders of a filesystem share looked in, at most (as server/hosts.mjs). */
+const PD_DIRS = 24
 
 async function pixeldrain(u: URL): Promise<PendingItem[]> {
   const [, kind, id] = u.pathname.match(/^\/([uld]|api\/file)\/([\w-]+)/) ?? []
@@ -97,8 +97,25 @@ async function pixeldrain(u: URL): Promise<PendingItem[]> {
     const list = await json(`https://pixeldrain.com/api/list/${id}`)
     return (list.files ?? []).filter((f: any) => VIDEO.test(f.name)).map((f: any) => one(f.name, [pdSource(f.id, f.name)], f.size))
   }
-  if (kind === 'd')
-    return pixeldrainFsFiles(await json(`https://pixeldrain.com/api/filesystem/${u.pathname.slice(3)}?stat`))
+  if (kind === 'd') {
+    // The folder, and its subfolders two deep (a share often keeps a video once per quality: "1080p/", "2160p/").
+    const top = await json(`${pdFsUrl(decodeURIComponent(u.pathname.slice(2)))}?stat`)
+    const more: any[] = []
+    let level = pixeldrainListing(top).dirs.slice(0, PD_DIRS)
+    let asked = level.length
+    for (let depth = 1; depth < 3 && level.length; depth++) {
+      const next: string[] = []
+      for (const listing of await Promise.all(level.map(p => json(`${pdFsUrl(p)}?stat`)))) {
+        const { files, dirs } = pixeldrainListing(listing)
+        more.push(...files)
+        if (depth < 2)
+          next.push(...dirs.slice(0, Math.max(0, PD_DIRS - asked - next.length)))
+      }
+      asked += next.length
+      level = next
+    }
+    return pixeldrainFsFiles(top, more)
+  }
   throw new ResolveError('Pixeldrain: unknown link shape')
 }
 
@@ -217,7 +234,7 @@ async function iwara(u: URL): Promise<PendingItem[]> {
     throw new ResolveError('Iwara: not a video link')
   const info = await json(`https://api.iwara.tv/video/${id}`)
   if (!info?.fileUrl)
-    throw new ResolveError(info?.message === 'errors.privateVideo' ? 'Iwara: private video' : `Iwara: ${info?.message ?? 'no file (its API may have turned the app away)'}`)
+    throw new ResolveError(info?.message === 'errors.privateVideo' ? 'Iwara: private video' : info?.message === 'errors.notFound' ? 'Iwara: video removed' : `Iwara: ${info?.message ?? 'no file (its API may have turned the app away)'}`)
   const list = await json(info.fileUrl, { 'X-Version': await iwaraXVersion(info.fileUrl), 'Referer': 'https://www.iwara.tv/' })
   if (!Array.isArray(list))
     throw new ResolveError('Iwara refused the file list')
@@ -265,17 +282,24 @@ async function rule34video(u: URL): Promise<PendingItem[]> {
 
 // ─── PMVHaven ─────────────────────────────────────────────────────────────────
 /** The original upload's URL in the page's Nuxt payload ("/" written as /). */
-export function pmvhavenVideo(html: string): { url: string, title: string } | null {
-  const text = html.replace(/\\u002F/g, '/')
-  const url = text.match(/https:\/\/[^"\s]+?\/videos\/[^"\s]+?\.mp4(?=")/)?.[0]
-  return url ? { url, title: metaTitle(text).replace(/ - PMVHaven$/, '') } : null
+/** The video on a PMVHaven page (server/hostPages.mjs reads its Nuxt payload): file, title, and height and size where it says. */
+export function pmvhavenVideo(html: string): { url: string, title: string, height?: number, size?: number } | null {
+  const found = pmvhavenData(html)
+  if (!found)
+    return null
+  return {
+    url: found.url,
+    title: found.title ?? metaTitle(html.replace(/\\u002F/g, '/')).replace(/ - PMVHaven$/, ''),
+    ...(found.height ? { height: found.height } : {}),
+    ...(found.size ? { size: found.size } : {}),
+  }
 }
 
 async function pmvhaven(u: URL): Promise<PendingItem[]> {
   const found = pmvhavenVideo(await (await get(u.href)).text())
   if (!found)
     throw new ResolveError('PMVHaven: no video on the page')
-  return [one(found.title, [{ label: 'Original', height: 0, kind: 'file', target: { type: 'http', url: found.url, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }])]
+  return [one(found.title, [{ label: 'Original', height: found.height ?? 0, kind: 'file', target: { type: 'http', url: found.url, headers: { Referer: 'https://pmvhaven.com/' }, name: 'x.mp4' } }], found.size ?? null)]
 }
 
 // ─── Soundgasm ────────────────────────────────────────────────────────────────

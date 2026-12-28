@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { NetPresetId, NetProtocol } from '~/lib/tcodeNet'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { forgetDevice } from '~/composables/useDeviceMemory'
 import { useTCodeNet } from '~/composables/useTCodeNet'
 import { toast } from '~/composables/useToast'
 import { NET_PRESETS, presetById } from '~/lib/tcodeNet'
@@ -72,6 +73,8 @@ watch(() => net.status.value, (now, was) => {
 })
 
 function disconnect() {
+  // On purpose: not reconnected at startup (useDeviceMemory).
+  forgetDevice('tcode-net')
   net.disconnect()
   toast('Device disconnected', { icon: 'i-carbon-plug', key: 'tcode-net' })
 }
@@ -142,9 +145,12 @@ const retryIn = computed(() => Math.max(0, Math.ceil((net.retryAt.value - now.va
       class="text-[12px] text-warn px-2.5 py-2 rounded-[var(--radius-md)] bg-warn/10 flex gap-2 ring-1 ring-warn/20 animate-fade-in"
     >
       <span class="i-carbon-renew text-[14px] mt-px shrink-0" />
-      <span class="min-w-0 break-words">
+      <span class="flex-1 min-w-0 break-words">
         {{ net.error.value }}. Trying again{{ retryIn ? ` in ${retryIn} s` : '…' }} (attempt {{ net.attempt.value }}).
       </span>
+      <UiButton size="xs" variant="ghost" class="shrink-0 -my-0.5" @click="net.retryNow()">
+        Retry now
+      </UiButton>
     </div>
     <div
       v-else-if="net.error.value && net.status.value === 'idle'"

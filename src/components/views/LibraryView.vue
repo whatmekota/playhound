@@ -51,6 +51,7 @@ import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
 import { useUiStore } from '~/stores/uiStore'
+import { useVrNamesStore } from '~/stores/vrNames'
 
 defineOptions({ name: 'LibraryView' })
 
@@ -250,6 +251,7 @@ function showNew() {
 const unanalysed = computed(() => scripts.coverage.total - scripts.coverage.done)
 
 const convert = useConvertStore()
+const vrNames = useVrNamesStore()
 
 const folderMenu = computed<MenuItem[]>(() => [
   thumbJob.running
@@ -264,6 +266,8 @@ const folderMenu = computed<MenuItem[]>(() => [
         ? { label: `Converting videos (${convert.doneCount} done)…`, icon: 'i-carbon-renew', run: () => (convert.open = true) }
         : { label: 'Convert videos that can\'t play…', icon: 'i-carbon-video-chat', run: () => void convert.openScan(), disabled: !library.hasVideos }]
     : []),
+  // VR videos named so DeoVR, HereSphere and the phvr feed show them in VR (stores/vrNames).
+  { label: 'Name VR videos for DeoVR…', icon: 'i-carbon-3d-cursor', run: () => vrNames.openScan(), disabled: !library.hasVideos },
   { separator: true },
   library.isWatching
     ? { label: 'Stop watching for new videos', icon: 'i-carbon-view-off', run: () => library.setWatching(false) }

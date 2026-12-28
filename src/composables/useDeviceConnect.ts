@@ -1,8 +1,10 @@
 import type { Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useButtplug } from '~/composables/useButtplug'
+import { forgetDevice, startDeviceMemory } from '~/composables/useDeviceMemory'
 import { useHandy } from '~/composables/useHandy'
+import { engineDownload, engineStarting, engineStatus, stopEngine, usesEngine } from '~/composables/useIntifaceEngine'
 import { useOfsServer } from '~/composables/useOfsServer'
 import { useSerialPort } from '~/composables/useSerialPort'
 import { useTCode } from '~/composables/useTCode'
@@ -54,8 +56,6 @@ export function explainSerialError(msg: string) {
 // being typed and the same connect under way.
 let bpUrl: Ref<string> | null = null
 const bpConnecting = ref(false)
-/** A disconnect asked for, so the link going down is no surprise. */
-let leaving = false
 let handySweep: ReturnType<typeof setTimeout>[] = []
 
 export function useDeviceConnect() {
@@ -87,23 +87,21 @@ export function useDeviceConnect() {
   }
 
   async function disconnectSerial() {
-    leaving = true
+    // On purpose, so the link going down is no surprise: not reconnected at
+    // startup, nor waited for (useDeviceMemory).
+    forgetDevice('tcode-usb')
     await disconnect()
-    leaving = false
     toast('Device disconnected', { icon: 'i-carbon-plug', key: 'serial' })
   }
 
-  /** Say so when the read loop drops the link (the cable pulled). A network link says so itself, and reconnects on its own. */
+  /**
+   * Say so when the read loop drops the link (the cable pulled), and open the
+   * port again when it is plugged back in. That is useDeviceMemory's, started
+   * at startup whatever panel is open; this only makes sure it is running. A
+   * network link says so itself, and reconnects on its own.
+   */
   function watchSerialLoss() {
-    watch(() => device.serialUp, (now, was) => {
-      if (was && !now && !leaving) {
-        toast.warn('Device connection lost', {
-          detail: explainSerialError(device.connectionError ?? 'disconnected'),
-          key: 'serial',
-          action: { label: 'Reconnect', run: () => void connectSerial() },
-        })
-      }
-    })
+    startDeviceMemory()
   }
 
   // ─── Intiface (the Buttplug protocol) ────────────────────────────────────────
@@ -129,9 +127,12 @@ export function useDeviceConnect() {
       bpConnecting.value = false
     }
     if (bp.connected.value) {
-      toast.success('Connected to Intiface', { detail: bp.deviceCount.value ? `${bp.deviceCount.value} device(s) ready` : 'Scan to find your devices', icon: 'i-brand-intiface', key: 'bp' })
+      toast.success(bp.engineLink.value ? 'Intiface Engine started' : 'Connected to Intiface', { detail: bp.deviceCount.value ? `${bp.deviceCount.value} device(s) ready` : 'Looking for your toys: switch them on', icon: 'i-brand-intiface', key: 'bp' })
       if (!bp.deviceCount.value)
         void bp.startScan()
+    }
+    else if (usesEngine.value) {
+      toast.error('Intiface Engine did not start', { detail: bp.error.value ?? engineStatus.value?.error ?? undefined, key: 'bp' })
     }
     else {
       toast.error('Could not reach Intiface', {
@@ -144,7 +145,10 @@ export function useDeviceConnect() {
   }
 
   async function disconnectIntiface() {
+    forgetDevice('intiface')
     await bp.disconnect()
+    // The built-in engine lets go of the toys too, so another app can have them.
+    await stopEngine()
     toast('Disconnected from Intiface', { icon: 'i-carbon-bluetooth-off', key: 'bp' })
   }
 
@@ -162,6 +166,7 @@ export function useDeviceConnect() {
   }
 
   async function disconnectHandy() {
+    forgetDevice('handy-wifi', 'handy-ble')
     await handy.disconnect()
     toast('Disconnected from the Handy', { icon: handyBle.value ? 'i-carbon-bluetooth-off' : 'i-carbon-wifi-off', key: 'handy' })
   }
@@ -211,17 +216,30 @@ export function useDeviceConnect() {
         return { tone: 'danger', label: 'Web Bluetooth unavailable', detail: MISSING.bluetoothShort }
       return { tone: 'idle', label: 'Not connected', detail: handyBle.value ? 'Turn the Handy on, then connect' : 'Enter the connection key from the Handy app' }
     }
+    const engine = usesEngine.value
+    if (engine && engineDownload.value)
+      return { tone: 'info', label: 'Downloading Intiface Engine…', detail: engineDownload.value.text }
+    if (engine && engineStarting.value)
+      return { tone: 'info', label: 'Starting Intiface Engine…', detail: 'Built into playhound' }
     if (bpConnecting.value)
-      return { tone: 'info', label: 'Connecting…', detail: url.value }
+      return { tone: 'info', label: 'Connecting…', detail: engine ? 'Intiface Engine' : url.value }
+    if (bp.reconnecting.value && bp.reconnectReason.value === 'startup') {
+      return engine
+        ? { tone: 'info', label: 'Starting Intiface Engine…', detail: `Used last time; trying again (attempt ${bp.attempt.value})` }
+        : { tone: 'info', label: 'Waiting for Intiface…', detail: `Used last time; nothing at ${bp.serverUrl.value} yet. Trying again (attempt ${bp.attempt.value})` }
+    }
     if (bp.reconnecting.value)
-      return { tone: 'warn', label: 'Reconnecting…', detail: `Lost Intiface at ${bp.serverUrl.value}; trying again (attempt ${bp.attempt.value})` }
+      return { tone: 'warn', label: 'Reconnecting…', detail: engine ? `Lost Intiface Engine; starting it again (attempt ${bp.attempt.value})` : `Lost Intiface at ${bp.serverUrl.value}; trying again (attempt ${bp.attempt.value})` }
     if (bp.connected.value) {
       const n = bp.deviceCount.value
+      const what = bp.engineLink.value ? 'Intiface Engine' : 'Intiface'
       if (!bp.enabled.value)
         return { tone: 'warn', label: 'Connected, output held', detail: '"Send to devices" is off' }
-      return { tone: n ? 'ok' : 'warn', label: n ? 'Connected' : 'No devices yet', detail: n ? `Intiface · ${n} device${n === 1 ? '' : 's'}` : 'Scan, then wake the toy' }
+      if (!n && bp.scanning.value)
+        return { tone: 'info', label: 'Scanning…', detail: `${what} · switch the toy on` }
+      return { tone: n ? 'ok' : 'warn', label: n ? 'Connected' : 'No devices yet', detail: n ? `${what} · ${n} device${n === 1 ? '' : 's'}` : 'Scan, then wake the toy' }
     }
-    return { tone: 'idle', label: 'Not connected', detail: 'Start Intiface Central, then connect' }
+    return { tone: 'idle', label: 'Not connected', detail: engine ? 'Built-in Intiface Engine: connect to start it' : 'Start Intiface Central, then connect' }
   })
 
   /** Connected but nothing is sent: worth a button right where it says so. */

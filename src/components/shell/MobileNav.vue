@@ -101,7 +101,7 @@ const actions = [
   { icon: 'i-carbon-settings', label: 'Settings', run: () => (ui.settingsOpen = true) },
 ]
 
-/** Downloads from posts: a tile in More from the first one until the list is cleared, and a dot on More while one runs or has failed. */
+/** Downloads from posts: their state on the Downloads tile in More, and a dot on More while one runs or has failed. */
 const dlSummary = computed(() => downloadsSummary(downloads.values()))
 
 function toggleSheet(which: 'tools' | 'more') {
@@ -161,9 +161,20 @@ const sheetOpen = computed({
     </template>
     <template v-else>
       <div class="mobile-grid">
-        <button v-for="v in moreViews" :key="v.id" type="button" class="mobile-tile" :class="viewOn(v.id) ? 'text-accent-300 bg-accent-soft' : ''" @click="go(v.id)">
-          <span :class="v.icon" class="text-[22px]" />
+        <button
+          v-for="v in moreViews"
+          :key="v.id"
+          type="button"
+          class="mobile-tile"
+          :class="viewOn(v.id) ? 'text-accent-300 bg-accent-soft' : ''"
+          :aria-label="v.id === 'downloads' ? `Downloads: ${summaryText(dlSummary)}` : undefined"
+          :data-testid="v.id === 'downloads' ? 'downloads-tile' : undefined"
+          @click="go(v.id)"
+        >
+          <DownloadsIndicator v-if="v.id === 'downloads'" :size="24" />
+          <span v-else :class="v.icon" class="text-[22px]" />
           <span class="text-[11.5px] leading-tight">{{ v.label }}</span>
+          <span v-if="v.id === 'downloads' && summaryShort(dlSummary)" class="text-[10.5px] leading-none num -mt-0.5" :class="dlSummary.running || !dlSummary.failed ? 'text-fg-faint' : 'text-danger'">{{ summaryShort(dlSummary) }}</span>
         </button>
         <button v-for="p in pluginStore.pages" :key="p.manifest.id" type="button" class="mobile-tile" @click="openPluginPage(p.manifest.id)">
           <span v-if="p.page?.icon" class="plugin-icon text-[22px]" v-html="p.page.icon" />
@@ -173,18 +184,6 @@ const sheetOpen = computed({
       </div>
       <div class="my-3 divider-y" />
       <div class="mobile-grid">
-        <button
-          v-if="downloads.size"
-          type="button"
-          class="mobile-tile"
-          :aria-label="`Downloads: ${summaryText(dlSummary)}`"
-          data-testid="downloads-tile"
-          @click="sheet = null; ui.downloadsOpen = true"
-        >
-          <DownloadsIndicator :size="24" />
-          <span class="text-[11.5px] leading-tight">Downloads</span>
-          <span v-if="summaryShort(dlSummary)" class="text-[10.5px] leading-none num -mt-0.5" :class="dlSummary.running ? 'text-fg-faint' : 'text-danger'">{{ summaryShort(dlSummary) }}</span>
-        </button>
         <button v-for="a in actions" :key="a.label" type="button" class="mobile-tile" @click="sheet = null; a.run()">
           <span :class="a.icon" class="text-[22px]" />
           <span class="text-[11.5px] leading-tight">{{ a.label }}</span>

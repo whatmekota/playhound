@@ -10,6 +10,7 @@ import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
 import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
 import ConvertModal from '~/components/library/ConvertModal.vue'
 import DeleteScriptsModal from '~/components/library/DeleteScriptsModal.vue'
+import VrNamesModal from '~/components/library/VrNamesModal.vue'
 import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
 import HypnoOverlay from '~/components/player/HypnoOverlay.vue'
@@ -24,7 +25,6 @@ import ShareCardModal from '~/components/share/ShareCardModal.vue'
 import AppNav from '~/components/shell/AppNav.vue'
 import CommandPalette from '~/components/shell/CommandPalette.vue'
 import CrashBanner from '~/components/shell/CrashBanner.vue'
-import DownloadsModal from '~/components/shell/DownloadsModal.vue'
 import InspectorDrawer from '~/components/shell/InspectorDrawer.vue'
 import InspectorRail from '~/components/shell/InspectorRail.vue'
 import LockScreen from '~/components/shell/LockScreen.vue'
@@ -44,6 +44,8 @@ import { playerChrome } from '~/composables/playerChrome'
 import { startAchievements } from '~/composables/useAchievements'
 import { saveLoopAsClip } from '~/composables/useClips'
 import { useCompactLayout, useRailLayout } from '~/composables/useCompactLayout'
+import { startDesktopTray } from '~/composables/useDesktopTray'
+import { startDeviceMemory } from '~/composables/useDeviceMemory'
 import { useDiscordPresence } from '~/composables/useDiscordPresence'
 import { useEmulatorPhone } from '~/composables/useEmulatorPhone'
 import { useGamepad } from '~/composables/useGamepad'
@@ -67,6 +69,7 @@ import { useSettings } from '~/composables/useSettings'
 import { useStageTransport } from '~/composables/useStageTransport'
 import { startSystemBars } from '~/composables/useSystemBars'
 import { toast } from '~/composables/useToast'
+import { startToolUpdates } from '~/composables/useToolUpdates'
 import { startUiScale } from '~/composables/useUiScale'
 import { startUpdates } from '~/composables/useUpdates'
 import { useVibeSync } from '~/composables/useVibeSync'
@@ -167,6 +170,7 @@ const videoStripH = computed(() => videoStripHeight(win.width.value, win.height.
 startUiScale()
 startSystemBars()
 startUpdates()
+startToolUpdates()
 // Switched-on plugins load once the page is up, so a slow one can't hold it back.
 onMounted(() => void plugins.start())
 // A fresh install starts with the setup (decided in main.ts, lib/setup.ts).
@@ -192,6 +196,11 @@ useVibeSync()
 useDiscordPresence()
 // The OFS WebSocket server for device players (desktop app), when switched on in the Device panel.
 startOfsServer()
+// The devices used last come back by themselves: Intiface over ws:// at once
+// and again whenever it drops, the others where the browser lets them.
+startDeviceMemory()
+// The desktop app's tray icon says how downloads are going.
+startDesktopTray()
 // Achievements look at all of the above, so they start last.
 startAchievements()
 // Stats → History: each session's graph and when devices were connected,
@@ -783,11 +792,11 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <SettingsModal />
     <SetupModal v-if="setupMounted" />
     <PlayLinkModal />
-    <DownloadsModal />
     <RecordingSheet />
     <UnsavedEditsModal />
     <ShareCardModal />
     <ConvertModal />
+    <VrNamesModal />
     <BulkInfoModal />
     <DeleteScriptsModal />
     <!-- After the other dialogs, so it opens over one a plugin was clicked in. -->

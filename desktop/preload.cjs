@@ -31,8 +31,8 @@ if (winState) {
 const windowApi = winState
   ? Object.freeze({
       minimize: () => ipcRenderer.send('ph:win', 'minimize'),
-      /** Zoom the whole page, 1 = 100%: Settings → Interface size. */
-      setZoom: factor => ipcRenderer.send('ph:zoom', Number(factor)),
+      /** Zoom the whole page, 1 = 100%, 0 = Auto (from the screen): Settings → Interface size. Answers the zoom it came to. */
+      setZoom: factor => ipcRenderer.invoke('ph:zoom', Number(factor)),
       toggleMaximize: () => ipcRenderer.send('ph:win', 'toggle-maximize'),
       close: () => ipcRenderer.send('ph:win', 'close'),
       /** { maximized, fullScreen, minimized } right now. */
@@ -161,6 +161,51 @@ const popoutApi = winState
           return () => {}
         popoutListeners.add(cb)
         return () => void popoutListeners.delete(cb)
+      },
+    })
+  : null
+
+// ── The tray (main window only) ─────────────────────────────────────────────
+// Settings → Startup turns the icon and closing to it on and off; the page
+// says how downloads are going (the icon's tooltip and menu), and the menu's
+// Downloads opens that page.
+
+let traySettings = info.tray ? { tray: !!info.tray.tray, closeToTray: !!info.tray.closeToTray } : null
+const trayOpenListeners = new Set()
+if (traySettings) {
+  ipcRenderer.on('ph:tray:open', (_event, view) => {
+    for (const cb of trayOpenListeners) {
+      try {
+        cb(String(view ?? ''))
+      }
+      catch (err) {
+        console.error('[playhound] tray listener failed', err)
+      }
+    }
+  })
+}
+const trayApi = traySettings
+  ? Object.freeze({
+      /** { tray, closeToTray } right now. */
+      settings: () => ({ ...traySettings }),
+      /** Change either; resolves with both as they now are. */
+      set: async (change) => {
+        const next = await ipcRenderer.invoke('ph:tray:set', {
+          ...(typeof change?.tray === 'boolean' ? { tray: change.tray } : {}),
+          ...(typeof change?.closeToTray === 'boolean' ? { closeToTray: change.closeToTray } : {}),
+        })
+        if (next)
+          traySettings = { tray: !!next.tray, closeToTray: !!next.closeToTray }
+        return { ...traySettings }
+      },
+      /** How downloads are going, for the icon's tooltip and menu ('' for nothing). */
+      setStatus: text => ipcRenderer.send('ph:tray:status', String(text ?? '')),
+      /** Calls `cb(viewId)` when the tray's menu asks for one of the app's pages; returns an unsubscribe. */
+      onOpen: (cb) => {
+        if (typeof cb !== 'function')
+          return () => {}
+        trayOpenListeners.add(cb)
+        return () => void trayOpenListeners.delete(cb)
       },
     })
   : null
@@ -577,6 +622,7 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
     : undefined,
   popout: popoutApi ?? undefined,
   updates: updatesApi ?? undefined,
+  tray: trayApi ?? undefined,
   net: netApi ?? undefined,
   http: httpApi ?? undefined,
   plugins: pluginsApi ?? undefined,

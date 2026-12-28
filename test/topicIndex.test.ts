@@ -1,7 +1,7 @@
 import type { TopicRecord, TopicStore } from '~/lib/topicIndex'
 import { describe, expect, it } from 'vitest'
 import { normalizeTopic, restoreTopic } from '~/lib/idb'
-import { indexPost, indexTopics, markSeen, mergeRecord, setHidden, topicRecord } from '~/lib/topicIndex'
+import { indexPost, indexTopics, markSeen, mergeRecord, noteVideoCount, postVideoCount, setHidden, topicRecord } from '~/lib/topicIndex'
 import latest from './fixtures/forum/latest.json'
 
 /** A Map stands in for IndexedDB, which jsdom does not have. */
@@ -151,13 +151,13 @@ describe('streamable on the index', () => {
     expect(store.rows.get(21)!.props.streamable).toBeUndefined()
     await indexPost(a, 'Download', store, ['https://patreon.com/x', 'https://pixeldrain.com/u/abc123'])
     await indexPost(b, 'Support me', store, ['https://patreon.com/x'])
-    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain' })
-    expect(store.rows.get(22)!.props.streamable).toEqual({ value: 'no' })
+    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain', links: 1 })
+    expect(store.rows.get(22)!.props.streamable).toEqual({ value: 'no', links: 0 })
     expect(store.rows.get(23)!.props.streamable).toBeUndefined()
     // A list loaded later does not forget it, and a post indexed without links does not set it.
     await indexTopics([a], [], store)
     await indexPost(c, 'Length: 5:00', store)
-    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain' })
+    expect(store.rows.get(21)!.props.streamable).toEqual({ value: 'yes', host: 'pixeldrain', links: 1 })
     expect(store.rows.get(23)!.props.streamable).toBeUndefined()
   })
 })
@@ -185,5 +185,30 @@ describe('stored and restored records', () => {
     const backedUp = rec({ seenAt: 100, hidden: true, lastSeen: { title: 'Example title', tags: [], lastPosted: 'a' } })
     expect(restoreTopic(here, backedUp)).toMatchObject({ seenAt: 100, hidden: true, lastSeen: { lastPosted: 'a' } })
     expect(restoreTopic(here, rec({ seenAt: 900 })).seenAt).toBe(900)
+  })
+})
+
+describe('videos in a post', () => {
+  const link = (state: string, titles: string[], extra: { title?: string, originalUrl?: string } = {}) => ({ state, items: titles.map(title => ({ title })), originalUrl: extra.originalUrl ?? 'https://x/1', ...extra })
+
+  it('counts each video once, the same one posted again in a reply too, once nothing is being asked', () => {
+    expect(postVideoCount([link('ready', ['Part 1.mp4', 'Part 2.mp4']), link('ready', ['part 1.MKV'])])).toBe(2)
+    expect(postVideoCount([link('ready', ['Clip.mp4']), link('error', [])])).toBe(1)
+    expect(postVideoCount([link('ready', ['A.mp4']), link('resolving', [])])).toBe(null)
+    expect(postVideoCount([link('error', [])])).toBe(null)
+    expect(postVideoCount([])).toBe(null)
+    // A video with no name of its own goes by the link's title, else its address.
+    expect(postVideoCount([link('ready', [''], { title: 'Song' }), link('ready', [''], { originalUrl: 'https://x/2' })])).toBe(2)
+  })
+
+  it('keeps the count on the topic, the latest one counted', async () => {
+    const store = memoryStore()
+    const t = { id: 31, slug: 's', title: 'Folder', tags: [] }
+    await indexTopics([t], [], store)
+    await noteVideoCount(t, 3, store)
+    expect(store.rows.get(31)!.props.videoCount).toEqual({ value: 3 })
+    await noteVideoCount(t, 2, store)
+    expect(store.rows.get(31)!.props.videoCount).toEqual({ value: 2 })
+    expect(store.rows.get(31)!.title).toBe('Folder')
   })
 })

@@ -16,6 +16,7 @@ import { handleDb, metaDb, videoMetaDb } from '~/lib/idb'
 import { applyCached, applySniff, cacheReadMs, cachesNow, fileKey, libraryCaches, rememberSniff, resetLibraryCaches, sniffTarget } from '~/lib/libraryCache'
 import { applyChanges, baseName, diffPaths, diskPathOf, isLibraryName, keepUnchanged, listPaths, MAX_CHANGES, normaliseChanges, POLL_MS } from '~/lib/libraryWatch'
 import { isAudioName, isListed, matchScripts, pairingBase, scriptMapOf, whyNothingListed } from '~/lib/mediaFiles'
+import { setMetadataRoots } from '~/lib/metadataFolder'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { ownsCompanion } from '~/lib/renamePlan'
@@ -636,6 +637,8 @@ export const useLibraryStore = defineStore('library', () => {
   /** One per folder; null for one opened without a handle (a browser without the folder API). */
   let roots: (FileSystemDirectoryHandle | null)[] = []
   let rootFiles: (File[] | null)[] = []
+  // Each folder's _metadata (lib/metadataFolder) is found by the label its files' paths start with.
+  setMetadataRoots(label => roots[folders.value.indexOf(label)] ?? null)
   /** Per folder, where it is on disk (desktop app only); null when not known. */
   const rootPaths = ref<(string | null)[]>([])
   /** Per folder, whether the desktop app watches it. */

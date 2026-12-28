@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { useTopicFilters } from '~/composables/useTopicFilters'
 import type { ViewMode } from '~/lib/savedViews'
-import type { Facet, PickField } from '~/lib/topicFilters'
+import type { Facet, PickField, VideoChoice } from '~/lib/topicFilters'
 import { computed, ref } from 'vue'
 import { useSavedViews } from '~/composables/useSavedViews'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { checkSummary, useStreamCheck } from '~/composables/useStreamCheck'
 import { categoryLabel, FREE_CATEGORY, PAID_CATEGORY } from '~/lib/scriptCategories'
-import { minutesToSeconds, secondsToMinutes, STATUSES } from '~/lib/topicFilters'
+import { minutesToSeconds, secondsToMinutes, STATUSES, videoChoice } from '~/lib/topicFilters'
 
 /**
  * Filter panel, kept to a few rows: one line of switches, then a row per field (label left, chips
@@ -49,7 +49,17 @@ function setRange(which: 'min' | 'max', v: string | number) {
   props.f.setDuration(which === 'min' ? secs : minDuration, which === 'max' ? secs : maxDuration)
 }
 
-/** "Streamable only" needs each post read once: one click, one bounded run (streamCheck.ts). */
+/**
+ * The Video filter: any post, only those with a video playhound can stream, or only scripts
+ * (no such video). Both need each post read once: one click, one bounded run (streamCheck.ts).
+ */
+const VIDEO_OPTIONS: { value: VideoChoice, label: string, title: string }[] = [
+  { value: 'any', label: 'Any', title: 'Posts with or without a video' },
+  { value: 'streamable', label: 'Streamable', title: 'Only posts with a video link playhound can stream or download' },
+  { value: 'scripts', label: 'Script only', title: 'Only posts with just the scripts: no video link playhound can stream or download' },
+  { value: 'multi', label: 'Several videos', title: 'Only posts that bring more than one video: several video links, or a folder of videos (a folder counts once the post has been opened)' },
+]
+const video = computed(() => videoChoice(props.f.filters.value))
 const check = useStreamCheck({ candidates: () => props.f.toCheck.value, fetchPost: (id, signal) => props.fetchPost!(id, signal), signedIn: () => !!props.signedIn })
 
 const sv = useSavedViews()
@@ -165,15 +175,18 @@ function applyView(v: { filters: unknown, mode: ViewMode }) {
         size="xs"
         @update:model-value="(v: string) => f.setNew(v === 'new')"
       />
+      <div class="flex gap-1.5 items-center" role="group" aria-label="Video">
+        <span class="text-[12px] text-fg-muted">Video</span>
+        <UiSegmented
+          :model-value="video"
+          :options="VIDEO_OPTIONS"
+          size="xs"
+          data-testid="es-video-filter"
+          @update:model-value="(v: string) => f.setVideo(v as VideoChoice)"
+        />
+      </div>
       <UiSwitch
-        :model-value="f.filters.value.streamableOnly"
-        size="sm"
-        label="Streamable only"
-        class="!w-auto"
-        @update:model-value="(on: boolean) => f.setStreamableOnly(on)"
-      />
-      <UiSwitch
-        v-if="f.filters.value.streamableOnly"
+        v-if="video !== 'any'"
         :model-value="f.filters.value.includeUnchecked"
         size="sm"
         label="Include unchecked"
@@ -190,7 +203,7 @@ function applyView(v: { filters: unknown, mode: ViewMode }) {
       />
     </div>
 
-    <div v-if="f.filters.value.streamableOnly" class="flex flex-wrap gap-x-2 gap-y-1 items-center" role="group" aria-label="Streamable check">
+    <div v-if="video !== 'any'" class="flex flex-wrap gap-x-2 gap-y-1 items-center" role="group" aria-label="Streamable check">
       <span class="text-[12px] text-fg-muted leading-snug">
         {{ f.unchecked.value }} {{ f.unchecked.value === 1 ? 'topic' : 'topics' }} not checked yet - open a post to check it{{ fetchPost ? ', or check them here' : '' }}.
       </span>
@@ -205,7 +218,7 @@ function applyView(v: { filters: unknown, mode: ViewMode }) {
         <span v-else-if="check.result.value" class="text-[12px] text-fg-muted leading-snug" role="status">{{ checkSummary(check.result.value) }}</span>
         <span v-else-if="!signedIn" class="text-[12px] text-fg-muted leading-snug">Sign in to EroScripts to check topics.</span>
         <span
-          v-tip="'The forum does not say which topics have a video playhound can stream, so each post has to be read once. One request every 1.5 s, you can cancel.'"
+          v-tip="'The forum does not say which topics have a video playhound can stream (or only scripts), so each post has to be read once. One request every 1.5 s, you can cancel.'"
           class="i-carbon-information text-[14px] text-fg-faint"
           aria-label="Why topics have to be checked"
         />

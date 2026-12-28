@@ -19,6 +19,9 @@ describe('stream hosts', () => {
     expect(id('https://mega.nz/file/AbCdEf#key')).toBe('mega')
     expect(id('https://mega.nz/folder/AbCdEf#key')).toBe('mega')
     expect(id('https://mega.nz/#!AbCdEf!key')).toBe('mega')
+    expect(id('https://mega.co.nz/#!AbCdEf!key')).toBe('mega')
+    expect(id('https://mega.nz/embed/AbCdEf#key')).toBe('mega')
+    expect(id('https://mega.nz/embed#!AbCdEf!key')).toBe('mega')
   })
 
   it('marks the sites that go through yt-dlp', () => {

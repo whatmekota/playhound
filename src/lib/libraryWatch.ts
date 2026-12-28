@@ -13,6 +13,7 @@
  *
  * The pure parts are here, tested in test/libraryWatch.test.ts.
  */
+import { METADATA_DIR } from './browserApi'
 import { isMediaName } from './mediaFiles'
 import { isSubtitleName } from './subtitles'
 
@@ -127,7 +128,7 @@ export async function listPaths(dir: FileSystemDirectoryHandle, prefix: string, 
       for await (const entry of (d as any).values() as AsyncIterable<FileSystemHandle>) {
         if (entry.kind === 'file')
           out.add(`${p}/${entry.name}`)
-        else
+        else if (entry.name !== METADATA_DIR)
           todo.push([entry as FileSystemDirectoryHandle, `${p}/${entry.name}`])
       }
     }

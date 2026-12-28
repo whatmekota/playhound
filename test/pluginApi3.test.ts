@@ -79,7 +79,12 @@ describe('serving on the LAN', () => {
     expect(json.headers).toContainEqual(['Content-Type', 'application/json; charset=utf-8'])
     expect(new TextDecoder().decode(json.body as Uint8Array)).toBe('{"ok":1}')
     expect(responseOf(undefined).status).toBe(404)
-    expect(responseOf({ status: 302, headers: { 'Location': '/x', 'Bad Header': 'y' } }).headers).toEqual([['Location', '/x'], ['Content-Type', 'text/plain; charset=utf-8']])
+    expect(responseOf({ status: 302, headers: { 'Location': '/x', 'Bad Header': 'y' } }).headers).toEqual([['Location', '/x'], ['Content-Type', 'text/plain; charset=utf-8'], ['Content-Length', '0']])
+    // The size up front: a picture as a Blob, JSON, and not where it must not be.
+    expect(responseOf({ body: new Blob([new Uint8Array(1234)], { type: 'image/jpeg' }) }).headers).toContainEqual(['Content-Length', '1234'])
+    expect(json.headers).toContainEqual(['Content-Length', '8'])
+    expect(responseOf({ status: 204 }).headers.some(([k]) => k === 'Content-Length')).toBe(false)
+    expect(responseOf({ body: 'x', headers: { 'content-length': '1' } }).headers.filter(([k]) => k.toLowerCase() === 'content-length')).toHaveLength(1)
     expect(() => responseOf({ status: 99 })).toThrow('status')
     expect(() => responseOf({ body: 42 as unknown as string })).toThrow('body')
     expect(() => responseOf('hi')).toThrow()

@@ -18,11 +18,19 @@ import process from 'node:process'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { onDnsChange } from './server/dns.mjs'
+import { createDownloads, DownloadInputError } from './server/downloads.mjs'
 import { isAllowedWrite } from './server/forumWrite.mjs'
 import { resolve as resolveLink } from './server/hosts.mjs'
-import { register, serveMedia } from './server/media.mjs'
-import { httpsAgentFor, onProxyChange, proxyInfo, setBrowserFetch, setProxy } from './server/net.mjs'
+import { install as installIntiface, status as intifaceStatus, setBinDir as setIntifaceBinDir, start as startIntiface, stop as stopIntiface } from './server/intiface.mjs'
+import { register, serveMedia, targetHash } from './server/media.mjs'
+import { directHttpsAgent, httpsAgentFor, netFetch, onProxyChange, proxyAuthHeader, proxyInfo, setBrowserFetch, setProxy, tunnelAgentFor } from './server/net.mjs'
+import { toProfiles } from './server/profiles.mjs'
+import { attemptsText } from './server/routeChain.mjs'
+import { chainFor, fullState, installSingbox, installXray, onRoutesChange, PROVIDERS, providersSummary, routeLabel, routesSummary, runTests, setEnginesBinDir, setRouteSettings, speedLimits, stopEngines } from './server/routes.mjs'
 import { hasFfmpeg, sweepSaved } from './server/save.mjs'
+import { fetchSubscription, parseProfileInput } from './server/singboxLinks.mjs'
+import { checkTools, setToolInstallers, startToolChecks, stopToolChecks, toolsState, updateTool } from './server/tools.mjs'
 import { install as installYtdlp, setBinDir, status as ytdlpStatus } from './server/ytdlp.mjs'
 
 export const PORT = 7071
@@ -47,70 +55,125 @@ function setCookiePairs(headers) {
   return (headers['set-cookie'] ?? []).map(c => c.split(';')[0]).join('; ')
 }
 
-function makeRequest(hostname, path, reqHeaders, res, depth = 0, method = 'GET', body, exposeCookies = false) {
-  if (depth > 8) {
-    if (!res.headersSent) { res.writeHead(508); res.end('Too many redirects') }
-    return
-  }
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
 
-  const to = hostname === TARGET ? forum : { hostname, port: 443, secure: true }
-  const options = {
-    hostname: to.hostname,
-    port: to.port,
-    path,
-    method,
-    agent: to.secure ? httpsAgentFor(hostname) : undefined,
-    headers: {
+/** How long a host gets to start answering a request the proxy forwards (the forum's ways have their own, routeChain.mjs). */
+const ANSWER_MS = 30_000
+
+/**
+ * One request of the proxy's own, following a GET's redirects, resolving with
+ * the answer once its headers are in: the caller decides what to do with it.
+ * `proxy`: undefined for the general way (Settings → Network, else
+ * HTTPS_PROXY), null for straight there, or a proxy address (one of the
+ * routes, routes.mjs). `signal` stops it at any point, its body included.
+ */
+function upstream(hostname, path, reqHeaders, { method = 'GET', body, proxy, signal, depth = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (depth > 8)
+      return reject(Object.assign(new Error('Too many redirects'), { status: 508 }))
+    const to = hostname === TARGET ? forum : { hostname, port: 443, secure: true }
+    const headers = {
       'Accept': '*/*',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      'User-Agent': BROWSER_UA,
       ...(body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) }),
       ...reqHeaders,
-    },
+    }
+    let options
+    if (to.secure) {
+      options = { hostname: to.hostname, port: to.port, path, agent: proxy === undefined ? httpsAgentFor(hostname) : proxy ? tunnelAgentFor(proxy) : directHttpsAgent }
+    }
+    else if (proxy) {
+      // A plain-http host through a proxy: the whole address goes to the
+      // proxy. Only a test's stand-in forum is plain http.
+      const p = new URL(proxy)
+      options = { hostname: p.hostname, port: Number(p.port) || 80, path: `http://${to.hostname}:${to.port}${path}` }
+      Object.assign(headers, proxyAuthHeader(proxy))
+    }
+    else {
+      options = { hostname: to.hostname, port: to.port, path }
+    }
+    let req
+    try {
+      req = (to.secure ? https : http).request({ ...options, method, headers, signal }, (answer) => {
+        const status = answer.statusCode
+        // A write is never replayed at another address: the caller sees the redirect.
+        if (method === 'GET' && [301, 302, 307, 308].includes(status) && answer.headers.location) {
+          answer.resume() // drain the redirect's body
+          const next = { method, proxy, signal, depth: depth + 1 }
+          try {
+            const loc = new URL(answer.headers.location)
+            // Strip auth headers when crossing to a different host, but keep Range
+            const range = reqHeaders.Range ?? reqHeaders.range
+            const nextHeaders = loc.hostname !== hostname
+              ? { 'Accept': '*/*', 'User-Agent': headers['User-Agent'], ...(range ? { Range: range } : {}) }
+              : reqHeaders
+            resolve(upstream(loc.hostname, loc.pathname + loc.search, nextHeaders, next))
+          }
+          catch {
+            resolve(upstream(hostname, answer.headers.location, reqHeaders, next))
+          }
+          return
+        }
+        resolve(answer)
+      })
+    }
+    catch (err) {
+      return reject(err)
+    }
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+/** Send an upstream answer on to the app, with the headers it may read. */
+function sendUpstream(res, answer, { hostname, exposeCookies = false, route = null } = {}) {
+  if (res.headersSent || res.destroyed) {
+    answer.destroy?.()
+    return
   }
+  const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy'])
+  const exposed = `Content-Length, Content-Range, Accept-Ranges, Retry-After${route ? ', X-ES-Route' : ''}`
+  const fwd = { 'Access-Control-Expose-Headers': exposeCookies ? `${exposed}, X-ES-Set-Cookie` : exposed }
+  for (const [k, v] of Object.entries(answer.headers)) {
+    if (!skip.has(k.toLowerCase()))
+      fwd[k] = v
+  }
+  keepVaryOrigin(fwd)
+  // The session cookies go to the app itself, not to a program or element that sends no Origin.
+  if (exposeCookies && hostname === TARGET && answer.headers['set-cookie'])
+    fwd['X-ES-Set-Cookie'] = setCookiePairs(answer.headers)
+  if (route)
+    fwd['X-ES-Route'] = route
+  res.writeHead(answer.statusCode, fwd)
+  answer.on?.('error', () => res.destroy())
+  answer.pipe(res)
+}
 
-  const proxyReq = (to.secure ? https : http).request(options, (proxyRes) => {
-    const status = proxyRes.statusCode
-
-    // A write is never replayed at another address: the caller sees the redirect.
-    if (method === 'GET' && [301, 302, 307, 308].includes(status) && proxyRes.headers.location) {
-      proxyRes.resume() // drain redirect body
-      try {
-        const loc = new URL(proxyRes.headers.location)
-        // Strip auth headers when crossing to a different host, but keep Range
-        const range = reqHeaders.Range ?? reqHeaders.range
-        const nextHeaders = loc.hostname !== hostname
-          ? { 'Accept': '*/*', 'User-Agent': options.headers['User-Agent'], ...(range ? { Range: range } : {}) }
-          : reqHeaders
-        makeRequest(loc.hostname, loc.pathname + loc.search, nextHeaders, res, depth + 1, 'GET', undefined, exposeCookies)
-      }
-      catch {
-        makeRequest(hostname, proxyRes.headers.location, reqHeaders, res, depth + 1, 'GET', undefined, exposeCookies)
-      }
+/**
+ * Forward a request (Pixeldrain's routes) and stream the answer back. A host
+ * that has not started answering after ANSWER_MS is given up on, and the
+ * request upstream is stopped as soon as the app stops listening.
+ */
+function makeRequest(hostname, path, reqHeaders, res) {
+  const stop = new AbortController()
+  let timedOut = false
+  res.on('close', () => stop.abort())
+  const timer = setTimeout(() => {
+    timedOut = true
+    stop.abort()
+  }, ANSWER_MS)
+  upstream(hostname, path, reqHeaders, { signal: stop.signal }).then((answer) => {
+    clearTimeout(timer)
+    sendUpstream(res, answer, { hostname })
+  }, (err) => {
+    clearTimeout(timer)
+    if (res.destroyed || res.headersSent)
       return
-    }
-
-    if (res.headersSent) { proxyRes.resume(); return }
-
-    const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy'])
-    const exposed = 'Content-Length, Content-Range, Accept-Ranges, Retry-After'
-    const fwd = { 'Access-Control-Expose-Headers': exposeCookies ? `${exposed}, X-ES-Set-Cookie` : exposed }
-    for (const [k, v] of Object.entries(proxyRes.headers)) {
-      if (!skip.has(k.toLowerCase()))
-        fwd[k] = v
-    }
-    keepVaryOrigin(fwd)
-    // The session cookies go to the app itself, not to a program or element that sends no Origin.
-    if (exposeCookies && hostname === TARGET && proxyRes.headers['set-cookie'])
-      fwd['X-ES-Set-Cookie'] = setCookiePairs(proxyRes.headers)
-    res.writeHead(status, fwd)
-    proxyRes.pipe(res)
+    const message = timedOut ? `${hostname} took too long to answer` : err.message
+    console.error('[ES Proxy] Error:', message)
+    res.writeHead(err.status ?? 502)
+    res.end(JSON.stringify({ error: message }))
   })
-
-  proxyReq.on('error', (err) => {
-    console.error('[ES Proxy] Error:', err.message)
-    if (!res.headersSent) { res.writeHead(502); res.end(JSON.stringify({ error: err.message })) }
-  })
-  proxyReq.end(body)
 }
 
 // The proxy is for the app alone (served from localhost): from a browser, no
@@ -167,7 +230,11 @@ function readBody(req, limit = 16 * 1024) {
 async function handleStreams(req, res) {
   const url = new URL(req.url, 'http://localhost')
   const isMedia = url.pathname.startsWith('/media/')
-  if (!isMedia && !['/resolve', '/ytdlp/status', '/ytdlp/install', '/config', '/register'].includes(url.pathname))
+  const isRoutes = url.pathname === '/routes' || url.pathname.startsWith('/routes/')
+  const isDownloads = url.pathname === '/downloads' || url.pathname.startsWith('/downloads/')
+  const isIntiface = url.pathname === '/intiface' || url.pathname.startsWith('/intiface/')
+  const isUpdates = url.pathname === '/updates' || url.pathname.startsWith('/updates/')
+  if (!isMedia && !isRoutes && !isDownloads && !isIntiface && !isUpdates && !['/resolve', '/ytdlp/status', '/ytdlp/install', '/config', '/register'].includes(url.pathname))
     return false
   // A foreign Origin was refused in handleProxy; these want one, /media aside.
   if (!req.headers.origin && !isMedia) {
@@ -176,9 +243,24 @@ async function handleStreams(req, res) {
   }
   if (isMedia)
     return serveMedia(req, res)
+  if (isDownloads) {
+    await handleDownloads(req, res, url)
+    return true
+  }
+  if (isIntiface) {
+    await handleIntiface(req, res, url)
+    return true
+  }
+  if (isUpdates) {
+    await handleUpdates(req, res, url)
+    return true
+  }
 
   try {
-    if (url.pathname === '/config') {
+    if (isRoutes) {
+      await handleRoutes(req, res, url)
+    }
+    else if (url.pathname === '/config') {
       // The proxy from Settings → Network. GET reports, POST sets.
       if (req.method === 'POST') {
         const body = JSON.parse(await readBody(req) || '{}')
@@ -209,7 +291,7 @@ async function handleStreams(req, res) {
           if (/^[\w-]+$/.test(k) && typeof v === 'string')
             headers[k] = v
         }
-        const key = register({ type: body.kind === 'hls' ? 'hls' : 'http', url: target.href, headers, name: path.basename(target.pathname) || 'x.mp4' })
+        const key = register({ type: body.kind === 'hls' ? 'hls' : 'http', url: target.href, headers, name: path.basename(target.pathname) || 'x.mp4', provider: 'plugin' })
         sendJson(res, 200, { url: `http://localhost:${PORT}/media/${key}` })
       }
     }
@@ -230,9 +312,11 @@ async function handleStreams(req, res) {
       const out = await resolveLink(url.searchParams.get('url') ?? '')
       // HLS is saved by packaging it (server/save.mjs), where there is an ffmpeg.
       const canSave = out.items.some(i => i.sources.some(s => s.kind === 'hls')) && await hasFfmpeg()
+      // Each source keeps its provider, so its video goes the way that provider goes (routes.mjs).
+      const provider = PROVIDERS.some(p => p.id === out.host) ? out.host : 'ytdlp'
       for (const item of out.items) {
         item.sources = item.sources.map(({ target, ...src }) => {
-          const address = `http://localhost:${PORT}/media/${register(target)}`
+          const address = `http://localhost:${PORT}/media/${register({ provider, ...target })}`
           return { ...src, url: address, ...(canSave && src.kind === 'hls' ? { save: `${address}/save` } : {}) }
         })
       }
@@ -243,6 +327,245 @@ async function handleStreams(req, res) {
     sendJson(res, err?.code === 'needs-ytdlp' ? 424 : 502, { error: err?.message ?? 'Could not resolve', code: err?.code ?? null })
   }
   return true
+}
+
+// ─── Downloads in the backend (server/downloads.mjs) ─────────────────────────
+
+/** Started with the proxy (startProxy): null where it was not, and the app downloads in the page. */
+let downloads = null
+
+/**
+ * The same video from its link again, with a fresh /media key: the item by its
+ * title, the source by its label and height. For a download whose address
+ * expired (keys last a few hours, and are gone after a restart).
+ */
+/**
+ * One look-up of a link for the downloads asking at the same time, kept a
+ * minute: after a restart every download from one MEGA folder asks for it,
+ * and MEGA turns a burst of folder reads down.
+ */
+const recentLookups = new Map()
+function resolveShared(url) {
+  const now = Date.now()
+  for (const [u, e] of recentLookups) {
+    if (now - e.at > 60_000)
+      recentLookups.delete(u)
+  }
+  const hit = recentLookups.get(url)
+  if (hit)
+    return hit.promise
+  const promise = resolveLink(url)
+  recentLookups.set(url, { at: now, promise })
+  // A failed look-up is not kept: the next one asks again.
+  promise.catch(() => recentLookups.delete(url))
+  return promise
+}
+
+async function freshMediaKey(link) {
+  const out = await resolveShared(link.url)
+  const provider = PROVIDERS.some(p => p.id === out.host) ? out.host : 'ytdlp'
+  // The same video by its title. In a folder, one no longer there by that name is gone (renamed, removed): null,
+  // never another of the folder's videos saved under this one's name. A link of one video is that video.
+  const named = link.itemTitle ? out.items.find(i => i.title === link.itemTitle) : null
+  if (link.itemTitle && !named && out.items.length > 1)
+    return null
+  const item = named || out.items[link.item ?? 0] || out.items[0]
+  const src = item?.sources.find(s => s.label === link.sourceLabel && (link.height == null || s.height === link.height)) ?? item?.sources[0]
+  return src ? { key: register({ provider, ...src.target }) } : null
+}
+
+const DOWNLOAD_ACTIONS = new Set(['pause', 'resume', 'restart', 'cancel', 'ack'])
+
+/**
+ * Videos downloaded by the backend, straight to disk (the Downloads page):
+ *
+ *   GET    /downloads              { jobs, prefs }
+ *   POST   /downloads              a new one: { key, dir, name, size?, hls?, link?, files?, meta? } → it
+ *   PUT    /downloads/prefs        { threads, maxActive, speedLimit, route, chunkSize, paused… } → { prefs }
+ *   GET    /downloads/<id>         one
+ *   POST   /downloads/<id>/pause | resume | restart | cancel | ack
+ *   PUT    /downloads/<id>/route   { route: 'auto' | 'all' | 'via:<id>' | null } its own route, moved to now
+ *   POST   /downloads/<id>/move    { to } its place in the queue, 0 first (a waiting one)
+ *   DELETE /downloads/<id>         off the list (an unfinished one's files go)
+ */
+async function handleDownloads(req, res, url) {
+  if (!downloads)
+    return sendJson(res, 503, { error: 'Downloads in the background are not running here' })
+  const [, id, action, extra] = url.pathname.split('/').filter(Boolean)
+  try {
+    if (!id) {
+      if (req.method === 'GET')
+        return sendJson(res, 200, downloads.list())
+      if (req.method === 'POST')
+        return sendJson(res, 200, await downloads.add(JSON.parse(await readBody(req, 256 * 1024) || '{}')))
+      return sendJson(res, 405, { error: 'GET or POST' })
+    }
+    if (id === 'prefs' && !action) {
+      if (req.method !== 'PUT' && req.method !== 'POST')
+        return sendJson(res, 405, { error: 'PUT only' })
+      return sendJson(res, 200, { prefs: downloads.setPrefs(JSON.parse(await readBody(req) || '{}')) })
+    }
+    if (!action && req.method === 'GET')
+      return sendJson(res, 200, downloads.get(id))
+    if (!action && req.method === 'DELETE')
+      return sendJson(res, 200, await downloads.dismiss(id))
+    if (action === 'move' && !extra && req.method === 'POST')
+      return sendJson(res, 200, downloads.move(id, JSON.parse(await readBody(req) || '{}').to))
+    if (action === 'route' && !extra && (req.method === 'PUT' || req.method === 'POST'))
+      return sendJson(res, 200, downloads.setRoute(id, JSON.parse(await readBody(req) || '{}').route ?? null))
+    if (action && !extra && req.method === 'POST' && DOWNLOAD_ACTIONS.has(action))
+      return sendJson(res, 200, await downloads[action](id))
+    return sendJson(res, 404, { error: 'No such download action' })
+  }
+  catch (err) {
+    if (err instanceof DownloadInputError)
+      return sendJson(res, err.status ?? 400, { error: err.message, ...(err.existing ? { duplicate: true, job: downloads.get(err.existing.id) } : {}) })
+    if (err instanceof SyntaxError)
+      return sendJson(res, 400, { error: 'That is not JSON' })
+    return sendJson(res, 500, { error: err?.message ?? 'The download could not be changed' })
+  }
+}
+
+/**
+ * The routes (routes.mjs), for Settings → Network and the Downloads page:
+ *
+ *   GET  /routes             the live ways and how they did: { routes }
+ *   GET  /routes/providers   the way each provider uses: { providers }
+ *   GET  /routes/state       everything Settings shows
+ *   POST /routes/config      the settings from the app (the ways, DNS)
+ *   POST /routes/test        a speed test of every way, or { route } one
+ *   POST /routes/parse       read pasted profiles ({ text }), fetching a subscription address
+ *   POST /routes/singbox/install   get sing-box (on the user's say-so)
+ *   POST /routes/xray/install      get Xray-core, for what only it runs (XHTTP…)
+ */
+async function handleRoutes(req, res, url) {
+  const post = req.method === 'POST'
+  const body = post ? JSON.parse(await readBody(req, 512 * 1024) || '{}') : {}
+  switch (url.pathname) {
+    case '/routes':
+      return sendJson(res, 200, routesSummary())
+    case '/routes/providers':
+      return sendJson(res, 200, providersSummary())
+    case '/routes/state':
+      return sendJson(res, 200, await fullState())
+  }
+  if (!post)
+    return sendJson(res, 405, { error: 'POST only' })
+  switch (url.pathname) {
+    case '/routes/config':
+      try {
+        return sendJson(res, 200, await setRouteSettings(body))
+      }
+      catch (err) {
+        return sendJson(res, 400, { error: err.message, ...(await fullState()) })
+      }
+    case '/routes/test':
+      await runTests({ route: typeof body.route === 'string' ? body.route : null })
+      return sendJson(res, 200, await fullState())
+    case '/routes/parse':
+      return sendJson(res, 200, await parseProfiles(String(body.text ?? '')))
+    case '/routes/singbox/install':
+      try {
+        await installSingbox()
+        return sendJson(res, 200, await fullState())
+      }
+      catch (err) {
+        return sendJson(res, 502, { error: err?.message ?? 'Could not get sing-box', ...(await fullState()) })
+      }
+    case '/routes/xray/install':
+      try {
+        await installXray()
+        return sendJson(res, 200, await fullState())
+      }
+      catch (err) {
+        return sendJson(res, 502, { error: err?.message ?? 'Could not get Xray', ...(await fullState()) })
+      }
+  }
+  return sendJson(res, 404, { error: 'No such route setting' })
+}
+
+/**
+ * playhound's own Intiface Engine (server/intiface.mjs), for Device → Intiface → Built in:
+ *
+ *   GET  /intiface           whether it's there, running, and where: status
+ *   POST /intiface/install   download it (or a newer one)
+ *   POST /intiface/start     start it with { bluetooth, serial, …, install } (install: download it first if missing)
+ *   POST /intiface/stop      stop it, letting go of the toys
+ */
+/**
+ * The programs playhound keeps beside itself and their updates (tools.mjs),
+ * for the update icon beside Settings and Settings → Updates:
+ *
+ *   GET  /updates               each one: there, which version, the newest, an update?
+ *   POST /updates/check         ask GitHub for the newest versions now
+ *   POST /updates/<id>/install  get or update that one (singbox, xray, intiface, ytdlp)
+ */
+async function handleUpdates(req, res, url) {
+  const [, id, action] = url.pathname.split('/').filter(Boolean)
+  try {
+    if (!id && req.method === 'GET')
+      return sendJson(res, 200, await toolsState())
+    if (req.method !== 'POST')
+      return sendJson(res, 405, { error: 'POST only' })
+    if (id === 'check' && !action) {
+      await checkTools()
+      return sendJson(res, 200, await toolsState())
+    }
+    if (id && action === 'install') {
+      await updateTool(id)
+      return sendJson(res, 200, await toolsState())
+    }
+    return sendJson(res, 404, { error: 'No such update request' })
+  }
+  catch (err) {
+    return sendJson(res, err?.code === 'no-tool' ? 404 : 502, { error: err?.message ?? 'The update failed', ...(await toolsState().catch(() => ({}))) })
+  }
+}
+
+async function handleIntiface(req, res, url) {
+  try {
+    if (url.pathname === '/intiface')
+      return sendJson(res, 200, await intifaceStatus())
+    if (req.method !== 'POST')
+      return sendJson(res, 405, { error: 'POST only' })
+    const body = JSON.parse(await readBody(req, 16 * 1024) || '{}')
+    switch (url.pathname) {
+      case '/intiface/install':
+        await installIntiface()
+        return sendJson(res, 200, await intifaceStatus())
+      case '/intiface/start':
+        return sendJson(res, 200, await startIntiface(body))
+      case '/intiface/stop':
+        await stopIntiface()
+        return sendJson(res, 200, await intifaceStatus())
+    }
+    return sendJson(res, 404, { error: 'No such Intiface request' })
+  }
+  catch (err) {
+    const code = err?.code ?? null
+    return sendJson(res, code === 'needs-engine' ? 424 : 502, { error: err?.message ?? 'Intiface Engine failed', code, ...(await intifaceStatus().catch(() => ({}))) })
+  }
+}
+
+/**
+ * Profiles from what was pasted: proxy addresses, share links, sing-box
+ * JSON, or a provider's subscription address (fetched, through the ways
+ * the app already has). A plain http(s) proxy becomes a profile the proxy
+ * uses itself; a link only Xray-core can run (XHTTP…), an Xray profile;
+ * anything else, a sing-box profile.
+ */
+async function parseProfiles(text) {
+  const read = parseProfileInput(text)
+  const profiles = [...read.profiles]
+  const errors = [...read.errors]
+  if (read.subscriptions?.length) {
+    for (const address of read.subscriptions) {
+      const got = await fetchSubscription(address, (u, init) => netFetch(u, init))
+      profiles.push(...got.profiles)
+      errors.push(...got.errors)
+    }
+  }
+  return { profiles: toProfiles({ profiles }), errors }
 }
 
 export function handleProxy(req, res) {
@@ -279,50 +602,79 @@ export function setForumFetch(fn) {
 }
 
 /**
- * Fetch a forum path through the app's session and stream it back. The body
- * arrives decompressed, so the encoding and length headers are dropped.
+ * A forum path through the app's session, one way (`level`: a route,
+ * routes.mjs; null for the session's own, the general way). Resolves with
+ * the answer once it has started. The desktop app keeps a session per way
+ * that shares the forum's cookies (desktop/main.mjs).
  */
-/** How long the forum gets to start answering before the request is given up. */
-const FORUM_ANSWER_MS = 30_000
+function sessionAttempt(path, reqHeaders, { method = 'GET', body, extra = {}, level = null, signal }) {
+  const headers = {
+    'Accept': reqHeaders.accept ?? '*/*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://discuss.eroscripts.com/',
+  }
+  if (reqHeaders.range)
+    headers.Range = reqHeaders.range
+  // A write's redirect is the answer, not something to replay.
+  return esFetch(`https://${TARGET}${path}`, { method, body, headers: { ...headers, ...extra }, redirect: method === 'GET' ? 'follow' : 'manual', signal }, level ? { id: level.id, proxy: level.proxy } : undefined)
+}
 
-async function viaSession(path, reqHeaders, res, { method = 'GET', body, extra = {} } = {}) {
-  // Chromium keeps at most six connections to the forum. A request whose
-  // caller left (a closed post, a superseded search), or that the forum never
-  // answers, would hold one for good, and enough of them stall everything
-  // after: cancel it when the caller goes, and give up on a silent forum.
-  const abort = new AbortController()
-  res.on('close', () => abort.abort())
-  const timer = setTimeout(() => abort.abort(new Error('EroScripts took too long to answer')), FORUM_ANSWER_MS)
+/** Send an answer of the app's session on: its body arrives decompressed, so the encoding and length headers go. */
+function sendSessionAnswer(res, upstream, route) {
+  if (res.headersSent || res.destroyed) {
+    upstream.body?.cancel().catch(() => {})
+    return
+  }
+  const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy', 'set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'])
+  const fwd = { 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Retry-After, X-ES-Route' }
+  for (const [k, v] of upstream.headers) {
+    if (!skip.has(k.toLowerCase()))
+      fwd[k] = v
+  }
+  keepVaryOrigin(fwd)
+  fwd['X-ES-Route'] = route
+  res.writeHead(upstream.status, fwd)
+  if (!upstream.body)
+    return res.end()
+  Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res)
+}
+
+/**
+ * A forum request, the first way that gets through (the forum's chain,
+ * routes.mjs): through the app's own session when it has one and nothing was
+ * pasted (Chromium keeps at most six connections to the forum, so a request
+ * whose caller left is stopped), else a request of the proxy's own with the
+ * pasted cookie. The answer says which way it went (X-ES-Route: direct, a
+ * profile's id, or default with no profiles); when none got through, a 502
+ * says why each failed: { error, attempts: [{ route, error }] }.
+ */
+async function toForum(req, res, { userCookie = '', method = 'GET', body, extra = {}, exposeCookies = false } = {}) {
+  const caller = new AbortController()
+  res.on('close', () => caller.abort())
+  const session = !userCookie && esFetch
+  const attempt = (level, signal) => session
+    ? sessionAttempt(req.url, req.headers, { method, body, extra, level, signal })
+    : upstream(TARGET, req.url, { ...forumHeaders(userCookie), ...extra }, { method, body, proxy: level ? level.proxy : undefined, signal })
+  let out
   try {
-    const headers = {
-      'Accept': reqHeaders.accept ?? '*/*',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'Referer': 'https://discuss.eroscripts.com/',
-    }
-    if (reqHeaders.range)
-      headers.Range = reqHeaders.range
-    // A write's redirect is the answer, not something to replay.
-    const upstream = await esFetch(`https://${TARGET}${path}`, { method, body, headers: { ...headers, ...extra }, redirect: method === 'GET' ? 'follow' : 'manual', signal: abort.signal })
-    clearTimeout(timer)
-    const skip = new Set(['access-control-allow-origin', 'x-frame-options', 'content-security-policy', 'set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'])
-    const fwd = { 'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Retry-After' }
-    for (const [k, v] of upstream.headers) {
-      if (!skip.has(k.toLowerCase()))
-        fwd[k] = v
-    }
-    keepVaryOrigin(fwd)
-    res.writeHead(upstream.status, fwd)
-    if (!upstream.body)
-      return res.end()
-    Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res)
+    out = await chainFor('forum').run(attempt, { write: method !== 'GET' && method !== 'HEAD', signal: caller.signal })
   }
   catch (err) {
-    console.error('[ES Proxy] Session fetch failed:', err?.message)
-    if (!res.headersSent) {
-      res.writeHead(502)
-      res.end(JSON.stringify({ error: err?.message ?? 'Could not reach EroScripts' }))
-    }
+    if (caller.signal.aborted || res.destroyed)
+      return
+    out = { answer: null, route: null, attempts: [{ route: 'default', error: err?.message ?? 'the request failed' }] }
   }
+  if (!out.answer) {
+    const error = attemptsText(out.attempts, routeLabel)
+    console.error('[ES Proxy] Could not reach EroScripts:', error)
+    if (!res.headersSent && !res.destroyed)
+      sendJson(res, 502, { error, attempts: out.attempts })
+    return
+  }
+  if (session)
+    sendSessionAnswer(res, out.answer, out.route)
+  else
+    sendUpstream(res, out.answer, { hostname: TARGET, exposeCookies, route: out.route })
 }
 
 /** The headers the forum sees from the proxy: its own origin, plus the pasted cookie if any. */
@@ -365,10 +717,7 @@ async function handleWrite(req, res, userCookie) {
     if (req.headers[k])
       extra[name] = req.headers[k]
   }
-  if (!userCookie && esFetch)
-    await viaSession(req.url, req.headers, res, { method: req.method, body, extra })
-  else
-    makeRequest(TARGET, req.url, { ...forumHeaders(userCookie), ...extra }, res, 0, req.method, body, true)
+  await toForum(req, res, { userCookie, method: req.method, body, extra, exposeCookies: true })
 }
 
 function handleEroScripts(req, res) {
@@ -462,12 +811,8 @@ function handleEroScripts(req, res) {
   }
 
   // ── EroScripts proxy: everything else ─────────────────────────────────────
-  // No pasted cookie and the desktop app's own session available: use it.
-  if (!userCookie && esFetch) {
-    void viaSession(req.url, req.headers, res)
-    return
-  }
-  makeRequest(TARGET, req.url, forumHeaders(userCookie), res, 0, 'GET', undefined, APP_ORIGIN.test(req.headers.origin ?? ''))
+  // The app's own session when there is one and nothing was pasted (toForum).
+  void toForum(req, res, { userCookie, exposeCookies: APP_ORIGIN.test(req.headers.origin ?? '') })
 }
 
 // ── Remote-control relay ─────────────────────────────────────────────────────
@@ -583,12 +928,36 @@ function listen(server, port, host, name, log) {
  * `ready` resolves once both have either bound or given up; `close()` stops
  * whichever did bind, dropping any connected phones.
  */
-export function startProxy({ log = console, binDir, browserFetch, onProxy, forumFetch } = {}) {
+export function startProxy({ log = console, binDir, dataDir, browserFetch, onProxy, forumFetch, onRoutes, onDns } = {}) {
+  // Downloads are kept with the app's data (desktop: beside bin/), else in ~/.playhound.
+  downloads = createDownloads({
+    dataDir: dataDir ?? (binDir ? path.dirname(binDir) : path.join(os.homedir(), '.playhound')),
+    mediaBase: `http://127.0.0.1:${PORT}`,
+    routes: () => routesSummary().routes,
+    routeLabel,
+    reresolve: freshMediaKey,
+    hashOf: targetHash,
+    log,
+  })
   sweepSaved()
   if (forumFetch)
     esFetch = forumFetch
-  if (binDir)
+  if (binDir) {
     setBinDir(binDir)
+    setIntifaceBinDir(binDir)
+    // Updates from Settings → Updates: sing-box and Xray through the routes, which start their profiles again after.
+    setToolInstallers({ singbox: installSingbox, xray: installXray, intiface: installIntiface, ytdlp: installYtdlp })
+    startToolChecks()
+    void setEnginesBinDir(binDir)
+  }
+  // Speed tests in the background, at most every half hour while the app is used (routes.mjs).
+  speedLimits.background = true
+  if (onRoutes)
+    onRoutesChange(onRoutes)
+  // A route added or switched on: a download waiting for a host's quota may have a way now.
+  onRoutesChange(() => downloads?.routesChanged())
+  if (onDns)
+    onDnsChange(onDns)
   if (browserFetch)
     setBrowserFetch(browserFetch)
   if (onProxy)
@@ -602,6 +971,8 @@ export function startProxy({ log = console, binDir, browserFetch, onProxy, forum
   const ready = Promise.all([
     listen(proxy, PORT, '127.0.0.1', 'ES Proxy', log).then((ok) => {
       if (ok) {
+        // What was running when playhound closed goes on, now that /media answers.
+        downloads?.begin()
         log.log(`[ES Proxy] Running at http://localhost:${PORT}`)
         log.log(`[ES Proxy] EroScripts → https://${TARGET}`)
         log.log(`[ES Proxy] Pixeldrain → /pd/:id · streams → /resolve?url=…`)
@@ -620,6 +991,10 @@ export function startProxy({ log = console, binDir, browserFetch, onProxy, forum
   ]).then(([proxyUp, relayUp]) => ({ proxy: proxyUp, relay: relayUp }))
 
   function close() {
+    downloads?.close()
+    void stopEngines().catch(() => {})
+    void stopIntiface().catch(() => {})
+    stopToolChecks()
     for (const client of relay.wss.clients)
       client.terminate()
     relay.wss.close()

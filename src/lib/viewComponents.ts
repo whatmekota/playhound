@@ -18,6 +18,7 @@ import RemoteInspector from '~/components/inspectors/RemoteInspector.vue'
 import RulesInspector from '~/components/inspectors/RulesInspector.vue'
 import ScriptsInspector from '~/components/inspectors/ScriptsInspector.vue'
 import ClipsView from '~/components/views/ClipsView.vue'
+import DownloadsView from '~/components/views/DownloadsView.vue'
 import EroScriptsView from '~/components/views/EroScriptsView.vue'
 import LibraryView from '~/components/views/LibraryView.vue'
 import MediaWallView from '~/components/views/MediaWallView.vue'
@@ -40,6 +41,7 @@ export const VIEW_COMPONENTS: Record<Exclude<ViewId, 'player'>, Component> = {
   wall: MediaWallView,
   slideshow: SlideshowView,
   eroscripts: EroScriptsView,
+  downloads: DownloadsView,
   organizer: OrganizerView,
   stats: StatsView,
   plugin: PluginStageView,

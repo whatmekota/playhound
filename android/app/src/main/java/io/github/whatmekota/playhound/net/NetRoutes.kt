@@ -116,7 +116,8 @@ private fun why(e: Exception): String = when (e) {
 /**
  * "p?u=<url>": the request as the page describes it. Method in X-Ph-Method
  * (else the request's own), headers in X-Ph-Headers, the body as sent,
- * X-Ph-Jar: 1 to use and update the cookie store. A Range header of the
+ * X-Ph-Jar: 1 to use and update the cookie store, X-Ph-Proxy: "direct" or
+ * an http proxy address to go that way instead of the proxy from Settings. A Range header of the
  * request itself goes along too, so a <video> can play a "p" URL.
  */
 class ProxyRoute(private val fetcher: Fetcher, private val maxBody: Int = 32 * 1024 * 1024) : Route {
@@ -138,8 +139,15 @@ class ProxyRoute(private val fetcher: Fetcher, private val maxBody: Int = 32 * 1
         catch (e: IOException) {
             return failed(ex, 413, e.message ?: "Body too large")
         }
+        // X-Ph-Proxy: this request's own way (the EroScripts routes), else the proxy from Settings.
+        val proxyOverride = try {
+            routeProxy(ex.req.headers["x-ph-proxy"])
+        }
+        catch (e: IllegalArgumentException) {
+            return failed(ex, 400, e.message ?: "Bad X-Ph-Proxy")
+        }
         val up = try {
-            fetcher.open(target, method, headers, body, useJar = ex.req.headers["x-ph-jar"] == "1")
+            fetcher.open(target, method, headers, body, useJar = ex.req.headers["x-ph-jar"] == "1", proxyOverride = proxyOverride)
         }
         catch (e: Exception) {
             return failed(ex, 502, why(e))

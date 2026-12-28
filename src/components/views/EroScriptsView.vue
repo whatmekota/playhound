@@ -1,11 +1,12 @@
 <script lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, toRaw, watch } from 'vue'
 </script>
 
 <script setup lang="ts">
 import type { Ref } from 'vue'
 import type { AllSort } from '~/lib/allTopics'
 import type { BookmarkTopic, SearchOrder, TopPeriod } from '~/lib/eroscripts'
+import type { LinkFailure } from '~/lib/linkFailure'
 import type { ViewMode } from '~/lib/savedViews'
 import type { StreamHost, StreamItem, StreamSource } from '~/lib/streamHosts'
 import type { WishlistSort } from '~/lib/wishlistView'
@@ -13,6 +14,7 @@ import type { VideoEntry } from '~/stores/libraryStore'
 import { refDebounced, useEventListener, useIntersectionObserver, useLocalStorage } from '@vueuse/core'
 import { showInLibrary } from '~/components/library/useLibraryTags'
 import EroScriptsTag from '~/components/views/EroScriptsTag.vue'
+import EroScriptsWaiting from '~/components/views/EroScriptsWaiting.vue'
 import { countMoment } from '~/composables/achievementEvents'
 import { useAllTopics } from '~/composables/useAllTopics'
 import { rememberAvatars } from '~/composables/useAvatars'
@@ -20,13 +22,13 @@ import { useCompactLayout } from '~/composables/useCompactLayout'
 import { downloadedMarks, isDownloaded } from '~/composables/useDownloaded'
 import { downloadedTotal, useDownloadedTopics } from '~/composables/useDownloadedTopics'
 import { eroScriptsCreatorRequest, eroScriptsTopicRequest } from '~/composables/useEroScriptsLink'
-import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumSend, forumSessionReady, forumSignedIn, forumViaProxy, onForumSignIn, sessionCookie } from '~/composables/useForumSession'
+import { appSignedIn, esApp, forumCookieHeader, forumLikes, forumRoute, forumSend, forumSessionReady, forumSignedIn, forumViaProxy, onForumSignIn, sessionCookie } from '~/composables/useForumSession'
 import { useFunscript } from '~/composables/useFunscript'
 import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopics } from '~/composables/useHiddenTopics'
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useKeptScroll } from '~/composables/useKeptScroll'
 import { inLibrary, libraryTopics } from '~/composables/useLibraryTopics'
-import { dismissDownload, downloadPost, downloads, retryDownload, saveSubtitlesBeside } from '~/composables/usePostDownload'
+import { dismissDownload, downloadAnyway, downloadPost, downloadQuotas, downloads, quotaTip, resumeDownload, retryDownload, saveSubtitlesBeside, setPostScriptFetcher } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
@@ -36,9 +38,12 @@ import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
 import { bookmarkTopics, FORUM_READ_BUDGET, FORUM_READ_GAP_MS, foundTags, isNewSince, listHasMore, mergeById, originalPoster, rankTags, searchHasMore, searchPath, searchQuery, searchStarters, similarTopics, tagSearchPath, topicListPath } from '~/lib/eroscripts'
+import { ForumTimeoutError, isAbort, routeLabel, routeWorthShowing, triedEveryRoute, unreachableText } from '~/lib/forumRequests'
 import { firstPostLike } from '~/lib/likes'
+import { FAILURE_BADGES, failureText, linkFailure } from '~/lib/linkFailure'
 import { MEDIA_EXT } from '~/lib/mediaFiles'
 import { oncePerTick } from '~/lib/oncePerTick'
+import { pause } from '~/lib/pause'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 import { subtitlesForVideo } from '~/lib/postDownload'
@@ -50,7 +55,7 @@ import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts
 import { SUBTITLE_EXT } from '~/lib/subtitles'
 import { loadUserMeta } from '~/lib/thumbs'
 import { FIELD_LABELS } from '~/lib/topicFilters'
-import { indexPost, indexTopics } from '~/lib/topicIndex'
+import { indexPost, indexTopics, noteVideoCount, postVideoCount } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -83,6 +88,10 @@ interface ESTopic {
   subtitleUrls?: { url: string, filename: string }[]
   videoLinks?: VideoLink[]
   loading?: boolean
+  /** When the post started loading (ms), while it loads: the open post says how long it has waited. */
+  loadingSince?: number
+  /** Which way the proxy reached the forum for the post, when it said (X-ES-Route). */
+  route?: string | null
   /** Why the post could not be loaded, when it could not: the open post says so and offers to try again. */
   failed?: string
   /** Opened from a link (a video's source URL): only its id and slug are known until the post loads. */
@@ -114,6 +123,10 @@ interface VideoLink {
   title?: string
   state: 'idle' | 'resolving' | 'ready' | 'error' | 'needs-ytdlp'
   error?: string
+  /** With state 'error': gone, unreachable (the way there, not the file), busy, or anything else (linkFailure.ts). */
+  failure?: LinkFailure
+  /** Which way the proxy reached the host, when it said (X-PH-Route). */
+  route?: string | null
   /** Resolved videos (a folder gives several), each with its qualities. */
   items: StreamItem[]
   item: number
@@ -124,6 +137,8 @@ interface VideoLink {
   match?: string[]
   /** The video shown first was picked by name. */
   picked?: boolean
+  /** The post's scripts go with whichever video is chosen here, though none of its names is like theirs (asked for). */
+  forceScripts?: boolean
 }
 
 // Browse state lives at module scope so leaving the view and coming back finds
@@ -373,6 +388,8 @@ const proxyDown = ref(false)
 const error = ref<string | null>(null)
 /** The last error was the forum treating us as logged out. */
 const needsSession = ref(false)
+/** The last error was about getting to the forum at all (no answer in time, no route through): its banner offers Settings → Network. */
+const routesHint = ref(false)
 
 /** Waits before trying again when the proxy could not get through: right after start that is often a blip. */
 const UNREACHABLE_RETRIES_MS = [800, 2500]
@@ -380,27 +397,49 @@ const UNREACHABLE_RETRIES_MS = [800, 2500]
 /** A request for the local proxy; a forum read waits out the app's rate-limit pause (forumReadGate.ts). */
 const viaProxy = forumViaProxy
 
+interface ApiOptions {
+  /**
+   * For the extras (tag suggestions, bookmarks): their failing says nothing about the list on
+   * screen, so it leaves the proxy and session warnings as they are.
+   */
+  quiet?: boolean
+  /** Stops it (a newer search, Cancel, a post left): it then rejects with an AbortError, which fail() says nothing about. */
+  signal?: AbortSignal
+  /** Nobody waits on it on screen: it takes a place in the background lane (lib/forumRequests.ts). */
+  background?: boolean
+  /** Told which way the proxy got through (X-ES-Route), when it says. */
+  onRoute?: (route: string) => void
+}
+
 /**
- * A forum path, as JSON. `quiet` is for the extras (tag suggestions,
- * bookmarks): their failing says nothing about the list on screen, so it
- * leaves the proxy and session warnings as they are.
+ * A forum path, as JSON. Never waits for good: each try gives up after FORUM_READ_TIMEOUT_MS
+ * with a ForumTimeoutError (the answer's body included), and `signal` stops it at once.
  */
-async function apiFetch(path: string, { quiet = false } = {}) {
+async function apiFetch(path: string, { quiet = false, signal, background = false, onRoute }: ApiOptions = {}) {
   await esReady
   const get = () => viaProxy(`${PROXY}${path}`, {
     Accept: 'application/json',
     ...cookieHeader.value,
-  })
+  }, { signal, background })
   let res = await get()
   for (const ms of UNREACHABLE_RETRIES_MS) {
     if (res.status !== 502 && res.status !== 504)
       break
-    await new Promise(resolve => setTimeout(resolve, ms))
+    // A proxy that already tried every route it has would only try them all again.
+    if (triedEveryRoute(await res.clone().json().catch(() => null)))
+      break
+    await pause(ms, signal)
+    if (signal?.aborted)
+      throw new DOMException('Cancelled', 'AbortError')
     res = await get()
   }
+  const route = res.headers.get('x-es-route')
+  if (route)
+    onRoute?.(route)
   if (!quiet) {
     proxyDown.value = false
     needsSession.value = false
+    routesHint.value = false
   }
   if (!res.ok) {
     // Free Scripts is hidden from logged-out visitors, and Discourse says so
@@ -408,10 +447,13 @@ async function apiFetch(path: string, { quiet = false } = {}) {
     const loggedOut = res.status === 403 || (res.status === 404 && /\/c\/|\/latest\.json|\/top\.json|\/tags\//.test(path))
     if (!quiet)
       needsSession.value = loggedOut
-    // The local proxy says why it could not get through ({ error }); a gateway
-    // error page from the forum itself has no such body.
+    // The local proxy says why it could not get through ({ error }, and with
+    // more than one route, what each one did: { attempts }); a gateway error
+    // page from the forum itself has no such body.
     const unreachable = res.status === 502 || res.status === 504
-    const why = unreachable ? await res.json().then(b => (typeof b?.error === 'string' ? b.error : null), () => null) : null
+    const why = unreachable ? await res.json().then(unreachableText, () => null) : null
+    if (unreachable && !quiet)
+      routesHint.value = true
     throw new Error(loggedOut
       ? signedIn.value
         ? 'EroScripts treats you as logged out: the session has expired. Sign in again'
@@ -419,26 +461,52 @@ async function apiFetch(path: string, { quiet = false } = {}) {
       : res.status === 429
         ? `EroScripts is rate limiting you; try again in ${res.headers.get('retry-after') ?? 60}s`
         : unreachable
-          ? `Could not reach EroScripts (${why ?? `the forum answered ${res.status}`}). If it is blocked on your network, set a proxy in Settings → Network`
+          ? `Could not reach EroScripts (${why ?? `the forum answered ${res.status}`}). If it is blocked on your network, set up a route that gets through in Settings → Network`
           : `EroScripts answered HTTP ${res.status}`)
   }
-  return res.json()
+  try {
+    return await res.json()
+  }
+  catch (e) {
+    // The deadline cut the answer off halfway (where the browser does not pass on its reason).
+    if (isAbort(e) && !signal?.aborted)
+      throw new ForumTimeoutError()
+    throw e
+  }
 }
 
 function fail(e: any, fallback: string) {
+  // Stopped on purpose (a newer search, Cancel): nothing went wrong.
+  if (isAbort(e) && !(e instanceof ForumTimeoutError))
+    return
   // In the Android app there is no proxy to be down: a TypeError is the network.
-  if (e instanceof TypeError && !isAndroidApp)
+  if (e instanceof TypeError && !isAndroidApp) {
     proxyDown.value = true
-  else if (e instanceof TypeError)
+    return
+  }
+  if (e instanceof ForumTimeoutError)
+    routesHint.value = true
+  if (e instanceof TypeError)
     error.value = `Could not reach EroScripts: ${e.message}`
   else
     error.value = e?.message ?? fallback
 }
 
+/** Settings → Network, where the routes to the forum are set up. */
+function openNetworkSettings() {
+  ui.settingsSection = 'network'
+  ui.settingsOpen = true
+}
+
+/** The route the forum answered through last, in words, when it is worth saying (not the plain way). */
+const routeNote = computed(() => (routeWorthShowing(forumRoute.value) ? routeLabel(forumRoute.value) : null))
+/** The line under the view's title: where the scripts come from, and how they got here. */
+const sourceLine = computed(() => `Free scripts from discuss.eroscripts.com, fetched ${isAndroidApp ? 'by the app' : 'through the local proxy'}${routeNote.value ? `, via ${routeNote.value}` : ''}.`)
+
 /** One first post's JSON for the streamable check (streamCheck.ts); the raw response, so a 429 can be seen. */
 async function fetchPost(postId: number, signal?: AbortSignal) {
   await esReady
-  return viaProxy(`${PROXY}/posts/${postId}.json`, { Accept: 'application/json', ...cookieHeader.value }, { signal })
+  return viaProxy(`${PROXY}/posts/${postId}.json`, { Accept: 'application/json', ...cookieHeader.value }, { signal, background: true })
 }
 
 // ─── Likes ────────────────────────────────────────────────────────────────────
@@ -461,10 +529,10 @@ async function onLike(t: ESTopic) {
     toast.warn(msg, { key: 'es-like', icon: 'i-carbon-favorite' })
 }
 
-/** Proxy-aware fetch for script and file URLs: only the proxy gets the cookie. */
-async function proxyFetch(url: string) {
+/** Proxy-aware fetch for script and file URLs: only the proxy gets the cookie. `background` for what nobody clicked for. */
+async function proxyFetch(url: string, { background = false } = {}) {
   await esReady
-  return viaProxy(url, url.startsWith(PROXY) ? cookieHeader.value : {})
+  return viaProxy(url, url.startsWith(PROXY) ? cookieHeader.value : {}, { background })
 }
 
 /** Why the forum cannot be reached at all, for whoever is looking: in the app its own helper is down, a web page has none. */
@@ -494,6 +562,10 @@ const isNew = (t: ESTopic) => isNewSince(t.created_at, lastVisit)
 // ─── View mode ────────────────────────────────────────────────────────────────
 const viewMode = ref<'grid' | 'list'>(lsGet('ph:ui.eroscripts.view') === 'list' ? 'list' : 'grid')
 watch(viewMode, v => lsSet('ph:ui.eroscripts.view', v))
+/** Posts per row in the grid: 0 for as many as fit the width (a card at least 220 px wide). A phone always fits them. */
+const perRow = useLocalStorage<number>(KEYS.esPerRow.key, 0)
+const PER_ROW_OPTIONS = [{ value: 0, label: 'Auto' }, ...[2, 3, 4, 5, 6, 7, 8, 10].map(n => ({ value: n, label: `${n} per row` }))]
+const gridStyle = computed(() => (!compact.value && perRow.value > 0 ? { gridTemplateColumns: `repeat(${perRow.value}, minmax(0, 1fr))` } : undefined))
 
 // ─── Topic index and hiding ───────────────────────────────────────────────────
 /** Remember the topics a list showed (no request); a store that fails must not fail the list. */
@@ -533,8 +605,12 @@ async function hide(t: ESTopic) {
 
 // ─── Browse ───────────────────────────────────────────────────────────────────
 const loading = ref(false)
+/** When the list request on its way started (ms), 0 when none is: a slow one says how long it has waited. */
+const listSince = ref(0)
 /** Counts list requests, so the answer to one superseded (another tab, other tags) is dropped. */
 let listSeq = 0
+/** Stops the list request on its way: a newer one replaces it, or Cancel. */
+let listAbort: AbortController | null = null
 /** The list path the topics on screen were loaded from: a category change under a search or a creator list leaves them behind it. */
 let loadedBase = ''
 
@@ -550,16 +626,21 @@ async function loadTopics(reset = false) {
   if (sort.value === 'saved' || sort.value === 'downloaded' || sort.value === 'all' || (!reset && (loading.value || !hasMore.value)))
     return
   const seq = ++listSeq
+  // The one before is not wanted any more: let its connection go.
+  listAbort?.abort()
+  const ctl = new AbortController()
+  listAbort = ctl
   if (reset) {
     page.value = 0
     hasMore.value = true
   }
   loading.value = true
+  listSince.value = Date.now()
   error.value = null
   loadedBase = categories.base.value
   try {
     const tags = selectedTags.value.map(t => t.name)
-    const data = await apiFetch(topicListPath(categories.base.value, { sort: sort.value, tags, period: topPeriod.value, page: page.value }))
+    const data = await apiFetch(topicListPath(categories.base.value, { sort: sort.value, tags, period: topPeriod.value, page: page.value }), { signal: ctl.signal })
     if (seq !== listSeq)
       return
     const list = listFromAnswer(data)
@@ -575,9 +656,21 @@ async function loadTopics(reset = false) {
       fail(e, 'Could not load scripts')
   }
   finally {
-    if (seq === listSeq)
+    if (seq === listSeq) {
       loading.value = false
+      listSince.value = 0
+      listAbort = null
+    }
   }
+}
+
+/** Stop the list request on its way (its Cancel): the list stays as it was. */
+function cancelList() {
+  listSeq++
+  listAbort?.abort()
+  listAbort = null
+  loading.value = false
+  listSince.value = 0
 }
 
 function reload() {
@@ -646,7 +739,7 @@ watch(tagFilter, (q) => {
 async function findTags(term: string) {
   const seq = ++tagSeq
   try {
-    const data = await apiFetch(tagSearchPath(term), { quiet: true })
+    const data = await apiFetch(tagSearchPath(term), { quiet: true, background: true })
     if (seq === tagSeq)
       tagHits.value = foundTags(data)
   }
@@ -687,9 +780,16 @@ const stripTags = computed(() => (tagsExpanded.value || tagFilter.value.trim() ?
 /** A forum search is going on. Under All topics the words search the index here instead, as you type, and the forum is not asked. */
 const searching = computed(() => sort.value !== 'all' && !!query.value.trim())
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+/** Words typed, and the search for them about to go out (it waits for typing to stop): said as searching already. */
+const searchQueued = ref(false)
+/** When the words were typed, for how long the search has been waited for. */
+const searchQueuedAt = ref(0)
 
 watch(query, (q) => {
   clearTimeout(searchTimer)
+  searchQueued.value = false
+  if (!q.trim() || sort.value === 'all')
+    searchQueuedAt.value = 0
   // Typing a search leaves someone's list of posts for the results.
   if (q.trim() && creator.value)
     leaveCreator()
@@ -702,6 +802,8 @@ watch(query, (q) => {
     refreshIfStale()
     return
   }
+  searchQueued.value = true
+  searchQueuedAt.value ||= Date.now()
   searchTimer = setTimeout(doSearch, 450)
 })
 watch(searchOrder, () => {
@@ -736,18 +838,31 @@ function withCover(t: SearchTopic): ESTopic {
  * there is nothing to search for.
  */
 function pagedSearch(build: () => { q: string, label: string } | null, failed: string) {
-  const state = reactive({ results: [] as ESTopic[], page: 0, more: false, loading: false, q: '', label: '' })
+  /**
+   * `since`: when the request on its way started (ms), 0 when none is. `asked`: the words it is
+   * for, to say while it runs. `paging`: it is for the next page, not a new search.
+   */
+  const state = reactive({ results: [] as ESTopic[], page: 0, more: false, loading: false, q: '', label: '', since: 0, asked: '', paging: false })
   let seq = 0
+  /** Stops the request on its way: a newer search replaces it, or Cancel, or the search is left. */
+  let ctl: AbortController | null = null
   async function load(reset: boolean) {
     const next = reset ? build() : { q: state.q, label: state.label }
     if (!next?.q || (!reset && (state.loading || !state.more)))
       return
     const n = ++seq
+    // A newer search: the answer to the one before is not wanted, and its connection is let go.
+    ctl?.abort()
+    const mine = new AbortController()
+    ctl = mine
     const page = reset ? 1 : state.page + 1
     state.loading = true
+    state.since = Date.now()
+    state.asked = next.label
+    state.paging = !reset
     error.value = null
     try {
-      const data = await apiFetch(searchPath(next.q, page))
+      const data = await apiFetch(searchPath(next.q, page), { signal: mine.signal })
       if (n !== seq)
         return
       const starters = searchStarters(data?.posts)
@@ -764,15 +879,25 @@ function pagedSearch(build: () => { q: string, label: string } | null, failed: s
         fail(e, failed)
     }
     finally {
-      if (n === seq)
+      if (n === seq) {
         state.loading = false
+        state.since = 0
+        ctl = null
+      }
     }
   }
-  function clear() {
+  /** Stop the request on its way (Cancel); what was found so far stays. */
+  function stop() {
     seq++
-    Object.assign(state, { results: [], page: 0, more: false, loading: false, q: '', label: '' })
+    ctl?.abort()
+    ctl = null
+    Object.assign(state, { loading: false, since: 0 })
   }
-  return { state, load, clear }
+  function clear() {
+    stop()
+    Object.assign(state, { results: [], page: 0, more: false, q: '', label: '', asked: '' })
+  }
+  return { state, load, clear, stop }
 }
 
 const search = pagedSearch(() => {
@@ -780,12 +905,23 @@ const search = pagedSearch(() => {
   return text ? { q: searchQuery({ text, tags: selectedTags.value.map(t => t.name), order: searchOrder.value }), label: text } : null
 }, 'Search failed')
 const searchResults = computed(() => search.state.results)
-const searchLoading = computed(() => search.state.loading)
+/** Searching: the request is on its way, or about to go out as typing stops. */
+const searchLoading = computed(() => search.state.loading || searchQueued.value)
 const searchedFor = computed(() => search.state.label)
 
 function doSearch() {
   clearTimeout(searchTimer)
+  searchQueued.value = false
+  searchQueuedAt.value = 0
   return sort.value === 'all' ? undefined : search.load(true)
+}
+
+/** Stop the search on its way (its Cancel): the words stay, Retry or Enter asks again. */
+function cancelSearch() {
+  clearTimeout(searchTimer)
+  searchQueued.value = false
+  searchQueuedAt.value = 0
+  search.stop()
 }
 
 // ─── A creator's posts ────────────────────────────────────────────────────────
@@ -934,7 +1070,7 @@ const allLimit = ref(ALL_PAGE)
 /** One list page for "Load older topics": the raw answer, so a 429 can be seen (indexCrawl.ts). Always the newest-first list of the chosen categories. */
 async function fetchListPage(page: number, signal?: AbortSignal) {
   await esReady
-  return viaProxy(`${PROXY}${topicListPath(categories.base.value, { sort: 'latest', page })}`, { Accept: 'application/json', ...cookieHeader.value }, { signal })
+  return viaProxy(`${PROXY}${topicListPath(categories.base.value, { sort: 'latest', page })}`, { Accept: 'application/json', ...cookieHeader.value }, { signal, background: true })
 }
 const indexCrawl = useIndexCrawl({
   base: () => categories.base.value,
@@ -997,7 +1133,7 @@ async function fetchAuthorPosts(name: string) {
           break
         }
       }
-      const data = await apiFetch(searchPath(searchQuery({ creator: name, order: 'newest' }), page), { quiet: true })
+      const data = await apiFetch(searchPath(searchQuery({ creator: name, order: 'newest' }), page), { quiet: true, background: true })
       const starters = searchStarters(data?.posts)
       const found = ((data?.topics ?? []) as SearchTopic[]).map(t => withCover({ ...t, creator: starters.get(t.id) ?? null }))
       indexList(found)
@@ -1093,6 +1229,48 @@ async function pushStars() {
     toast.error('Stopped bookmarking', { detail: `${wishlistError.value}. The rest waits for the next Sync.`, key: 'es-sync' })
 }
 const busy = computed(() => (creator.value ? byCreator.state.loading : searching.value ? searchLoading.value : sort.value === 'saved' ? bookmarks.loading : sort.value === 'downloaded' || sort.value === 'all' ? false : loading.value))
+
+interface ListWait {
+  label: string
+  since: number
+  /** For the next page (said at the list's foot) rather than a new list or search (said above it). */
+  paging: boolean
+  cancel: () => void
+  retry: () => void
+}
+
+/**
+ * What the list is waiting for from the forum, in words, from the moment it asks: shown above
+ * the list for a new list or search, at its foot for the next page, with Cancel and Retry once
+ * it is slow (EroScriptsWaiting.vue). Null while nothing is asked.
+ */
+const listWait = computed<ListWait | null>(() => {
+  if (onAll.value)
+    return null
+  const paged = (s: ReturnType<typeof pagedSearch>, label: string): ListWait | null => {
+    if (!s.state.loading)
+      return null
+    const paging = s.state.paging
+    return { label, since: s.state.since, paging, cancel: () => s.stop(), retry: () => {
+      s.stop()
+      void s.load(!paging)
+    } }
+  }
+  if (creator.value)
+    return paged(byCreator, byCreator.state.paging ? `Loading more posts by ${creator.value}…` : `Finding script posts by ${creator.value}…`)
+  if (searching.value) {
+    if (searchQueued.value)
+      return { label: `Searching for “${query.value.trim()}”…`, since: searchQueuedAt.value || Date.now(), paging: false, cancel: cancelSearch, retry: () => void doSearch() }
+    return paged(search, search.state.paging ? `Loading more results for “${search.state.asked}”…` : `Searching for “${search.state.asked}”…`)
+  }
+  if (sort.value === 'saved' || sort.value === 'downloaded' || !loading.value)
+    return null
+  const paging = page.value > 0
+  return { label: paging ? 'Loading more posts…' : 'Loading the list…', since: listSince.value, paging, cancel: cancelList, retry: () => {
+    cancelList()
+    void loadTopics(!paging)
+  } }
+})
 
 // Infinite scroll: fetch the next page as the bottom comes into view.
 /** Whatever is listed has another page to fetch. */
@@ -1238,31 +1416,92 @@ const chosenTitle = (v: VideoLink, fallback: string) => (v.items.length > 1 ? v.
 /** The size of what Download would save, where the host says it (see knownSize); null where it doesn't. */
 const chosenSize = (v: VideoLink) => knownSize(v.items[v.item], chosenSource(v))
 
-/** Ask the proxy to turn the link into streams. Safe to call repeatedly. */
-async function resolveVideoLink(link: VideoLink) {
-  if (link.state === 'resolving' || link.state === 'ready')
-    return
+/** A host's used-up free transfer quotas (MEGA's), by its label, for the tag on its links: empty while it has quota everywhere. */
+const quotasByLabel = computed(() => {
+  const m = new Map<string, typeof downloadQuotas.value>()
+  // One whose reset has passed is no longer one, even before the next poll says so.
+  const now = Date.now()
+  for (const q of downloadQuotas.value) {
+    if (q.until > now)
+      m.set(q.label, [...(m.get(q.label) ?? []), q])
+  }
+  return m
+})
+
+/** Each link's resolve on its way, by the link: a click while one waits in the background lane takes over at once. */
+const linkResolves = new WeakMap<object, { ctl: AbortController, background: boolean, done: Promise<void> }>()
+
+/**
+ * Ask the proxy to turn the link into streams. Safe to call repeatedly: a second call waits for
+ * the first. `background` for the links a post resolves as it opens (they wait for a place in
+ * the background lane); a click (Play, Retry) does not wait behind them, it takes over. `signal`
+ * is the post's own: leaving the post puts the link back to idle, to resolve when it is opened
+ * again. Never waits for good (resolveStream has a deadline).
+ */
+function resolveVideoLink(link: VideoLink, { background = false, signal }: { background?: boolean, signal?: AbortSignal } = {}): Promise<void> {
+  if (link.state === 'ready')
+    return Promise.resolve()
+  const key = toRaw(link)
+  const running = linkResolves.get(key)
+  if (link.state === 'resolving' && running) {
+    if (background || !running.background)
+      return running.done
+    running.ctl.abort()
+  }
+  const ctl = new AbortController()
+  const stop = () => ctl.abort()
+  if (signal?.aborted)
+    ctl.abort()
+  else
+    signal?.addEventListener('abort', stop, { once: true })
+  const mine = () => linkResolves.get(key)?.ctl === ctl
   link.state = 'resolving'
   link.error = undefined
-  try {
-    const r = await resolveStream(link.originalUrl)
-    link.items = r.items
-    const pick = pickVideo(r.items.map(it => it.title), link.match ?? [])
-    link.item = Math.max(0, pick)
-    link.picked = pick >= 0
-    link.source = 0
-    link.title ??= r.items.length === 1 ? r.items[0].title.replace(/\.[a-z0-9]{2,4}$/i, '') : undefined
-    link.state = 'ready'
-  }
-  catch (e: any) {
-    link.error = e?.message ?? 'Could not resolve'
-    link.state = e instanceof StreamError && e.code === 'needs-ytdlp' ? 'needs-ytdlp' : 'error'
-  }
+  link.failure = undefined
+  const done = (async () => {
+    try {
+      const r = await resolveStream(link.originalUrl, { background, signal: ctl.signal })
+      if (!mine())
+        return
+      link.items = r.items
+      const pick = pickVideo(r.items.map(it => it.title), link.match ?? [])
+      link.item = Math.max(0, pick)
+      link.picked = pick >= 0
+      link.source = 0
+      link.title ??= r.items.length === 1 ? r.items[0].title.replace(/\.[a-z0-9]{2,4}$/i, '') : undefined
+      link.route = r.route ?? null
+      link.state = 'ready'
+    }
+    catch (e: any) {
+      if (!mine())
+        return
+      // The post was left (or a click took over): not a failure, the link waits.
+      if (ctl.signal.aborted) {
+        link.state = 'idle'
+        return
+      }
+      link.error = e?.message ?? 'Could not resolve'
+      link.failure = linkFailure(link.error)
+      link.state = e instanceof StreamError && e.code === 'needs-ytdlp' ? 'needs-ytdlp' : 'error'
+    }
+    finally {
+      signal?.removeEventListener('abort', stop)
+      if (mine())
+        linkResolves.delete(key)
+    }
+  })()
+  linkResolves.set(key, { ctl, background, done })
+  return done
 }
 
 function retryLink(link: VideoLink) {
   link.state = 'idle'
-  void resolveVideoLink(link)
+  void resolveVideoLink(link, { signal: openTopic.value ? workSignal(openTopic.value.id) : undefined })
+}
+
+/** What a failed link says under it: gone, or only out of reach from here (linkFailure.ts). */
+function linkErrorText(link: VideoLink): string {
+  return failureText(link.failure ?? 'error', link.host.label, link.error ?? 'Could not resolve')
 }
 
 /** Bring a folder's picked video into view in its list (the list scrolls, not the panel). */
@@ -1277,6 +1516,7 @@ const vScrollInList = { mounted: scrollInList, updated: scrollInList }
 function chooseItem(link: VideoLink, i: number) {
   link.item = i
   link.picked = false
+  link.forceScripts = false
   link.source = 0
 }
 
@@ -1312,13 +1552,44 @@ async function addPixeldrainFolderScripts(topic: ESTopic, link: VideoLink) {
 }
 
 // ─── Topic detail ─────────────────────────────────────────────────────────────
-async function loadDetail(topic: ESTopic) {
-  if (topic.funscriptUrls !== undefined || topic.loading)
-    return
+/**
+ * Each post's load on its way, by the post: a second call waits for it, Retry starts a new one
+ * in its place and Cancel stops it. Kept by the post itself, not its id: the same topic can be
+ * listed twice (a search and Saved), and stopping one's load must not leave the other's hanging.
+ */
+const detailLoads = new WeakMap<object, { ctl: AbortController, done: Promise<void> }>()
+
+/**
+ * Load a post's first post and what is in it. Every forum request has a deadline, so this always
+ * ends: loaded, or `failed` saying why (with a Retry in the post). `force` starts over even while
+ * a load is on its way (the post's Retry while it waits).
+ */
+function loadDetail(topic: ESTopic, { force = false } = {}): Promise<void> {
+  const key = toRaw(topic)
+  const running = detailLoads.get(key)
+  if (!force && (topic.funscriptUrls !== undefined || (topic.loading && running)))
+    return running?.done ?? Promise.resolve()
+  running?.ctl.abort()
+  const ctl = new AbortController()
+  const done = fetchDetail(topic, ctl, () => detailLoads.get(key)?.ctl === ctl)
+  detailLoads.set(key, { ctl, done })
+  return done
+}
+
+/** Stop a post's load (its Cancel): the post says it stopped, with Retry. */
+function cancelDetail(topic: ESTopic) {
+  detailLoads.get(toRaw(topic))?.ctl.abort()
+}
+
+async function fetchDetail(topic: ESTopic, ctl: AbortController, mine: () => boolean) {
   topic.loading = true
+  topic.loadingSince = Date.now()
   topic.failed = undefined
   try {
-    const data = await apiFetch(topic.slug ? `/t/${topic.slug}/${topic.id}.json` : `/t/${topic.id}.json`)
+    const data = await apiFetch(topic.slug ? `/t/${topic.slug}/${topic.id}.json` : `/t/${topic.id}.json`, { signal: ctl.signal, onRoute: r => (topic.route = r) })
+    // Retry started another meanwhile: that one has the say.
+    if (!mine())
+      return
     // A post opened from a link knows only its id and slug until now.
     if (topic.stub) {
       topic.title = data?.title ?? topic.title
@@ -1392,27 +1663,107 @@ async function loadDetail(topic: ESTopic) {
         vl.title = title
     }
 
-    // Hosts with a resolver of our own are resolved straight away (it only
-    // reads metadata); yt-dlp ones wait for a click so a post does not start
-    // a handful of processes. Pixeldrain folders may hold the scripts too.
+    // Pixeldrain folders may hold the scripts too (asked of Pixeldrain itself, not the proxy).
     for (const vl of topic.videoLinks) {
-      if (!vl.host.ytdlp)
-        void resolveVideoLink(vl)
       if (vl.host.id === 'pixeldrain')
         void addPixeldrainFolderScripts(topic, vl)
     }
-    void addReplyLinks(topic, data)
+    // Its links and replies are background work (resumeWork): done while the post is open.
+    repliesLeft.set(topic.id, data)
+    if (openTopic.value?.id === topic.id)
+      resumeWork(topic)
   }
   catch (e) {
-    fail(e, 'Could not load the post')
+    if (!mine())
+      return
     topic.funscriptUrls = undefined
+    // Cancel: nothing went wrong, and the post says how to ask again.
+    if (ctl.signal.aborted && !(e instanceof ForumTimeoutError)) {
+      topic.failed = 'Stopped before the post came. Press Retry to ask for it again.'
+      return
+    }
+    fail(e, 'Could not load the post')
     // Said in the post itself too: on a phone the list's banner is under it.
     topic.failed = e instanceof TypeError ? 'EroScripts could not be reached.' : ((e as Error | null)?.message || 'The forum did not send the post.')
   }
   finally {
-    topic.loading = false
+    if (mine()) {
+      topic.loading = false
+      topic.loadingSince = undefined
+      detailLoads.delete(toRaw(topic))
+    }
   }
 }
+
+// ─── A post's background work ─────────────────────────────────────────────────
+// Once a post is open, its links are resolved and its replies read for more
+// links, without a click: background requests (lib/forumRequests.ts), which
+// wait for a place in a small lane so they never hold up a post or a search.
+// Opening another post stops them, so the new post's own work is not left
+// queuing behind them; coming back to the post takes them up again.
+
+/** The background work of each post, by topic id. */
+const topicWork = new Map<number, AbortController>()
+/** The post's answer, for the replies still to read: a post left halfway reads them when opened again. */
+const repliesLeft = new Map<number, any>()
+/** Posts whose replies are being read now: one reading at a time per post. */
+const readingReplies = new Set<number>()
+
+function workSignal(id: number): AbortSignal {
+  let c = topicWork.get(id)
+  if (!c || c.signal.aborted) {
+    c = new AbortController()
+    topicWork.set(id, c)
+  }
+  return c.signal
+}
+
+function stopWork(id: number) {
+  topicWork.get(id)?.abort()
+  topicWork.delete(id)
+}
+
+/**
+ * Start, or take up again, what a loaded post does without a click. Hosts with a resolver of
+ * our own are resolved straight away (it only reads metadata); yt-dlp ones wait for a click so
+ * a post does not start a handful of processes. Then the replies, and the first few of their links.
+ */
+function resumeWork(topic: ESTopic) {
+  if (topic.funscriptUrls === undefined)
+    return
+  const signal = workSignal(topic.id)
+  const links = topic.videoLinks ?? []
+  for (const vl of links) {
+    if (!vl.from && !vl.host.ytdlp && vl.state === 'idle')
+      void resolveVideoLink(vl, { background: true, signal })
+  }
+  links.filter(v => v.from && !v.host.ytdlp).slice(0, AUTO_RESOLVE_REPLIES).forEach((v) => {
+    if (v.state === 'idle')
+      void resolveVideoLink(v, { background: true, signal })
+  })
+  const data = repliesLeft.get(topic.id)
+  if (data)
+    void addReplyLinks(topic, data, signal)
+}
+
+// Another post open (or none): the one before stops its background work; one opened again takes it up.
+watch(() => {
+  const t = openTopic.value
+  const count = t?.videoLinks ? postVideoCount(t.videoLinks) : null
+  return t && count != null ? { topic: t, count } : null
+}, (got) => {
+  if (got)
+    void noteVideoCount(got.topic, got.count).then(() => loadFilterIndex([got.topic.id])).catch(() => {})
+})
+
+watch(() => openTopic.value?.id, (id, old) => {
+  if (old !== undefined && old !== id)
+    stopWork(old)
+  if (id !== undefined && openTopic.value)
+    resumeWork(openTopic.value)
+})
+// The view gone for good: nothing of it keeps a place in the background lane.
+onBeforeUnmount(() => [...topicWork.keys()].forEach(stopWork))
 
 /** Replies read for links, at most: a long thread is mostly thanks. */
 const MAX_REPLIES = 200
@@ -1424,7 +1775,10 @@ const AUTO_RESOLVE_REPLIES = 6
  * own: when the post's upload is gone, someone often shares a new one. The
  * topic JSON carries the first twenty posts; the rest come by id, in pages.
  */
-async function addReplyLinks(topic: ESTopic, data: any) {
+async function addReplyLinks(topic: ESTopic, data: any, signal: AbortSignal) {
+  if (readingReplies.has(topic.id))
+    return
+  readingReplies.add(topic.id)
   try {
     const posts: ESPost[] = (data?.post_stream?.posts ?? []).slice(1)
     const have = new Set(posts.map(p => p.id))
@@ -1432,9 +1786,11 @@ async function addReplyLinks(topic: ESTopic, data: any) {
     const rest = stream.slice(1, MAX_REPLIES + 1).filter(id => !have.has(id))
     for (let i = 0; i < rest.length; i += 20) {
       const ids = rest.slice(i, i + 20).map(id => `post_ids[]=${id}`).join('&')
-      const more = await apiFetch(`/t/${topic.id}/posts.json?${ids}`)
+      const more = await apiFetch(`/t/${topic.id}/posts.json?${ids}`, { quiet: true, background: true, signal })
       posts.push(...(more?.post_stream?.posts ?? []))
     }
+    // All read: nothing left for another time.
+    repliesLeft.delete(topic.id)
     const known = new Set((topic.videoLinks ?? []).map(v => v.originalUrl))
     const found: VideoLink[] = []
     for (const p of [...posts].sort((a, b) => (b.post_number ?? 0) - (a.post_number ?? 0))) {
@@ -1450,10 +1806,16 @@ async function addReplyLinks(topic: ESTopic, data: any) {
       return
     topic.videoLinks = [...(topic.videoLinks ?? []), ...found]
     // Through the array just set, so the state changes reach the view.
-    topic.videoLinks.filter(v => v.from && !v.host.ytdlp).slice(0, AUTO_RESOLVE_REPLIES).forEach(v => void resolveVideoLink(v))
+    topic.videoLinks.filter(v => v.from && !v.host.ytdlp).slice(0, AUTO_RESOLVE_REPLIES).forEach(v => void resolveVideoLink(v, { background: true, signal }))
   }
-  catch {
-    // The post itself loaded; the replies are a bonus.
+  catch (e) {
+    // The post itself loaded; the replies are a bonus. One that failed (not
+    // left) is not read again; one that was left is, when opened again.
+    if (!isAbort(e) || e instanceof ForumTimeoutError)
+      repliesLeft.delete(topic.id)
+  }
+  finally {
+    readingReplies.delete(topic.id)
   }
 }
 
@@ -1616,8 +1978,14 @@ function scriptsFor(topic: ESTopic, link: VideoLink): { entry: FunscriptEntry, s
   if (!all.length)
     return []
   const { index, titles } = placeOf(topic, link)
-  const picked = scriptsForVideo(classifyPostScripts(all.map(e => e.filename)), { title: chosenTitle(link, ''), index, count: titles.length, titles })
+  // Asked for: the post's scripts with this video, as if it were the post's only one.
+  const picked = scriptsForVideo(classifyPostScripts(all.map(e => e.filename)), link.forceScripts ? { title: chosenTitle(link, '') } : { title: chosenTitle(link, ''), index, count: titles.length, titles })
   return picked.map(p => ({ entry: all.find(e => e.filename === p.filename)!, suffix: p.suffix, base: p.base }))
+}
+
+/** The post has scripts, but none goes with the video chosen in this link (one of several, and the scripts are another's). */
+function noScriptHere(topic: ESTopic, link: VideoLink): boolean {
+  return !!topic.funscriptUrls?.length && link.items.length > 1 && !scriptsFor(topic, link).length
 }
 
 /** The post's subtitle files: links whose text or address names one, and uploads to the forum. */
@@ -1719,6 +2087,19 @@ async function fetchScriptsInOrder(entries: FunscriptEntry[], onEach?: () => voi
   return out
 }
 
+// For downloads listed again after a restart, or imported, whose scripts are not beside the video:
+// their post read as opening it does, and the scripts picked by file name.
+setPostScriptFetcher(async (topicId, filenames) => {
+  const topic = reactive<ESTopic>({ id: topicId, slug: '', title: `Post ${topicId}`, views: null, like_count: null, created_at: '', category_id: 0, tags: [], image_url: null, stub: true })
+  await loadDetail(topic, { force: true })
+  const entries = topic.funscriptUrls ?? []
+  const picked = filenames.map(f => entries.find(e => e.filename === f))
+  const files = await fetchScriptsInOrder(picked.filter((e): e is FunscriptEntry => !!e))
+  let n = 0
+  return picked.map(e => (e ? files[n++] : undefined))
+})
+onBeforeUnmount(() => setPostScriptFetcher(null))
+
 async function play(topic: ESTopic, link: VideoLink, withScripts: boolean) {
   const chosen = withScripts ? scriptsFor(topic, link) : []
   const entries = chosen.map(c => c.entry)
@@ -1768,7 +2149,8 @@ async function play(topic: ESTopic, link: VideoLink, withScripts: boolean) {
 // ─── Saving ───────────────────────────────────────────────────────────────────
 const dlKey = (link: VideoLink) => `${link.originalUrl}#${link.item}`
 const dlJob = (link: VideoLink) => downloads.get(dlKey(link))
-const dlActive = (link: VideoLink) => ['scripts', 'video'].includes(dlJob(link)?.phase ?? '')
+/** Running or waiting its turn (Downloads → At the same time): not to be started twice. */
+const dlActive = (link: VideoLink) => ['queued', 'scripts', 'video'].includes(dlJob(link)?.phase ?? '')
 /** An HLS source needs the proxy to package it, which needs ffmpeg. */
 const cannotSave = (source: StreamSource | null) => source?.kind === 'hls' && !source.save
 function dlTip(topic: ESTopic, link: VideoLink) {
@@ -1776,7 +2158,9 @@ function dlTip(topic: ESTopic, link: VideoLink) {
     return isAndroidApp ? 'This source streams in pieces (HLS), which the Android app cannot save' : 'This source streams in pieces (HLS): saving it needs ffmpeg. Install it, or let playhound fetch it in Library → ⋯ → Convert videos that can\'t play…, then open the post again'
   const size = chosenSize(link)
   const what = size ? `the video (${fmtSize(size)})` : 'the video'
-  return scriptsFor(topic, link).length ? `Save ${what} and its scripts, all under the video's name` : `Save ${what}`
+  if (scriptsFor(topic, link).length)
+    return `Save ${what} and its scripts, all under the video's name`
+  return noScriptHere(topic, link) ? `Save ${what}, without a script: the post's scripts are for another video in this link` : `Save ${what}`
 }
 
 /** Save the video with its scripts, all under the video's name, so the library pairs them. */
@@ -1794,6 +2178,19 @@ async function download(topic: ESTopic, link: VideoLink) {
     title,
     // With the size the host gave, so the download says how big it is from the start.
     source: { ...source, size: chosenSize(link) },
+    // The link itself, for the backend to ask again by itself (after a restart, say).
+    link: { url: link.originalUrl, itemTitle: link.items[link.item]?.title, sourceLabel: source.label, height: source.height, item: link.item },
+    // For a resume once the proxy's address for it has expired (it keeps one a few
+    // hours): the link asked for again, and the same video and quality picked.
+    refreshSource: async () => {
+      const itemTitle = link.items[link.item]?.title
+      const r = await resolveStream(link.originalUrl)
+      const item = r.items.find(it => it.title === itemTitle) ?? r.items[link.item]
+      const fresh = item?.sources.find(s => s.label === source.label && s.height === source.height) ?? item?.sources[0]
+      if (!fresh)
+        throw new Error('The link no longer has this video')
+      return { ...fresh, size: chosenSize(link) }
+    },
     scripts: chosen.map(c => ({ filename: c.entry.filename, base: c.base, suffix: c.suffix })),
     fetchScripts: async () => {
       const files = await fetchScriptsInOrder(chosen.map(c => c.entry))
@@ -1809,6 +2206,17 @@ async function download(topic: ESTopic, link: VideoLink) {
     topicImage: topic.image_url ?? undefined,
     // Here and after a retry from the Downloads list, where the job stays listed until cleared.
     onEnd: (job) => {
+      // There already (same name and size): nothing was fetched.
+      if (job.phase === 'done' && job.had) {
+        const added = job.had.scripts ? ` · ${job.had.scripts} script${job.had.scripts === 1 ? '' : 's'} added beside it` : ''
+        toast.success('Already downloaded', {
+          detail: `${job.had.where}${added}`,
+          icon: 'i-carbon-checkmark',
+          key: `es-dl-${key}`,
+          action: { label: 'Download anyway', run: () => void downloadAnyway(key) },
+        })
+        return
+      }
       if (job.phase === 'done') {
         countMoment('download')
         toast.success(chosen.length ? `Saved with ${chosen.length} script${chosen.length === 1 ? '' : 's'}` : 'Saved', {
@@ -1880,7 +2288,7 @@ onBeforeUnmount(() => {
             EroScripts
           </h1>
           <p v-if="!compact" class="text-[12.5px] text-fg-muted mt-0.5">
-            Free scripts from discuss.eroscripts.com, fetched {{ isAndroidApp ? 'by the app' : 'through the local proxy' }}.
+            {{ sourceLine }}
           </p>
         </div>
         <div class="flex shrink-0 gap-1.5 items-center">
@@ -1952,6 +2360,15 @@ onBeforeUnmount(() => {
             Clear filters
           </UiButton>
           <div v-if="!compact" class="flex-1" />
+          <UiSelect
+            v-if="!compact && viewMode === 'grid'"
+            v-model="perRow"
+            v-tip="'Posts per row in the grid'"
+            size="md"
+            :options="PER_ROW_OPTIONS"
+            aria-label="Posts per row"
+            data-testid="es-per-row"
+          />
           <UiSegmented
             v-if="!compact"
             v-model="viewMode"
@@ -2081,6 +2498,9 @@ onBeforeUnmount(() => {
                     <UiButton v-if="!signedIn || needsSession" size="xs" icon="i-carbon-key" @click="openCookie">
                       {{ signedIn ? 'Sign in again' : 'Sign in' }}
                     </UiButton>
+                    <UiButton v-if="routesHint" size="xs" variant="ghost" icon="i-carbon-network-3" @click="openNetworkSettings">
+                      Network settings
+                    </UiButton>
                     <UiButton size="xs" variant="ghost" @click="reload">
                       Retry
                     </UiButton>
@@ -2090,8 +2510,19 @@ onBeforeUnmount(() => {
               </div>
             </Transition>
 
+            <!-- What the list is waiting for: said from the start, with Cancel and Retry once slow -->
+            <EroScriptsWaiting
+              v-if="listWait && !listWait.paging"
+              :label="listWait.label"
+              :since="listWait.since"
+              :route="forumRoute"
+              class="mb-4"
+              @cancel="listWait.cancel()"
+              @retry="listWait.retry()"
+            />
+
             <!-- First load -->
-            <div v-if="busy && !items.length" :class="viewMode === 'grid' ? 'es-grid' : 'flex flex-col gap-2'">
+            <div v-if="busy && !items.length" :class="viewMode === 'grid' ? 'es-grid' : 'flex flex-col gap-2'" :style="viewMode === 'grid' ? gridStyle : undefined">
               <template v-for="i in 12" :key="i">
                 <div v-if="viewMode === 'grid'" class="flex flex-col gap-2">
                   <div class="skeleton rounded-[var(--radius-lg)] aspect-video" />
@@ -2163,7 +2594,7 @@ onBeforeUnmount(() => {
             </UiEmpty>
 
             <!-- Grid -->
-            <div v-else-if="viewMode === 'grid'" class="es-grid">
+            <div v-else-if="viewMode === 'grid'" class="es-grid" :style="gridStyle" data-testid="es-grid">
               <button
                 v-for="t in items"
                 :key="t.id"
@@ -2396,7 +2827,16 @@ onBeforeUnmount(() => {
 
             <!-- Paging -->
             <div v-if="(creator || searching || sort !== 'saved') && listed.length" ref="sentinel" class="py-6 flex justify-center">
-              <UiSpinner v-if="busy" :size="18" class="text-accent-300" />
+              <EroScriptsWaiting
+                v-if="listWait?.paging"
+                compact
+                :label="listWait.label"
+                :since="listWait.since"
+                :route="forumRoute"
+                @cancel="listWait.cancel()"
+                @retry="listWait.retry()"
+              />
+              <UiSpinner v-else-if="busy" :size="18" class="text-accent-300" />
               <UiButton v-else-if="canLoadMore" variant="ghost" @click="loadMore">
                 Load more
               </UiButton>
@@ -2487,8 +2927,15 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <!-- Loading the post -->
-              <div v-if="openTopic.loading || (openTopic.funscriptUrls === undefined && !openTopic.failed)" class="flex flex-col gap-2">
+              <!-- Loading the post: said from the start, with Cancel and Retry once slow -->
+              <div v-if="openTopic.loading" class="flex flex-col gap-2">
+                <EroScriptsWaiting
+                  label="Loading the post…"
+                  :since="openTopic.loadingSince ?? 0"
+                  :route="openTopic.route ?? forumRoute"
+                  @cancel="cancelDetail(openTopic)"
+                  @retry="loadDetail(openTopic, { force: true })"
+                />
                 <div class="skeleton rounded-[var(--radius-md)] h-10" />
                 <div class="skeleton rounded-[var(--radius-md)] h-20" />
                 <div class="skeleton rounded-[var(--radius-md)] h-9" />
@@ -2496,9 +2943,12 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- The post did not load -->
-              <UiEmpty v-else-if="openTopic.funscriptUrls === undefined" size="sm" icon="i-carbon-warning-alt" title="Could not load this post" :description="openTopic.failed">
-                <UiButton size="sm" icon="i-carbon-renew" @click="loadDetail(openTopic)">
+              <UiEmpty v-else-if="openTopic.funscriptUrls === undefined" size="sm" icon="i-carbon-warning-alt" title="Could not load this post" :description="openTopic.failed ?? 'The post has not loaded.'">
+                <UiButton size="sm" icon="i-carbon-renew" @click="loadDetail(openTopic, { force: true })">
                   Retry
+                </UiButton>
+                <UiButton v-if="routesHint" size="sm" variant="ghost" icon="i-carbon-network-3" @click="openNetworkSettings">
+                  Network settings
                 </UiButton>
                 <UiButton size="sm" variant="ghost" icon-right="i-carbon-launch" @click="openExternal(postUrl(openTopic))">
                   Open the post
@@ -2554,9 +3004,16 @@ onBeforeUnmount(() => {
                           <span :class="vl.host.icon" class="text-[16px]" />
                         </div>
                         <div class="flex flex-1 flex-col min-w-0">
-                          <span class="text-[12.5px] text-fg font-medium truncate">{{ vl.title || vl.host.label }}</span>
-                          <span v-if="vl.title || vl.items.length > 1 || vl.from || chosenSize(vl)" class="text-[11px] text-fg-faint truncate">
-                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-else-if="chosenSize(vl)"> · <span class="num" data-testid="es-link-size">{{ fmtSize(chosenSize(vl)!) }}</span></template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template>
+                          <span class="flex gap-1.5 min-w-0 items-center">
+                            <span class="text-[12.5px] text-fg font-medium truncate">{{ vl.title || vl.host.label }}</span>
+                            <UiBadge v-if="quotasByLabel.get(vl.host.label)" v-tip="quotaTip(quotasByLabel.get(vl.host.label)!)" tone="warn" size="xs" data-testid="es-link-quota">{{ vl.host.label }} quota</UiBadge>
+                          </span>
+                          <span v-if="vl.title || vl.items.length > 1 || vl.from || chosenSize(vl) || routeWorthShowing(vl.route)" class="text-[11px] text-fg-faint truncate">
+                            {{ vl.host.label }}<template v-if="vl.items.length > 1"> · {{ vl.items.length }} videos</template><template v-else-if="chosenSize(vl)"> · <span class="num" data-testid="es-link-size">{{ fmtSize(chosenSize(vl)!) }}</span></template><template v-if="vl.from"> · {{ vl.from.user }}, reply #{{ vl.from.post }}</template><template v-if="routeWorthShowing(vl.route)"> · via {{ routeLabel(vl.route) }}</template>
+                          </span>
+                          <span v-if="vl.state === 'ready' && noScriptHere(openTopic, vl)" class="text-[11px] text-warn flex flex-wrap gap-x-1.5 items-center" data-testid="es-link-no-script">
+                            No script of the post's for this video: its name is not like the scripts'.
+                            <button type="button" class="focusable underline" @click="vl.forceScripts = true">Use the post's script</button>
                           </span>
                         </div>
                         <UiBadge v-if="vl.state === 'ready'" tone="ok" size="xs" dot>
@@ -2568,12 +3025,12 @@ onBeforeUnmount(() => {
                         <UiBadge v-else-if="vl.state === 'needs-ytdlp'" size="xs" icon="i-carbon-download">
                           Needs yt-dlp
                         </UiBadge>
-                        <UiBadge v-else-if="vl.state === 'error'" tone="danger" size="xs">
-                          Failed
+                        <UiBadge v-else-if="vl.state === 'error'" :tone="FAILURE_BADGES[vl.failure ?? 'error'].tone" size="xs" :data-failure="vl.failure ?? 'error'">
+                          {{ FAILURE_BADGES[vl.failure ?? 'error'].text }}
                         </UiBadge>
                       </div>
-                      <p v-if="vl.state === 'error'" class="text-[11.5px] text-danger px-2.5 pb-2 -mt-1">
-                        {{ vl.error }}
+                      <p v-if="vl.state === 'error'" class="text-[11.5px] px-2.5 pb-2 -mt-1" :class="FAILURE_BADGES[vl.failure ?? 'error'].tone === 'warn' ? 'text-warn' : 'text-danger'">
+                        {{ linkErrorText(vl) }}
                       </p>
                       <p v-else-if="vl.state === 'needs-ytdlp'" class="hint px-2.5 pb-2 -mt-1">
                         {{ vl.host.label }} streams through yt-dlp, a free open-source downloader. playhound can fetch the official release (about 20 MB) and keep it up to date.
@@ -2655,8 +3112,13 @@ onBeforeUnmount(() => {
                       <!-- Saving -->
                       <div v-if="dlJob(vl) && dlJob(vl)!.phase !== 'done'" class="px-2.5 py-2 border-t border-edge flex flex-col gap-1.5">
                         <div class="text-[11.5px] flex gap-2 items-center">
-                          <span class="flex-1 truncate" :class="dlJob(vl)!.phase === 'error' ? 'text-danger' : 'text-fg-muted'">
-                            <template v-if="dlJob(vl)!.phase === 'scripts'">Fetching the scripts…</template>
+                          <span class="flex-1 truncate" :class="dlJob(vl)!.phase === 'error' ? 'text-danger' : dlJob(vl)!.waitUntil ? 'text-warn' : 'text-fg-muted'" data-testid="es-saving-text">
+                            <template v-if="dlJob(vl)!.phase === 'queued' && dlJob(vl)!.waitUntil">
+                              <UiBadge tone="warn" size="xs" class="mr-1">{{ dlJob(vl)!.waitFor ?? vl.host.label }} quota</UiBadge>Waiting for the quota: tries again at {{ new Date(dlJob(vl)!.waitUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}
+                            </template>
+                            <template v-else-if="dlJob(vl)!.phase === 'queued'">Waiting its turn on the Downloads page<template v-if="dlJob(vl)!.queuePosition"> · {{ dlJob(vl)!.queuePosition }} in line</template></template>
+                            <template v-else-if="dlJob(vl)!.phase === 'paused'">Paused<template v-if="dlJob(vl)!.received"> at <span class="num">{{ fmtSize(dlJob(vl)!.received) }}</span></template>: Resume goes on from there</template>
+                            <template v-else-if="dlJob(vl)!.phase === 'scripts'">Fetching the scripts…</template>
                             <template v-else-if="dlJob(vl)!.packaging">
                               Putting the stream together · <span class="num">{{ fmtSize(dlJob(vl)!.received) }}</span>
                             </template>
@@ -2669,7 +3131,11 @@ onBeforeUnmount(() => {
                             Cancel
                           </UiButton>
                           <template v-else>
-                            <UiButton size="xs" variant="ghost" icon="i-carbon-renew" @click="retryDownload(dlKey(vl))">
+                            <!-- Paused, or failed with what came kept: go on from there; else start it again. -->
+                            <UiButton v-if="dlJob(vl)!.phase === 'paused' || dlJob(vl)!.resumable" size="xs" variant="ghost" icon="i-carbon-play" @click="resumeDownload(dlKey(vl))">
+                              Resume
+                            </UiButton>
+                            <UiButton v-else size="xs" variant="ghost" icon="i-carbon-renew" @click="retryDownload(dlKey(vl))">
                               Retry
                             </UiButton>
                             <UiIconButton icon="i-carbon-close" label="Dismiss" size="xs" @click="dismissDownload(dlKey(vl))" />

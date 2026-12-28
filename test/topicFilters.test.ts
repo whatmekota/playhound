@@ -1,6 +1,6 @@
 import type { TopicRecord } from '~/lib/topicIndex'
 import { describe, expect, it } from 'vitest'
-import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, minutesToSeconds, noFilters, parseFilters, secondsToMinutes, toggleValue, uncheckedCount } from '~/lib/topicFilters'
+import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, minutesToSeconds, noFilters, parseFilters, secondsToMinutes, setVideoChoice, toggleValue, uncheckedCount, videoChoice } from '~/lib/topicFilters'
 
 const scored = (value: string | number, confidence = 0.9) => ({ value, confidence })
 function rec(id: number, o: Partial<TopicRecord> & { axes?: string, format?: string, duration?: number } = {}): TopicRecord {
@@ -179,6 +179,43 @@ describe('a hidden topic that is saved', () => {
   })
 })
 
+describe('several videos', () => {
+  const base = { axes: scored('unknown'), format: scored('unknown'), duration: scored('unknown') }
+  const list = [
+    // Counted on opening the post: its links' videos.
+    rec(1, { props: { ...base, videoCount: { value: 4 }, streamable: { value: 'yes', links: 1 } } }),
+    rec(2, { props: { ...base, videoCount: { value: 1 } } }),
+    // Only checked from the list: its distinct streamable links.
+    rec(3, { props: { ...base, streamable: { value: 'yes', links: 2 } } }),
+    rec(4, { props: { ...base, streamable: { value: 'yes', links: 1 } } }),
+    rec(5, { props: { ...base, streamable: { value: 'no', links: 0 } } }),
+    // Checked before links were counted, or never: can't be told yet.
+    rec(6, { props: { ...base, streamable: { value: 'yes' } } }),
+    rec(7, { firstPostId: 70 }),
+  ]
+
+  it('keeps the posts with more than one video, the count from opening it over the links counted from the list', () => {
+    expect(ids(filterTopics(list, pick({ multiOnly: true, includeUnchecked: false })))).toEqual([1, 3])
+    expect(ids(filterTopics(list, pick({ multiOnly: true })))).toEqual([1, 3, 6, 7])
+    expect(uncheckedCount(list, pick({ multiOnly: true }))).toBe(2)
+  })
+
+  it('asks a check of the posts whose links were never counted, even ones checked before', () => {
+    expect(ids(checkableTopics([rec(6, { firstPostId: 60, props: { ...base, streamable: { value: 'yes' } } }), rec(7, { firstPostId: 70 })], pick({ multiOnly: true })))).toEqual([6, 7])
+  })
+
+  it('is one choice of the Video filter, cleared with it, and stored on its own', () => {
+    expect(videoChoice(pick({ multiOnly: true }))).toBe('multi')
+    expect(setVideoChoice(noFilters(), 'multi')).toMatchObject({ multiOnly: true, streamableOnly: false, scriptOnly: false })
+    expect(setVideoChoice(pick({ multiOnly: true }), 'scripts')).toMatchObject({ multiOnly: false, scriptOnly: true })
+    expect(activeFields(pick({ multiOnly: true }))).toEqual(['streamable'])
+    expect(clearField(pick({ multiOnly: true }), 'streamable')).toMatchObject({ multiOnly: false })
+    expect(parseFilters({ multiOnly: true })).toMatchObject({ multiOnly: true })
+    expect(parseFilters({ multiOnly: true, scriptOnly: true })).toMatchObject({ multiOnly: false, scriptOnly: true })
+    expect(parseFilters({})).toMatchObject({ multiOnly: false })
+  })
+})
+
 describe('streamable only and new', () => {
   const stream = (value: 'yes' | 'no') => ({ props: { axes: scored('unknown'), format: scored('unknown'), duration: scored('unknown'), streamable: { value } } })
   const list = [rec(1, stream('yes')), rec(2, stream('no')), rec(3), rec(4, { ...stream('yes'), hidden: true })]
@@ -213,6 +250,26 @@ describe('streamable only and new', () => {
     expect(emptyReason([rec(1, { firstPostId: 10 })], f)).toBe('None of the 1 listed topic has been checked yet. Press Check 1 topic.')
   })
 
+  it('script only keeps the posts with no streamable video, and is never on with streamable only', () => {
+    expect(ids(filterTopics(list, pick({ scriptOnly: true, includeUnchecked: false })))).toEqual([2])
+    // Unchecked posts come along by default, as for streamable only.
+    expect(ids(filterTopics(list, pick({ scriptOnly: true })))).toEqual([2, 3])
+    expect(activeFields(pick({ scriptOnly: true }))).toEqual(['streamable'])
+    expect(clearField(pick({ scriptOnly: true }), 'streamable')).toMatchObject({ scriptOnly: false, streamableOnly: false })
+    expect(videoChoice(pick({ scriptOnly: true }))).toBe('scripts')
+    expect(setVideoChoice(pick({ scriptOnly: true }), 'streamable')).toMatchObject({ streamableOnly: true, scriptOnly: false })
+    expect(setVideoChoice(pick({ streamableOnly: true }), 'scripts')).toMatchObject({ streamableOnly: false, scriptOnly: true })
+    expect(setVideoChoice(pick({ streamableOnly: true }), 'any')).toMatchObject({ streamableOnly: false, scriptOnly: false })
+    // A stored selection with both keeps the older one.
+    expect(parseFilters({ streamableOnly: true, scriptOnly: true })).toMatchObject({ streamableOnly: true, scriptOnly: false })
+    expect(parseFilters({ scriptOnly: true })).toMatchObject({ scriptOnly: true })
+  })
+
+  it('script only with nothing checked yet says what to press', () => {
+    const topics = [rec(1, { firstPostId: 10 }), rec(2, { firstPostId: 20 })]
+    expect(emptyReason(topics, pick({ scriptOnly: true, includeUnchecked: false }))).toBe('None of the 2 listed topics have been checked yet. Press Check 2 topics.')
+  })
+
   it('new shows only unseen topics created since the last visit', () => {
     const fresh = '2026-11-20T10:00:00Z'
     const old = '2026-10-01T10:00:00Z'
@@ -230,6 +287,6 @@ describe('streamable only and new', () => {
     expect(activeFields(f)).toEqual([])
     const topics = [rec(1, { created: '2026-11-20T10:00:00Z' }), rec(2, { seenAt: 5 })]
     expect(ids(filterTopics(topics, f, SINCE))).toEqual([1, 2])
-    expect(parseFilters({ tags: ['x'] })).toMatchObject({ onlyNew: false, streamableOnly: false, includeUnchecked: true })
+    expect(parseFilters({ tags: ['x'] })).toMatchObject({ onlyNew: false, streamableOnly: false, scriptOnly: false, includeUnchecked: true })
   })
 })

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useLikes } from '~/composables/useLikes'
 import { desktop } from '~/lib/browserApi'
 import { forumReadGate, isForumReadPath } from '~/lib/forumReadGate'
+import { backgroundLane, deadline, FORUM_READ_TIMEOUT_MS, ForumTimeoutError, routeOf } from '~/lib/forumRequests'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
 
@@ -128,11 +129,53 @@ async function transport(url: string, headers: Record<string, string>, init: { m
   return fetch(url, { headers, ...init, redirect: init.method && init.method !== 'GET' ? 'manual' : 'follow' })
 }
 
-/** A request for the local proxy; a forum read waits out the app's rate-limit pause (forumReadGate.ts). */
-export async function forumViaProxy(url: string, headers: Record<string, string>, init: { method?: string, body?: string, signal?: AbortSignal } = {}): Promise<Response> {
-  const send = () => transport(url, headers, init)
+/**
+ * Which way the proxy reached the forum last (its X-ES-Route: `direct`, a proxy, or null when
+ * it does not say). The EroScripts view shows it when it is not the plain way.
+ */
+export const forumRoute = ref<string | null>(null)
+
+export interface ForumRequestInit {
+  method?: string
+  body?: string
+  /** Stops it (a newer search, Cancel): it then rejects with an AbortError. */
+  signal?: AbortSignal
+  /** How long it may take before it is aborted and rejects with a ForumTimeoutError; FORUM_READ_TIMEOUT_MS by default. */
+  timeoutMs?: number
+  /**
+   * Nobody is waiting on it on screen (replies, tag suggestions, the streamable check, older
+   * pages for the index): it waits for a place in the background lane, so it never takes the
+   * connections the open post or a search needs. Its clock starts once it has a place.
+   */
+  background?: boolean
+}
+
+/**
+ * A request for the local proxy; a forum read waits out the app's rate-limit pause
+ * (forumReadGate.ts). Never waits for good: past its deadline it is aborted, which frees the
+ * connection it held, and rejects with a ForumTimeoutError (lib/forumRequests.ts says why that
+ * matters). The deadline is left running after the answer starts, so a body that stops coming
+ * is cut off too.
+ */
+export function forumViaProxy(url: string, headers: Record<string, string>, init: ForumRequestInit = {}): Promise<Response> {
   const forumRead = (init.method ?? 'GET') === 'GET' && url.startsWith(FORUM_PROXY) && isForumReadPath(url.slice(FORUM_PROXY.length))
-  return forumRead ? forumReadGate.read(send) : send()
+  const ms = init.timeoutMs ?? FORUM_READ_TIMEOUT_MS
+  const attempt = async () => {
+    const d = deadline(ms, init.signal)
+    const send = () => transport(url, headers, { method: init.method, body: init.body, signal: d.signal })
+    try {
+      const res = await (forumRead ? forumReadGate.read(send) : send())
+      const route = url.startsWith(FORUM_PROXY) ? routeOf(res) : null
+      if (route)
+        forumRoute.value = route
+      return res
+    }
+    catch (e) {
+      d.clear()
+      throw d.timedOut() ? new ForumTimeoutError(ms) : e
+    }
+  }
+  return init.background ? backgroundLane.run(attempt, init.signal) : attempt()
 }
 
 async function sendWrite(method: string, path: string, init: { headers: Record<string, string>, body?: string }): Promise<Response> {
@@ -142,7 +185,7 @@ async function sendWrite(method: string, path: string, init: { headers: Record<s
 /** A forum write (likes, bookmarks) in whichever transport is in use. */
 export const forumSend: ForumSend = sendWrite
 
-/** One forum read as the user, as JSON or not: the raw response, so a 429 or a 404 can be told apart. */
+/** One forum read as the user, as JSON or not: the raw response, so a 429 or a 404 can be told apart. Gives up after FORUM_READ_TIMEOUT_MS. */
 export async function forumRead(path: string, signal?: AbortSignal): Promise<Response> {
   await forumSessionReady()
   return forumViaProxy(`${FORUM_PROXY}${path}`, { Accept: 'application/json', ...forumCookieHeader.value }, { signal })

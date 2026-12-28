@@ -12,17 +12,20 @@
  * open one sends it.
  *
  * A link that was up and drops is tried again by itself, after 1, 2, 4, 8 and
- * then every 15 seconds, until it comes back or the user disconnects. A
- * first connection that fails is reported instead, since the address is
- * usually wrong.
+ * then every 15 seconds (every 30 once it has stayed away a few minutes),
+ * until it comes back or the user disconnects. A first connection that fails
+ * is reported instead, since the address is usually wrong; except at
+ * startup, when the link used last is reconnected (useDeviceMemory.ts) with
+ * `persistent`: that address worked, and the device may simply not be on yet.
  */
 
 import type { NetPresetId, NetProtocol, NetTarget } from '~/lib/tcodeNet'
 import { useLocalStorage } from '@vueuse/core'
 import { effectScope, ref, shallowRef } from 'vue'
 import { desktop } from '~/lib/browserApi'
+import { keepTryingDelay } from '~/lib/deviceMemory'
 import { KEYS } from '~/lib/persist'
-import { describeTarget, isRestimTarget, mixedContentBlocked, OPEN_TIMEOUT_MS, parseAddress, presetById, RESTIM_STOP_URL, retryDelay, toNetMessages, wsUrl } from '~/lib/tcodeNet'
+import { describeTarget, isRestimTarget, mixedContentBlocked, OPEN_TIMEOUT_MS, parseAddress, presetById, RESTIM_STOP_URL, toNetMessages, wsUrl } from '~/lib/tcodeNet'
 import { useDeviceStore } from '~/stores/deviceStore'
 
 export type TcodeLink = 'usb' | 'network'
@@ -74,6 +77,8 @@ let gen = 0
 let wanted = false
 /** It has been up since the user connected: a failure now is a drop, not a wrong address. */
 let wasUp = false
+/** Keep trying even before it has been up (the startup reconnect of an address that worked before). */
+let persistent = false
 /** This link set deviceStore.netUp, so it is the one to clear it. */
 let holding = false
 let store: ReturnType<typeof useDeviceStore> | null = null
@@ -160,10 +165,10 @@ function down(message: string) {
   release()
   if (store)
     store.connectionError = message
-  if (wanted && wasUp) {
+  if (wanted && (wasUp || persistent)) {
     status.value = 'reconnecting'
     error.value = message
-    const wait = retryDelay(attempt.value, Math.random())
+    const wait = keepTryingDelay(attempt.value, Math.random())
     attempt.value++
     retryAt.value = performance.now() + wait
     retryTimer = setTimeout(() => void open(), wait)
@@ -288,10 +293,21 @@ export function netIsRestim(): boolean {
   return status.value === 'connected' && !!t && isRestimTarget(t)
 }
 
+/** While reconnecting: make the next attempt now rather than wait for it. */
+export function netRetryNow() {
+  if (status.value !== 'reconnecting' || !retryTimer)
+    return
+  clearTimeout(retryTimer)
+  retryTimer = null
+  retryAt.value = performance.now()
+  void open()
+}
+
 /** Close the network link, if any, without retrying. */
 export function netDisconnect() {
   wanted = false
   wasUp = false
+  persistent = false
   gen++
   clearTimers()
   closeSockets()
@@ -320,7 +336,12 @@ export function useTCodeNet() {
     return { target: t }
   }
 
-  async function connect() {
+  /**
+   * Connect to the address in the settings. With `persistent` (the startup
+   * reconnect), a first attempt that fails is tried again like a drop rather
+   * than reported. False when the address itself is not usable.
+   */
+  async function connect(opts: { persistent?: boolean } = {}) {
     const c = check()
     if (c.error !== undefined) {
       error.value = c.error
@@ -332,6 +353,7 @@ export function useTCodeNet() {
     reply.value = null
     wanted = true
     wasUp = false
+    persistent = !!opts.persistent
     await open()
     return true
   }
@@ -359,6 +381,7 @@ export function useTCodeNet() {
     udpAvailable,
     check,
     connect,
+    retryNow: netRetryNow,
     disconnect: netDisconnect,
     applyPreset,
   }

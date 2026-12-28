@@ -12,3 +12,17 @@ if (dom) {
     })
   }
 }
+
+// The tests never reach a playhound running on this computer: its local
+// backend (7071) forwards what it doesn't know to the forum with the user's
+// session, and keeps their real downloads. To a test the backend is simply
+// not there, as on a machine without the app; a test that wants answers
+// stubs fetch itself (vi.stubGlobal), which replaces this.
+const liveFetch = globalThis.fetch
+if (liveFetch) {
+  const LIVE_APP = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(?:7071|6969)(?:\/|$)/i
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return LIVE_APP.test(url) ? Promise.reject(new TypeError('fetch failed')) : liveFetch(input, init)
+  }) as typeof fetch
+}

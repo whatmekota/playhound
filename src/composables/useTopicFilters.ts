@@ -1,5 +1,5 @@
 import type { ComputedRef } from 'vue'
-import type { Facet, FilterField, PickField, Status } from '~/lib/topicFilters'
+import type { Facet, FilterField, PickField, Status, VideoChoice } from '~/lib/topicFilters'
 import type { TopicRecord } from '~/lib/topicIndex'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, shallowRef } from 'vue'
@@ -8,7 +8,7 @@ import { isSaved } from '~/composables/useSavedPosts'
 import { withDownloaded } from '~/lib/downloaded'
 import { topicDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
-import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, noFilters, parseFilters, PICK_FIELDS, toggleValue, uncheckedCount } from '~/lib/topicFilters'
+import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, noFilters, parseFilters, PICK_FIELDS, setVideoChoice, toggleValue, uncheckedCount } from '~/lib/topicFilters'
 import { markSeen, topicRecord } from '~/lib/topicIndex'
 
 /**
@@ -141,7 +141,11 @@ export function useTopicFilters<T extends { id: number }>(items: () => readonly 
     setDuration: (min: number | null, max: number | null) => set({ ...filters.value, minDuration: min, maxDuration: max }),
     setUnknown: (k: 'axes' | 'formats' | 'duration', on: boolean) => set({ ...filters.value, includeUnknown: { ...filters.value.includeUnknown, [k]: on } }),
     setNew: (on: boolean) => set({ ...filters.value, onlyNew: on }),
-    setStreamableOnly: (on: boolean) => set({ ...filters.value, streamableOnly: on }),
+    setStreamableOnly: (on: boolean) => set(setVideoChoice(filters.value, on ? 'streamable' : filters.value.scriptOnly ? 'scripts' : filters.value.multiOnly ? 'multi' : 'any')),
+    /** Only script posts with no streamable video; switches "streamable only" off. */
+    setScriptOnly: (on: boolean) => set(setVideoChoice(filters.value, on ? 'scripts' : filters.value.streamableOnly ? 'streamable' : filters.value.multiOnly ? 'multi' : 'any')),
+    /** Any post, only those with a streamable video, or only scripts: the Video filter in one go. */
+    setVideo: (choice: VideoChoice) => set(setVideoChoice(filters.value, choice)),
     setIncludeUnchecked: (on: boolean) => set({ ...filters.value, includeUnchecked: on }),
     clearField: (k: FilterField) => set(clearField(filters.value, k)),
     clear: () => set(noFilters()),

@@ -32,6 +32,23 @@ export function useSerialPort() {
     }
   }
 
+  /**
+   * Open a port the browser already lets this page use (one from
+   * navigator.serial.getPorts()), with no picker: the startup reconnect, and
+   * a cable plugged back in. Says nothing; the caller does.
+   */
+  async function connectPort(selectedPort: SerialPort, baudRate = 115200) {
+    connecting.value = true
+    store.connectionError = null
+    try {
+      await connect(selectedPort, baudRate)
+    }
+    finally {
+      connecting.value = false
+    }
+    return store.serialUp
+  }
+
   async function connect(selectedPort: SerialPort, baudRate = 115200) {
     try {
       await disconnect()
@@ -124,5 +141,18 @@ export function useSerialPort() {
     // Don't auto-disconnect — keep connection across component remounts
   })
 
-  return { requestAndConnect, disconnect, write, connecting }
+  /** The open port's USB ids, when the browser gives them (remembered to find it again). */
+  function portInfo(): { usbVendorId?: number, usbProductId?: number } | null {
+    try {
+      return (port as any)?.getInfo?.() ?? null
+    }
+    catch {
+      return null
+    }
+  }
+
+  /** Whether `p` is the port open now. */
+  const isOpen = (p: SerialPort) => port === p
+
+  return { requestAndConnect, connectPort, disconnect, write, connecting, portInfo, isOpen }
 }

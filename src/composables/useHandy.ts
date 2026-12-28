@@ -751,6 +751,20 @@ export function useHandy() {
 
   /** Pick a Handy and connect over Bluetooth. Must come from a click. */
   async function connectBle() {
+    // Straight from the click: the chooser needs it.
+    return connectBleWith(pickHandy)
+  }
+
+  /**
+   * Connect over Bluetooth to a Handy the browser already lets this page use
+   * (one from navigator.bluetooth.getDevices()), with no chooser: the startup
+   * reconnect of the Handy used last.
+   */
+  async function connectBleDevice(known: BluetoothDevice) {
+    return connectBleWith(async () => known)
+  }
+
+  async function connectBleWith(pick: () => Promise<BluetoothDevice>) {
     if (!bluetoothSupported) {
       error.value = isAndroidApp ? MISSING.bluetooth : 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app, or connect over WiFi.'
       return
@@ -758,8 +772,7 @@ export function useHandy() {
     const seq = ++bleSeq
     state.value = 'connecting'
     try {
-      // Straight from the click: the chooser needs it.
-      const device = await pickHandy()
+      const device = await pick()
       if (seq !== bleSeq)
         return
       bleDevice = device
@@ -966,6 +979,11 @@ export function useHandy() {
     script,
     playing,
     connect,
+    connectBleDevice,
+    /** The Bluetooth Handy in use, to find it again next time (its id is stable for this browser profile). */
+    bleDeviceInfo: () => (bleDevice ? { id: bleDevice.id, name: bleDevice.name ?? undefined } : null),
+    /** Over WiFi it can connect without a click: there is a connection key and an application ID. */
+    canConnectWifi: () => !!connectionKey.value.trim() && !!appId.value,
     disconnect,
     follow,
     followPath,

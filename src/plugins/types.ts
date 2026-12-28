@@ -233,7 +233,7 @@ export interface FloatingDef {
 export type StageView
   = | 'player' | 'library' | 'playlists' | 'clips'
     | 'wall' | 'slideshow'
-    | 'eroscripts' | 'organizer' | 'stats'
+    | 'eroscripts' | 'downloads' | 'organizer' | 'stats'
     | `plugin:${string}`
 
 export interface PlayerSnapshot {

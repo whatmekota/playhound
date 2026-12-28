@@ -31,7 +31,7 @@ const RULES: Rule[] = [
   { id: 'iwara', label: 'Iwara', icon: 'i-carbon-video', ytdlp: false, host: /(?:^|\.)iwara\.tv$/, path: /^\/videos?\/\w/ },
   { id: 'rule34video', label: 'Rule34Video', icon: 'i-carbon-video', ytdlp: false, host: /(?:^|\.)rule34video\.com$/, path: /^\/videos?\/\d/ },
   { id: 'pmvhaven', label: 'PMVHaven', icon: 'i-carbon-music', ytdlp: false, host: /(?:^|\.)pmvhaven\.com$/, path: /^\/video\/\S/ },
-  { id: 'mega', label: 'MEGA', icon: 'i-carbon-cloud', ytdlp: false, host: /(?:^|\.)mega\.(?:nz|io)$/, path: /^\/(?:file|folder|#!|#F!)|^\/$/ },
+  { id: 'mega', label: 'MEGA', icon: 'i-carbon-cloud', ytdlp: false, host: /(?:^|\.)mega\.(?:nz|io|co\.nz)$/, path: /^\/(?:file|folder|embed|#!|#F!)|^\/$/ },
   // Audio: a scripted track plays like a video with no picture, and downloads as .m4a.
   { id: 'soundgasm', label: 'Soundgasm', icon: 'i-carbon-music', ytdlp: false, host: /(?:^|\.)soundgasm\.net$/, path: /^\/u\/[^/]+\/[^/]+/ },
   { id: 'twitter', label: 'X', icon: 'i-carbon-logo-x', ytdlp: true, host: /(?:^|\.)(?:x|twitter)\.com$/, path: /\/status\/\d/ },

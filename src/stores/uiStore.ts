@@ -93,8 +93,20 @@ export const useUiStore = defineStore('ui', () => {
   const setupOpen = ref(false)
   /** "Play a link…": paste a link to stream. */
   const playLinkOpen = ref(false)
-  /** The Downloads list: downloads from posts, running, failed and finished. */
-  const downloadsOpen = ref(false)
+  /**
+   * The Downloads page is up. A page now, not a dialog: opening it opens its
+   * view, closing it goes back to the one before. Kept as a flag for the
+   * places that open it (a failed download's message, the palette).
+   */
+  const downloadsOpen = computed({
+    get: () => view.value === 'downloads',
+    set: (open: boolean) => {
+      if (open)
+        openView('downloads')
+      else if (view.value === 'downloads')
+        openView(previousView.value === 'downloads' ? 'library' : previousView.value)
+    },
+  })
   /** "Share card…": the dialog is open for this. */
   const shareCard = shallowRef<ShareCardTarget | null>(null)
   /** A file is being dragged over the window. */

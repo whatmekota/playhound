@@ -6,7 +6,7 @@ import UiField from '~/components/ui/UiField.vue'
 import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import { useHideSystemBars } from '~/composables/useSystemBars'
-import { UI_SCALES, useUiScale } from '~/composables/useUiScale'
+import { appliedScale, UI_SCALE_AUTO, UI_SCALES, useUiScale } from '~/composables/useUiScale'
 import { ACCENT_PRESETS, DEFAULT_APPEARANCE } from '~/lib/appearance'
 import { LOGOS } from '~/lib/logos'
 import { isAndroidApp, MOD_KEY } from '~/lib/platform'
@@ -32,7 +32,11 @@ const THEME_NOTE: Record<ThemeId, string> = {
 }
 
 const uiScale = useUiScale()
-const SCALE_OPTIONS = UI_SCALES.map(s => ({ value: s as number, label: `${Math.round(s * 100)}%` }))
+/** Auto first (the desktop app picks for the screen), then the sizes. */
+const SCALE_OPTIONS = computed(() => [
+  { value: UI_SCALE_AUTO, label: !isAndroidApp && uiScale.scale.value === UI_SCALE_AUTO ? `Auto (${Math.round(appliedScale.value * 100)}%)` : 'Auto' },
+  ...UI_SCALES.map(s => ({ value: s as number, label: `${Math.round(s * 100)}%` })),
+])
 const hideSystemBars = useHideSystemBars()
 
 // ── Colour and shape ────────────────────────────────────────────────────────
@@ -271,7 +275,7 @@ const glass = computed<boolean>({
       :hint="isAndroidApp
         ? 'Everything larger, easier to read and to tap. On a small screen, a larger size can switch to the phone layout.'
         : uiScale.supported
-          ? `Everything larger, for a big screen far away. ${MOD_KEY} + = and ${MOD_KEY} + − change it too, ${MOD_KEY} + 0 goes back.`
+          ? `Everything larger, for a big screen far away. Auto picks for the screen: 100% where the system already scales it to about 1080p or 1440p, larger on a 4K screen at 100%. ${MOD_KEY} + = and ${MOD_KEY} + − change it too, ${MOD_KEY} + 0 goes back to Auto.`
           : `In a browser, use its own zoom: ${MOD_KEY} + = and ${MOD_KEY} + −, ${MOD_KEY} + 0 to go back. The desktop app has it here.`"
     >
       <UiSegmented v-if="uiScale.supported" v-model="uiScale.scale.value" :options="SCALE_OPTIONS" size="xs" />

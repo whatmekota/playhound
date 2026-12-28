@@ -1,7 +1,7 @@
 import { originalPoster } from './eroscripts'
 import { topicDb } from './idb'
 import { classifyPost, classifyTitle } from './scriptProps'
-import { firstStreamHost } from './streamHosts'
+import { detectStreamHost, firstStreamHost } from './streamHosts'
 
 /**
  * What the EroScripts lists the user has already opened showed.
@@ -158,13 +158,42 @@ export function setHidden(topic: any, hidden: boolean, store: TopicStore = topic
  * { value: 'yes', host } or { value: 'no' }, absent until a post was opened. No request.
  */
 export function indexPost(topic: any, text: string, store: TopicStore = topicDb, hrefs?: Iterable<string>) {
-  const host = hrefs ? firstStreamHost(hrefs) : undefined
+  const list = hrefs ? [...new Set(hrefs)] : null
+  const host = list ? firstStreamHost(list) : undefined
+  // How many video links: a post with several is one of the "Several videos" filter's (a folder counts once opened: noteVideoCount).
+  const links = list ? list.filter(h => detectStreamHost(h)).length : 0
   return touch(topic, r => ({
     props: {
       ...mergeProps(r.props, classifyPost(text) as unknown as Record<string, unknown>),
-      ...(hrefs ? { streamable: host ? { value: 'yes', host: host.id } : { value: 'no' } } : {}),
+      ...(list ? { streamable: host ? { value: 'yes', host: host.id, links } : { value: 'no', links: 0 } } : {}),
     },
   }), store)
+}
+
+/**
+ * How many videos an opened post brings, once its links resolved (a folder is all its videos, replies' links
+ * included): what the "Several videos" filter goes by from then on. Unchanged counts are not written again.
+ */
+/**
+ * How many videos the open post's links hold, once some are known and none is being asked: the "Several videos"
+ * filter goes by it. The same video posted again in a reply (a new upload of a dead one) counts once.
+ */
+export function postVideoCount(links: { state: string, items: { title: string }[], title?: string, originalUrl: string }[]): number | null {
+  if (!links.length || links.some(v => v.state === 'resolving'))
+    return null
+  const ready = links.filter(v => v.state === 'ready')
+  if (!ready.length)
+    return null
+  const seen = new Set<string>()
+  for (const v of ready) {
+    for (const it of v.items)
+      seen.add((it.title || v.title || v.originalUrl).toLowerCase().replace(/\.[a-z\d]{2,4}$/, '').replace(/[^a-z\d]+/g, ' ').trim())
+  }
+  return seen.size
+}
+
+export function noteVideoCount(topic: any, count: number, store: TopicStore = topicDb) {
+  return touch(topic, r => ((r.props.videoCount as { value?: unknown } | undefined)?.value === count ? {} : { props: { ...r.props, videoCount: { value: count } } }), store)
 }
 
 /** A record as the lists draw a topic (the forum's own field names). */

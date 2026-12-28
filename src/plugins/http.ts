@@ -109,6 +109,9 @@ export function responseOf(r: unknown): { status: number, headers: [string, stri
   }
   if (!has('content-type'))
     headers.push(['Content-Type', type])
+  // Its size said up front, as a file server does: some headset players (DeoVR) show no picture sent without one.
+  if (!has('content-length') && !has('transfer-encoding') && status >= 200 && status !== 204 && status !== 304)
+    headers.push(['Content-Length', String(body instanceof Blob ? body.size : body.byteLength)])
   return { status, headers, body }
 }
 

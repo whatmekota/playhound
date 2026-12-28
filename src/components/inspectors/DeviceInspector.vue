@@ -11,15 +11,18 @@ import CoyoteSection from '~/components/device/CoyoteSection.vue'
 import DeviceLastCommand from '~/components/device/DeviceLastCommand.vue'
 import EstimSection from '~/components/device/EstimSection.vue'
 import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue'
+import IntifaceEngineSection from '~/components/device/IntifaceEngineSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
 import OfsServerSection from '~/components/device/OfsServerSection.vue'
 import SerialLogViewer from '~/components/device/SerialLogViewer.vue'
 import TcodeNetLink from '~/components/device/TcodeNetLink.vue'
 import { isStrengthToy, outputsOf, toyName, useButtplug } from '~/composables/useButtplug'
 import { TONE_DOT as DOT, explainSerialError, TONE_TILE as TILE, useDeviceConnect } from '~/composables/useDeviceConnect'
+import { useDeviceMemory } from '~/composables/useDeviceMemory'
 import { useHandy } from '~/composables/useHandy'
 import { useHeartRate } from '~/composables/useHeartRate'
 import { useHeartSteer } from '~/composables/useHeartSteer'
+import { usesEngine } from '~/composables/useIntifaceEngine'
 import { useOfsServer } from '~/composables/useOfsServer'
 import { useSectionOpen } from '~/composables/useSectionOpen'
 import { useSettings } from '~/composables/useSettings'
@@ -30,6 +33,7 @@ import { useVibeSync } from '~/composables/useVibeSync'
 import { headphoneDelayMs, useDeviceLatency } from '~/composables/useVideoSync'
 import { isVibeChannel } from '~/lib/axisMap'
 import { webSerial } from '~/lib/browserApi'
+import { HANDY_STARTUP_TRIES } from '~/lib/deviceMemory'
 import { HANDY_OTA_URL } from '~/lib/handy'
 import { DEFAULT_REST, guardLine, MAX_LINE_DROP, REST_MAX, REST_MIN } from '~/lib/heartRate'
 import { defaultSteer, STEER_MAX, STEER_MIN, STEER_SPAN, STEER_SPEED_MAX, STEER_SPEED_MIN, steerTarget } from '~/lib/heartSteer'
@@ -135,8 +139,26 @@ const TCODE_VERSIONS = [
   { value: 'v2' as const, label: 'v2 · 000–999' },
 ]
 
-// The read loop drops `connected` when the cable is pulled; say so.
+// The read loop drops `connected` when the cable is pulled; say so (and wait for it to come back).
 conn.watchSerialLoss()
+
+// ─── The devices used last (useDeviceMemory) ─────────────────────────────────
+const memo = useDeviceMemory()
+const OFFER_ICON: Record<string, string> = {
+  'intiface': 'i-brand-intiface',
+  'tcode-net': 'i-carbon-network-3',
+  'tcode-usb': 'i-carbon-usb',
+  'handy-wifi': 'i-carbon-wifi',
+  'handy-ble': 'i-carbon-bluetooth',
+}
+/** A clock for the "trying again in 5 s" lines, ticking only while something waits to try again. */
+const clockNow = ref(performance.now())
+const waiting = computed(() => bp.reconnecting.value || !!memo.usbRetry.value || !!memo.handyStartup.value)
+useIntervalFn(() => {
+  if (waiting.value)
+    clockNow.value = performance.now()
+}, 500)
+const secondsTo = (at: number) => Math.max(0, Math.ceil((at - clockNow.value) / 1000))
 
 // ─── Buttplug ─────────────────────────────────────────────────────────────────
 const bpEnabled = computed({
@@ -784,6 +806,28 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
         </UiButton>
       </div>
 
+      <!-- Used last time, waiting on a click to come back (useDeviceMemory) -->
+      <div
+        v-for="o in memo.offers.value"
+        :key="o.kind"
+        class="px-2.5 py-2 rounded-[var(--radius-md)] bg-surface-950/60 flex gap-2.5 ring-1 ring-edge animate-fade-in items-center relative"
+        data-testid="device-offer"
+      >
+        <span :class="OFFER_ICON[o.kind]" class="text-[16px] text-accent-300 shrink-0" />
+        <div class="flex-1 min-w-0">
+          <p class="text-[12.5px] text-fg font-medium truncate">
+            {{ o.label }}
+          </p>
+          <p class="hint truncate">
+            Used last time. One click connects it again.
+          </p>
+        </div>
+        <UiButton size="sm" variant="primary" icon="i-carbon-plug" @click="memo.reconnectOffer(o.kind)">
+          Reconnect
+        </UiButton>
+        <UiIconButton icon="i-carbon-close" label="Not now" size="xs" @click="memo.dismissOffer(o.kind)" />
+      </div>
+
       <UiSegmented v-model="transport" :options="TRANSPORTS" block class="tp relative" :class="linksUp.map((up, i) => up ? `tp-up-${i + 1}` : '')" />
 
       <Transition name="t-fade" mode="out-in">
@@ -826,7 +870,26 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
           />
 
           <div
-            v-if="device.connectionError && !device.connected"
+            v-if="memo.usbRetry.value && !device.serialUp"
+            class="text-[12px] text-warn px-2.5 py-2 rounded-[var(--radius-md)] bg-warn/10 flex gap-2 ring-1 ring-warn/20 animate-fade-in"
+            data-testid="usb-retry"
+          >
+            <span class="i-carbon-renew text-[14px] mt-px shrink-0" />
+            <span class="flex-1 min-w-0 break-words">
+              Connection lost. Plug the device back in and playhound reconnects by itself.
+              Looking again{{ secondsTo(memo.usbRetry.value.retryAt) ? ` in ${secondsTo(memo.usbRetry.value.retryAt)} s` : '…' }} (attempt {{ memo.usbRetry.value.attempt }}).
+            </span>
+            <div class="flex shrink-0 flex-col gap-0.5 -my-0.5">
+              <UiButton size="xs" variant="ghost" @click="memo.retryUsbNow()">
+                Retry now
+              </UiButton>
+              <UiButton size="xs" variant="ghost" @click="memo.stopUsb()">
+                Stop
+              </UiButton>
+            </div>
+          </div>
+          <div
+            v-else-if="device.connectionError && !device.connected"
             class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
           >
             <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
@@ -868,7 +931,9 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
 
         <!-- Intiface (the Buttplug protocol) -->
         <div v-else-if="transport === 'buttplug'" key="buttplug" class="flex flex-col gap-2.5 relative">
+          <IntifaceEngineSection />
           <UiInput
+            v-if="!usesEngine"
             v-model="bpUrl"
             icon="i-carbon-network-3"
             :label="isAndroidApp ? 'Intiface on your PC' : 'Intiface server'"
@@ -886,29 +951,51 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
             block
             icon="i-carbon-connect"
             :loading="bpConnecting"
+            data-testid="bp-connect"
             @click="connectBp"
           >
-            Connect to Intiface
+            {{ usesEngine ? 'Start Intiface' : 'Connect to Intiface' }}
           </UiButton>
           <UiButton v-else variant="secondary" size="md" block icon="i-carbon-close" @click="disconnectBp">
             {{ bp.reconnecting.value ? 'Stop reconnecting' : 'Disconnect' }}
           </UiButton>
 
           <div
-            v-if="bp.error.value && !bp.connected.value"
+            v-if="bp.reconnecting.value"
+            class="text-[12px] px-2.5 py-2 rounded-[var(--radius-md)] flex gap-2 ring-1 animate-fade-in"
+            :class="bp.reconnectReason.value === 'startup' ? 'text-info bg-info/10 ring-info/20' : 'text-warn bg-warn/10 ring-warn/20'"
+            data-testid="bp-retry"
+          >
+            <span class="i-carbon-renew text-[14px] mt-px shrink-0" />
+            <span class="flex-1 min-w-0 break-words">
+              {{ bp.reconnectReason.value === 'startup' ? (usesEngine ? 'Used last time: starting Intiface Engine.' : `Used last time: waiting for Intiface Central at ${bp.serverUrl.value}.`) : `Connection to Intiface lost.` }}
+              Trying again{{ secondsTo(bp.retryAt.value) ? ` in ${secondsTo(bp.retryAt.value)} s` : '…' }} (attempt {{ bp.attempt.value }}).
+            </span>
+            <UiButton size="xs" variant="ghost" class="shrink-0 -my-0.5" @click="bp.retryNow()">
+              Retry now
+            </UiButton>
+          </div>
+          <div
+            v-else-if="bp.error.value && !bp.connected.value"
             class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
           >
             <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
             <span class="min-w-0 break-words">{{ bp.error.value }}</span>
           </div>
 
-          <p v-if="!bp.connected.value && isAndroidApp" class="hint">
+          <p v-if="!bp.connected.value && isAndroidApp && !usesEngine" class="hint">
             Intiface Central runs on your PC and the phone reaches it over Wi-Fi. On the PC, in Intiface Central's
             settings, turn on "Listen on all network interfaces" and start the server; then enter the PC's address
             here (ipconfig on the PC shows it). Both must be on the same Wi-Fi. The toys stay connected to the PC.
           </p>
           <p v-if="!bp.connected.value" class="hint">
-            Open Intiface Central and press Start Server first. Linear strokers follow the stroke axis with its range;
+            <template v-if="usesEngine">
+              playhound starts Intiface Engine and looks for your toys: switch them on. Nothing else to open.
+            </template>
+            <template v-else>
+              Open Intiface Central and press Start Server first.
+            </template>
+            Linear strokers follow the stroke axis with its range;
             vibrators follow the script's speed by default — pick another source per toy once connected.
           </p>
 
@@ -925,9 +1012,10 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
                     variant="ghost"
                     :icon="bp.scanning.value ? undefined : 'i-carbon-search'"
                     :loading="bp.scanning.value"
+                    data-testid="bp-scan"
                     @click="bp.scanning.value ? bp.stopScan() : bp.startScan()"
                   >
-                    {{ bp.scanning.value ? 'Scanning' : 'Scan' }}
+                    {{ bp.scanning.value ? 'Stop scan' : 'Scan' }}
                   </UiButton>
                   <UiButton v-if="bp.deviceCount.value" size="xs" variant="ghost" icon="i-carbon-stop-filled-alt" @click="bp.stopAll()">
                     Stop all
@@ -1157,7 +1245,21 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
           </UiButton>
 
           <div
-            v-if="handy.error.value"
+            v-if="memo.handyStartup.value && !handy.connected.value"
+            class="text-[12px] text-info px-2.5 py-2 rounded-[var(--radius-md)] bg-info/10 flex gap-2 ring-1 ring-info/20 animate-fade-in"
+            data-testid="handy-startup"
+          >
+            <span class="i-carbon-renew text-[14px] mt-px shrink-0" />
+            <span class="flex-1 min-w-0 break-words">
+              Connecting to the Handy used last time{{ handyBusy ? '…' : `: not online yet. Trying again${secondsTo(memo.handyStartup.value.retryAt) ? ` in ${secondsTo(memo.handyStartup.value.retryAt)} s` : '…'}` }}
+              (try {{ memo.handyStartup.value.attempt }} of {{ HANDY_STARTUP_TRIES }}).
+            </span>
+            <UiButton size="xs" variant="ghost" class="shrink-0 -my-0.5" @click="memo.stopHandy()">
+              Stop
+            </UiButton>
+          </div>
+          <div
+            v-else-if="handy.error.value"
             class="text-[12px] text-danger px-2.5 py-2 rounded-[var(--radius-md)] bg-danger/10 flex gap-2 ring-1 ring-danger/20 animate-fade-in"
           >
             <span class="i-carbon-error-filled text-[14px] mt-px shrink-0" />
@@ -1248,6 +1350,14 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
           </div>
         </div>
       </Transition>
+
+      <UiSwitch
+        v-model="memo.autoConnect.value"
+        size="sm"
+        class="relative"
+        label="Reconnect at startup"
+        hint="The devices used last come back when playhound starts: Intiface, network links and the Handy by themselves, a USB port or Bluetooth device when the browser allows it, else with one click"
+      />
     </section>
 
     <!-- ─── Axes ──────────────────────────────────────────────────────────── -->

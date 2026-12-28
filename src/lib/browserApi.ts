@@ -161,6 +161,9 @@ export function rememberPath(f: File, path: string) {
   filePaths.set(f, path)
 }
 
+/** The folder in a library folder where playhound keeps previews and video info (lib/metadataFolder): never listed. */
+export const METADATA_DIR = '_metadata'
+
 /** Every file under a directory, recursively, each with its path recorded (see filePath). */
 export async function collectHandleFiles(dirHandle: any, prefix: string = dirHandle.name): Promise<File[]> {
   // A folder in the Android app (android/folders.ts) lists itself natively.
@@ -176,7 +179,7 @@ export async function collectHandleFiles(dirHandle: any, prefix: string = dirHan
       }
       catch {}
     }
-    else if (entry.kind === 'directory') {
+    else if (entry.kind === 'directory' && entry.name !== METADATA_DIR) {
       try {
         files.push(...await collectHandleFiles(entry, `${prefix}/${entry.name}`))
       }
@@ -340,6 +343,8 @@ export interface DesktopInfo {
   popout?: DesktopPopout
   /** Updates from GitHub Releases. Main window only; absent in older builds. */
   updates?: DesktopUpdates
+  /** The icon in the tray, and closing the window to it (desktop/tray.mjs). Main window only; absent in older builds. */
+  tray?: DesktopTray
   /** fetch() from the main process, for plugins (desktop/netbridge.mjs). */
   net?: DesktopNet
   /** Plugins' answers on the LAN server (desktop/pluginhttp.mjs). Main window only; absent before 2.2. */
@@ -576,6 +581,22 @@ export interface DesktopHttp {
   onRequest: (cb: (req: DesktopHttpRequest, reply: DesktopHttpReply) => void) => () => void
 }
 
+export interface DesktopTraySettings {
+  /** An icon in the tray (the notification area; the menu bar on macOS). */
+  tray: boolean
+  /** Closing the window leaves playhound running in the tray. Never on without the icon. */
+  closeToTray: boolean
+}
+
+export interface DesktopTray {
+  settings: () => DesktopTraySettings
+  set: (change: Partial<DesktopTraySettings>) => Promise<DesktopTraySettings>
+  /** How downloads are going, for the icon's tooltip and menu ('' for nothing). */
+  setStatus: (text: string) => void
+  /** Calls `cb(viewId)` when the tray's menu asks for a page; returns an unsubscribe. */
+  onOpen: (cb: (view: string) => void) => () => void
+}
+
 export interface DesktopUpdates {
   state: () => UpdateState
   onState: (cb: (s: UpdateState) => void) => () => void
@@ -687,8 +708,8 @@ export interface DesktopWindowState {
 }
 
 export interface DesktopWindow {
-  /** The window's zoom (1 = 100%), for Settings → Appearance → Interface size. Absent in older builds. */
-  setZoom?: (factor: number) => void
+  /** The window's zoom (1 = 100%, 0 = Auto from the screen), for Settings → Appearance → Interface size; answers the zoom it came to (older builds: nothing). Absent in older builds. */
+  setZoom?: (factor: number) => Promise<number | null> | void
   minimize: () => void
   toggleMaximize: () => void
   close: () => void

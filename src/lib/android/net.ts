@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import { isAllowedWrite } from '../../../server/forumWrite.mjs'
+import { attemptsText, createRouteChain } from '../../../server/routeChain.mjs'
 import { getMediaBase, setMediaBase } from './nativeFile'
 
 /**
@@ -59,6 +60,8 @@ export function netBase(): Promise<string> {
 export interface NativeRequestInit extends RequestInit {
   /** Send and keep the cookies of the app's cookie store (the forum session). */
   jar?: boolean
+  /** This request's own way: 'direct', or an http proxy address; absent, the proxy from Settings → Network. */
+  proxy?: string
 }
 
 export interface NativeResponse extends Response {
@@ -81,13 +84,15 @@ export function headerObject(h: HeadersInit | undefined): Record<string, string>
 }
 
 /** The request as the server's "p" route wants it: URL, our own headers. */
-export function proxyRequest(base: string, url: string, method: string, headers: Record<string, string>, jar = false): { url: string, headers: Record<string, string> } {
+export function proxyRequest(base: string, url: string, method: string, headers: Record<string, string>, jar = false, proxy?: string): { url: string, headers: Record<string, string> } {
   const own: Record<string, string> = {
     'X-Ph-Method': method,
     'X-Ph-Headers': encodeURIComponent(JSON.stringify(headers)),
   }
   if (jar)
     own['X-Ph-Jar'] = '1'
+  if (proxy)
+    own['X-Ph-Proxy'] = proxy
   return { url: `${base}p?u=${encodeURIComponent(url)}`, headers: own }
 }
 
@@ -112,7 +117,7 @@ export async function nativeFetch(input: string | URL | Request, init: NativeReq
     body = await req.clone().arrayBuffer()
   }
   const base = await netBase()
-  const p = proxyRequest(base, url, method, headers, !!init.jar)
+  const p = proxyRequest(base, url, method, headers, !!init.jar, init.proxy)
   let res: Response
   try {
     res = await fetch(p.url, {
@@ -206,11 +211,75 @@ export const androidEroScripts = {
   },
 }
 
+// ── The forum's routes ───────────────────────────────────────────────────────
+// Settings → Network's ways to the forum (server/routes.mjs on the desktop),
+// as far as the app can go them: Direct, and http proxies without a login.
+// sing-box profiles need the desktop app; they are left out here.
+
+interface ForumRoute { id: string, label: string, proxy: string | null }
+let forumRoutes: { on: boolean, list: ForumRoute[] } = { on: false, list: [] }
+const forumChain = createRouteChain({ levels: () => forumRoutes.list.map(r => ({ id: r.id, proxy: r.proxy })), on: () => forumRoutes.on })
+
+export interface AndroidRouteSettings {
+  direct: boolean
+  profiles: { id: string, name: string, enabled: boolean, kind: string, url?: string }[]
+}
+
+/** Whether the app can go a profile's way: an http proxy, without a login. */
+export function androidCanUse(p: AndroidRouteSettings['profiles'][number]): boolean {
+  return p.kind === 'http' && !!p.url && /^http:\/\//i.test(p.url) && !/\/\/[^/@]*@/.test(p.url)
+}
+
+/** Use these ways to the forum (useNetRoutes sends them whenever they change). */
+export function setForumRoutes(s: AndroidRouteSettings) {
+  forumRoutes = {
+    on: s.profiles.some(p => p.kind !== 'http' || !!p.url),
+    list: [
+      ...(s.direct ? [{ id: 'direct', label: 'Direct', proxy: null }] : []),
+      ...s.profiles.filter(p => p.enabled && androidCanUse(p)).map(p => ({ id: p.id, label: p.name, proxy: p.url! })),
+    ],
+  }
+  forumChain.reset()
+}
+
+/** The way the forum uses now, and how each way did, for Settings. */
+export function forumRouteState() {
+  return { ...forumChain.state(), routes: forumRoutes.list }
+}
+
+/** An answer with the way it came (X-ES-Route), as the desktop app's proxy says it. */
+function withRoute(res: NativeResponse, route: string): NativeResponse {
+  const headers = new Headers(res.headers)
+  headers.set('X-ES-Route', route)
+  const out = new Response(NULL_BODY.has(res.status) ? null : res.body, { status: res.status, statusText: res.statusText, headers })
+  Object.defineProperty(out, 'url', { value: res.url })
+  Object.defineProperty(out, 'redirected', { value: res.redirected })
+  Object.defineProperty(out, 'setCookies', { value: res.setCookies ?? [] })
+  return out as NativeResponse
+}
+
+/** A forum request the first way that gets through; a 502 saying why each failed when none did. */
+async function forumRouted(url: string, init: NativeRequestInit, write: boolean): Promise<NativeResponse> {
+  const { answer, route, attempts } = await forumChain.run(
+    (level: { id: string, proxy: string | null } | null, signal: AbortSignal) => nativeFetch(url, { ...init, signal, ...(level ? { proxy: level.proxy ?? 'direct' } : {}) }),
+    { write, signal: init.signal ?? undefined },
+  )
+  if (!answer) {
+    const label = (id: string) => forumRoutes.list.find(r => r.id === id)?.label ?? id
+    const error = attemptsText(attempts, label)
+    const res = new Response(JSON.stringify({ error, attempts }), { status: 502, headers: { 'content-type': 'application/json' } })
+    Object.defineProperty(res, 'setCookies', { value: [] })
+    return res as NativeResponse
+  }
+  return withRoute(answer as NativeResponse, route ?? 'default')
+}
+
 /**
  * A request the EroScripts view would make of the desktop app's local proxy
  * ("http://localhost:7071/…"), made here instead, as es-proxy.mjs makes it:
- * /pd/<id> is a Pixeldrain file, anything else a forum path. A pasted
- * cookie arrives as X-ES-Cookie; without one the app's own session is used.
+ * /pd/<id> is a Pixeldrain file, anything else a forum path, the first of
+ * the forum's ways that gets through. A pasted cookie arrives as
+ * X-ES-Cookie; without one the app's own session is used.
  */
 export function forumProxyFetch(proxyUrl: string, init: { method?: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal } = {}): Promise<NativeResponse> {
   const u = new URL(proxyUrl)
@@ -230,7 +299,7 @@ export function forumProxyFetch(proxyUrl: string, init: { method?: string, body?
       signal: init.signal,
     })
   }
-  return nativeFetch(`https://discuss.eroscripts.com${path}`, {
+  return forumRouted(`https://discuss.eroscripts.com${path}`, {
     headers: {
       'Accept-Language': 'en-US,en;q=0.9',
       'Referer': 'https://discuss.eroscripts.com/',
@@ -242,5 +311,5 @@ export function forumProxyFetch(proxyUrl: string, init: { method?: string, body?
     body: init.body,
     jar: !pasted,
     signal: init.signal,
-  })
+  }, method !== 'GET' && method !== 'HEAD')
 }

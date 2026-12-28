@@ -50,6 +50,9 @@ export function classifyPostScripts(filenames: string[]): PostScript[] {
   })
 }
 
+/** How alike a folder's video has to be to the scripts' names before it is picked for you. */
+const PICK_AT_LEAST = 0.34
+
 const tokens = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 2))
 
 /** Words in a file name that say nothing about which video it is. */
@@ -80,10 +83,43 @@ function closestVideo(base: string, titles: string[]): number {
   return best > 0 && scores.filter(s => s === best).length === 1 ? scores.indexOf(best) : -1
 }
 
+/** Videos in a link that each still get a post's one set when no name says which is its own (a version or two, a preview). */
+const FEW_VIDEOS = 3
+/** How close to the best match a video's name may be and still get the set: the same video in another quality. */
+const TIE_MARGIN = 0.12
+
+/**
+ * Whether a post's one set of scripts goes with the video at `index` of a link's `titles`: its name is (about) the
+ * closest to the scripts' and alike enough to be picked (PICK_AT_LEAST); with no name alike at all, only in a
+ * link of a few videos. Words most of the titles share (a series: "BJ Battle … round … VS") tell none apart, so
+ * they are left out of the comparison.
+ */
+export function setFits(base: string, titles: string[], index: number): boolean {
+  const named = titles.map(nameWords)
+  const seen = new Map<string, number>()
+  for (const ws of named) {
+    for (const w of ws)
+      seen.set(w, (seen.get(w) ?? 0) + 1)
+  }
+  let common = titles.length >= 3 ? new Set([...seen].filter(([, n]) => n > titles.length / 2).map(([w]) => w)) : new Set<string>()
+  // Every word of the script's name in most titles: most of the videos are its versions ("Clip 1080p", "Clip 4K"),
+  // so those words are what tells them from the rest.
+  if ([...nameWords(base)].every(w => common.has(w)))
+    common = new Set()
+  const own = (ws: Set<string>) => new Set([...ws].filter(w => !common.has(w)))
+  const words = own(nameWords(base))
+  const scores = named.map(ws => likeness(words, own(ws)))
+  const best = Math.max(...scores)
+  if (best < PICK_AT_LEAST)
+    return titles.length <= FEW_VIDEOS
+  return scores[index] >= PICK_AT_LEAST && scores[index] >= best - TIE_MARGIN
+}
+
 /**
  * The scripts to load with one video of a post.
  *
- * One set of scripts (the usual case): all of them, whatever the names. Several
+ * One set of scripts (the usual case): all of them, whatever the names, unless
+ * the video is one of several in its link and the set is another's (setFits). Several
  * sets, with the names of all the post's videos known: every set goes to the
  * video whose name it is closest to, so `rem.mp4` gets `rem hj` and `rem hj
  * full` while `rem(oni).mp4` gets `rem(oni) hj`. Otherwise the set sharing the
@@ -99,8 +135,13 @@ export function scriptsForVideo(scripts: PostScript[], video: { title?: string, 
     if (!bases.some(b => b.toLowerCase() === s.base.toLowerCase()))
       bases.push(s.base)
   }
-  if (bases.length <= 1)
+  if (bases.length <= 1) {
+    // One set for the post. A link holding several videos (a folder shared in a reply, a creator's uploads) has the
+    // post's video among others: only it (and its other versions, named alike) gets the set, not every video there.
+    if (bases.length && video.titles && video.titles.length > 1 && video.index !== undefined && !setFits(bases[0], video.titles, video.index))
+      return []
     return order(scripts)
+  }
 
   const of = (base: string) => scripts.filter(s => s.base.toLowerCase() === base.toLowerCase())
   if (video.titles && video.titles.length > 1 && video.index !== undefined) {
@@ -126,9 +167,6 @@ export function scriptsForVideo(scripts: PostScript[], video: { title?: string, 
     return order(of(bases[video.index]))
   return order(scripts)
 }
-
-/** How alike a folder's video has to be to the scripts' names before it is picked for you. */
-const PICK_AT_LEAST = 0.34
 
 /**
  * The video of a folder that goes with these scripts, by name: the one most

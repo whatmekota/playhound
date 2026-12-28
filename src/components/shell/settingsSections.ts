@@ -2,7 +2,6 @@
  * The sections of Settings: one list for the dialog's nav and for the command
  * palette's "Settings: …" entries.
  */
-import { useUpdates } from '~/composables/useUpdates'
 import { desktop } from '~/lib/browserApi'
 import { isAndroidApp } from '~/lib/platform'
 
@@ -39,16 +38,15 @@ const ALL_GROUPS: { label: string, items: SectionDef[] }[] = [
 /**
  * What this build has something to show for: the Android app has its own
  * section and no Discord; Discord's Rich Presence and the updater are the
- * desktop app's (the updater the Android app's too), so in a browser those
- * two sections, which had one sentence each, are left out.
+ * desktop app's (the updater the Android app's too), so in a browser
+ * Discord's section is left out. Updates stays: it lists the programs the
+ * local backend keeps (sing-box, Xray, Intiface Engine, yt-dlp) too.
  */
 function offered(id: SectionId): boolean {
   if (id === 'android')
     return isAndroidApp
   if (id === 'discord')
     return !isAndroidApp && !!desktop?.presence
-  if (id === 'updates')
-    return useUpdates().supported
   return true
 }
 /** The groups this build shows, in order. */

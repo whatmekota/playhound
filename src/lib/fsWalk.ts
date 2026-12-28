@@ -2,6 +2,8 @@
 // (unlike browserApi.collectHandleFiles, which discards handles and only keeps File blobs).
 // Handles are required for in-place rename via fsRename.ts.
 
+import { METADATA_DIR } from './browserApi'
+
 export interface FsEntry {
   name: string
   /** Path relative to the walked root, e.g. "sub/folder/video.mp4" */
@@ -32,7 +34,7 @@ export async function walkDirectory(dir: FileSystemDirectoryHandle, relPath = ''
         // Skip files that can't be read (permission race, deleted mid-scan, etc.)
       }
     }
-    else if (handle.kind === 'directory') {
+    else if (handle.kind === 'directory' && handle.name !== METADATA_DIR) {
       const childRel = relPath ? `${relPath}/${handle.name}` : handle.name
       try {
         out.push(...await walkDirectory(handle, childRel))

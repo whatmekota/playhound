@@ -326,7 +326,10 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 
 - **Desktop app.** For Windows, macOS and Linux. It keeps driving the device
   while minimised, remembers your library folder, updates itself (Windows and
-  Linux), and can show Discord Rich Presence (off by default).
+  Linux), and can show Discord Rich Presence (off by default). The programs it
+  keeps beside itself (sing-box, Xray-core, Intiface Engine, yt-dlp) are
+  checked for new versions too: the update icon beside Settings counts what is
+  out, and **Settings → Updates** installs them, one or all, when you say so.
 
 ## Getting started
 
@@ -352,7 +355,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | Discord Rich Presence                                       |                                                    |                                ✓                                |             |
 
 \*With Intiface Central running on the same computer; not yet tested from the
-hosted page.
+hosted page. The desktop app runs Intiface Engine itself (Device → Intiface →
+Built in), so it needs nothing else.
 
 †Over WiFi, needs a Handy application ID (free, from the
 [Handy developer portal](https://user.handyfeeling.com)) in `.env.local` as
@@ -432,15 +436,27 @@ private networks, or the phone remote can't connect.
 
 Open the **Device** panel (**D**):
 
-| Output                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                                                                         |
-| **Intiface / Buttplug**  | Connect to Intiface Central. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy; on Script position, Generated motion or an axis, **Strongest at the bottom** turns it over. A video's own vibe script plays over the stroke script: `.vib`, or `.vibe1` and `.vibe2` for a toy with two motors (the Lovense Edge 2, say), and then each motor plays its own. With no vibe script, **Harmony** under a toy's later vibrator runs it 10, 20 or 30% above or below the first. |
-| **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections.                                             |
-| **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                          |
-| **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                                    |
-| **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.                                                      |
-| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Output                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **TCode** (OSR2, SR6, …) | Over USB (Web Serial) or the network: a WebSocket, or UDP in the desktop app, for ESP32 builds on WiFi ([TCode ESP32](https://github.com/jcfain/TCodeESP32)) and for [restim](https://github.com/diglet48/restim). Set each axis's range, inversion and resting position, and save presets. A network link that drops reconnects by itself.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Intiface / Buttplug**  | **Built in** (the desktop app): playhound runs Intiface Engine itself, so nothing else has to be open. It is downloaded the first time you connect (about 7 MB, from the Buttplug project's GitHub releases, checked against GitHub's SHA-256), started on the way to connecting, and stopped on Disconnect and when playhound closes; Scan looks for toys for 20 seconds. **What it looks for** picks Bluetooth, USB, the Lovense dongle, the Lovense Connect app, game controllers, and whether the phone app may reach it over Wi-Fi. If port 12345 is taken (Intiface Central running), it uses the next free port and says so. **Intiface Central** is the by-hand way: start it yourself and connect to its server, as before. Strokers get linear moves, from scripts and from the motion generator; vibrators, rotators and oscillators get a strength from the source you pick per toy; on Script position, Generated motion or an axis, **Strongest at the bottom** turns it over. A video's own vibe script plays over the stroke script: `.vib`, or `.vibe1` and `.vibe2` for a toy with two motors (the Lovense Edge 2, say), and then each motor plays its own. With no vibe script, **Harmony** under a toy's later vibrator runs it 10, 20 or 30% above or below the first. |
+| **The Handy**            | Firmware 4, over WiFi (paste the connection key from the Handy app) or straight over Bluetooth (no internet, no key). playhound streams the stroke script a few seconds ahead and the Handy plays it on its own clock, kept in step with the video, so fast scripts play as written, and the intensity knob and edges still apply. The motion generator (music, tap tempo, gamepad) drives it live. Under Advanced: **Live**, every move sent as it happens like MultiFunPlayer, and, over WiFi, **Whole script** for slow connections.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+**Coming back by itself.** playhound remembers the devices you used last and
+reconnects them when it starts (**Reconnect at startup** in the Device panel,
+on by default): Intiface, the built-in engine started again or the address
+used last kept at quietly until Intiface Central answers, then the toys used
+last are looked for; a network
+TCode link; the Handy over WiFi. A USB port or a Bluetooth device comes back on
+its own where the browser already lets playhound use it, and otherwise the
+Device panel offers it with one **Reconnect** click. A link that drops is tried
+again with a growing pause until it is back (a USB cable the moment it is
+plugged back in), and **Disconnect** or **Stop** ends that. A device that comes
+back glides to where the motion is, and a panic still holds everything.
 
 **Connecting the Handy** (firmware 4) in the Device panel's **Handy** tab:
 
@@ -568,7 +584,8 @@ hide them, and the view keeps its place while you look elsewhere. Recent, Top an
 seen, searched and filtered without asking the forum again (**Load older
 topics** reads further back). Filter by tag, author, axes, format, length,
 category, free or paid, and posts with a video playhound can stream; or
-search. A grid of covers or a compact list, and a set of filters can be saved
+search. A grid of covers (as many per row as fit, or 2 to 10) or a compact
+list, and a set of filters can be saved
 as a view. Star a post to keep it under **Saved** (and, signed in, as a forum
 bookmark), and the heart likes it on the forum. Hide a post, or always hide a
 creator, tag, category or title word, with a Hidden list to undo it. Posts
@@ -631,13 +648,33 @@ hold several) and a quality, then:
   with its own axes, and they show as takes of the video in the Scripts
   panel; a version with no label becomes `Name (alt 2)`. Nothing is
   overwritten: a name that is taken gets ` (2)`. HLS sources (some Pornhub videos) are saved as MP4 where there is an ffmpeg (the app's own, or an installed one); on Android they play but can't be saved.
-- **Downloads** keeps track of them. From the first download on, it sits at
-  the bottom of the nav (on a phone, under **More**, which gets a dot while one
-  runs or has failed), with a ring that fills as they go; it is also in
-  **Ctrl+K**. It lists the running downloads with how far each has got and a
-  Cancel, the failed ones with the reason and **Retry**, and the finished ones
-  until you clear them. The list lasts until playhound restarts; the posts you
-  downloaded from stay marked either way.
+- **Downloads** is a page of its own, under Tools in the nav (on a phone,
+  under **More**, which gets a dot while one runs or has failed), with a ring
+  that fills as they go; it is also in **Ctrl+K**. A video comes over several
+  connections at once (up to six, for hosts that allow it), and the page shows
+  each one: which part of the file it is fetching, how fast, and through which
+  route, with a map of the file's pieces, the speed and the time left. At the
+  top you set the connections per download, how many videos download at the
+  same time (the others wait their turn), a speed limit for all of them
+  together, and the route. Each download keeps its connections for itself and
+  fetches piece after piece over them, one connection to the host each.
+  The route is **Automatic** (when a download starts, every route is asked for
+  the same few MB at once and the fastest carries all its connections, for the
+  whole download, moving only if that route stops working), **Only** one route
+  you pick, or **Every route at once** so their speeds add up. A running
+  download can be given a route of its own on its card, and moves at once.
+  **Pause downloads** holds the whole queue (each keeps its own state, unlike
+  **Pause all**) until **Go on**; drag a waiting one up, or **Move to top**, to
+  change what starts next; **Retry all** gives every failed one another go.
+  A video that is there already, in that folder or anywhere in the library,
+  with the same name and size (the same name, when the host gives no size), is
+  not downloaded again: the post's missing scripts are written beside it, and
+  **Download anyway** saves it as a copy.
+  **Pause** keeps what came, and a download that fails part-way keeps it too:
+  **Resume** goes on from where it stopped (a link that expired meanwhile is
+  asked for again). Until it is finished the video is saved as `Name.mp4.part`,
+  so the library never lists half a video. The list, and resuming, last until
+  playhound closes; the posts you downloaded from stay marked either way.
 
 Anywhere else, **Ctrl+K → Play a link…** takes any link you paste. A link
 (and a post's video played without its scripts) starts with no script: the
@@ -662,6 +699,38 @@ is blocked where you are, put an HTTP proxy in **Settings → Network**: the
 forum, streaming and yt-dlp all go through it. Left empty, playhound uses
 `HTTPS_PROXY` from your system if it is set. Anonymous MEGA has a transfer
 quota per connection.
+
+**Ways out.** Below that, Settings → Network can hold any number of proxy
+profiles: an HTTP(S) proxy, or anything [sing-box](https://sing-box.sagernet.org)
+speaks (SOCKS, VLESS, VMess, Trojan, Shadowsocks, Hysteria 2, TUIC,
+WireGuard, a sing-box outbound in JSON). Paste a proxy address, share links
+one per line, or a provider's subscription address. sing-box profiles need
+the desktop app, which fetches the official sing-box release from GitHub when
+you click **Get sing-box** and runs every profile that is on at once. Each
+site (the forum, MEGA, Gofile, Pixeldrain, Iwara, Rule34Video, PMVHaven,
+Soundgasm, yt-dlp's sites, plugins' streams) picks its own way: Direct
+first, then the fastest profile that works for it. A way that fails (no
+connection, no answer in 12 s, a gateway's 502/503/504, a Cloudflare page no
+program can pass) hands the request to the next. The forum's own answers
+(a 404, a 429, being logged out) are answers, and a like or bookmark is sent
+one way only, never again another way. The way that worked is kept for five
+minutes, then Direct is tried again. **Test speed** measures each way: its
+time to a first byte from a neutral host and from each site, and how fast a
+few MB come down from Cloudflare's speed test. Sites then prefer the fastest,
+and the test runs again in the background at most every half hour while
+playhound is in use. The page shows each site's way now ("MEGA: Proxy 2 ·
+VLESS, since 3 min ago"), with its speed. With no profile, everything goes the
+proxy above, as before. In the Android app the ways are used for the
+EroScripts browser, as far as the phone can go them: Direct, and HTTP
+proxies without a login.
+
+**DNS.** A file that looks offline on MEGA is often a resolver hiding MEGA
+(an address that goes nowhere). Settings → Network → DNS looks names up with
+the system first and asks DNS over HTTPS (Cloudflare, Google or Quad9,
+reached by their IP addresses) when the system finds nothing or answers with
+a sinkhole (for MEGA, the file hosts, streams and downloads). It can also
+use DoH only, which covers the desktop window and the EroScripts browser
+too, or the system only.
 
 ### Phone remote
 
@@ -787,7 +856,9 @@ is wide enough for it.
   default or round corners, an animation level (System, Full, Subtle, Off)
   and a switch for frosted glass.
   In the desktop app, **Interface size** makes everything up to twice as big,
-  for a screen across the room.
+  for a screen across the room. **Auto**, the default, picks it for the screen
+  the window is on: 100% where the system already scales it to about 1080p or
+  1440p, larger on a 4K screen left at 100%.
 
 ## Safety
 
@@ -1034,7 +1105,8 @@ behind a random token only the page learns) serves:
 - `f`: files in picked folders, with byte ranges (`folders/MediaServer.kt`);
 - `p`: a CORS-free fetch with any headers, redirects followed, optionally
   with the app's cookie store (the forum session), through the proxy from
-  Settings → Network if one is set. The page's `nativeFetch`
+  Settings → Network if one is set, or one request's own way (`X-Ph-Proxy`:
+  `direct` or an HTTP proxy, for the forum's ways). The page's `nativeFetch`
   (`src/lib/android/net.ts`) goes through it, and the resolvers of
   `server/hosts.mjs` run in the page on top of it (`src/lib/android/hosts.ts`,
   kept in step by hand);

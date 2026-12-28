@@ -30,6 +30,18 @@ describe('filter chips', () => {
     expect(chips.map(c => c.action.kind)).toEqual(['new', 'streamable', 'duration'])
   })
 
+  it('shows script only as its own chip, which takes the Video filter off', () => {
+    const chips = filterChips({ ...noFilters(), scriptOnly: true }, name)
+    expect(chips.map(c => c.text)).toEqual(['Script only'])
+    expect(chips[0]!.action).toEqual({ kind: 'streamable' })
+  })
+
+  it('shows several videos as its own chip, which takes the Video filter off', () => {
+    const chips = filterChips({ ...noFilters(), multiOnly: true }, name)
+    expect(chips.map(c => c.text)).toEqual(['Several videos'])
+    expect(chips[0]!.action).toEqual({ kind: 'streamable' })
+  })
+
   it('writes a length with one open end', () => {
     expect(durationText(300, null)).toBe('5+ min')
     expect(durationText(null, 90)).toBe('up to 1.5 min')

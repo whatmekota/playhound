@@ -2,6 +2,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { ref, watch } from 'vue'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp } from '~/lib/platform'
+import { startNetRoutesSync } from './useNetRoutes'
 import { STREAM_PROXY } from './useStreams'
 
 /**
@@ -79,6 +80,8 @@ export function startNetProxySync() {
   if (started)
     return
   started = true
+  // The ways out (Direct, proxy profiles, DNS) go to the same server.
+  startNetRoutesSync()
   let timer: ReturnType<typeof setTimeout> | null = null
   const sync = (value: string, attempt = 0) => {
     if (timer)

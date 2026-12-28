@@ -20,6 +20,7 @@ import { deleteFiles, deletesToBin } from '~/lib/fsDelete'
 import { exists, renameEntry } from '~/lib/fsRename'
 import { mayLeave } from '~/lib/leaveGuard'
 import { matchScripts, pairingBase, scriptMapOf } from '~/lib/mediaFiles'
+import { forgetMetadata, moveMetadata } from '~/lib/metadataFolder'
 import { renamePlan } from '~/lib/renamePlan'
 import { scriptTakes } from '~/lib/scriptTakes'
 import { useLibraryStore } from './libraryStore'
@@ -86,8 +87,11 @@ export async function renameVideo(entry: VideoEntry, newBase: string): Promise<s
   catch (err) {
     error = err
   }
-  if (changes.has(entry.file))
+  if (changes.has(entry.file)) {
     await carryVideoData(entry.name, plan.steps[0].to)
+    // Its length, size and pictures in the folder's _metadata follow it.
+    moveMetadata(entry.file, changes.get(entry.file)!)
+  }
   // The entry stays the same object: the dialog, the queue and the player keep it.
   await library.filesChanged(changes, entry)
   if (was)
@@ -180,6 +184,10 @@ export async function deleteVideos(entries: readonly VideoEntry[], withCompanion
   const kept = new Set(failed.map(x => files[x.index]))
   const gone = files.filter(f => !kept.has(f))
   const goneVideos = entries.filter(e => gone.includes(e.file)).map(e => e.name)
+  for (const e of entries) {
+    if (gone.includes(e.file))
+      forgetMetadata(e.file)
+  }
 
   await library.filesChanged(new Map(gone.map(f => [f, null])))
   playback.forget(goneVideos)

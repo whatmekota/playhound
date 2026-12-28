@@ -73,6 +73,18 @@ fun parseProxy(raw: String?): Pair<String, Proxy>? {
     return "http://${uri.host}:${uri.port}" to Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(uri.host, uri.port))
 }
 
+/**
+ * The way one request goes (the page's X-Ph-Proxy, for the EroScripts
+ * routes): "direct" for no proxy at all, an http proxy address for that
+ * proxy, or null (no header) for the proxy from Settings → Network.
+ * Throws with a message for the user on an address it can't use.
+ */
+fun routeProxy(raw: String?): Proxy? = when {
+    raw.isNullOrBlank() -> null
+    raw.trim() == "direct" -> Proxy.NO_PROXY
+    else -> parseProxy(raw)?.second
+}
+
 /** A response, after any redirects. Close it to let the connection go. */
 class Upstream(private val conn: HttpURLConnection, val url: String, val status: Int, val setCookies: List<String>) : Closeable {
     /** Every header but Set-Cookie (see setCookies), names as sent. */
@@ -131,6 +143,8 @@ class Fetcher(
         body: ByteArray? = null,
         useJar: Boolean = false,
         maxRedirects: Int = 8,
+        /** This request's own way (routeProxy), in place of the proxy from Settings → Network; null: that one. */
+        proxyOverride: Proxy? = null,
     ): Upstream {
         var current = url
         var verb = method.uppercase()
@@ -141,7 +155,7 @@ class Fetcher(
         for (hop in 0..maxRedirects) {
             val target = URL(current)
             if (target.protocol != "http" && target.protocol != "https") throw IOException("Only http(s) links")
-            val p = proxy()?.takeIf { !isLocalHost(target.host) } ?: Proxy.NO_PROXY
+            val p = (proxyOverride ?: proxy())?.takeIf { !isLocalHost(target.host) } ?: Proxy.NO_PROXY
             val conn = target.openConnection(p) as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = connectTimeoutMs

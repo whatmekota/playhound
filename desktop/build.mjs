@@ -118,7 +118,8 @@ const artifacts = await builder({
     electronVersion,
     directories: {
       app: stage,
-      output: r('release'),
+      // PH_RELEASE_DIR: somewhere else, e.g. while the last build in release/ is running and its files are in use.
+      output: process.env.PH_RELEASE_DIR ? path.resolve(process.env.PH_RELEASE_DIR) : r('release'),
       buildResources: r('.desktop', 'icons'),
     },
     // The staged app has no dependencies, but finding no node_modules there,

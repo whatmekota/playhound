@@ -19,6 +19,7 @@ import { isAndroidApp } from '~/lib/android/detect'
 import { corsMedia } from '~/lib/corsMedia'
 import { previewDb } from '~/lib/idb'
 import { isAudioName } from '~/lib/mediaFiles'
+import { keptFor, readPreview, savePreview } from '~/lib/metadataFolder'
 import { freeDecoder, hiddenVideo } from '~/lib/releaseMedia'
 import { whenIdle } from '~/lib/thumbs'
 import { looksVrFrame, oneEyeRect } from '~/lib/vrFormat'
@@ -150,16 +151,27 @@ let seq = 0
 let pumping = false
 let builtSincePrune = 0
 
-/** Try the disk cache. Resolves true when the strip is now in memory. */
-function lookup(key: string): Promise<boolean> {
+/** Try the disk cache, then the library folder's _metadata. Resolves true when the strip is now in memory. */
+function lookup(key: string, src: PreviewSource): Promise<boolean> {
   let p = lookups.get(key)
   if (!p) {
     p = previewDb.get(key)
-      .then((rec) => {
+      .then(async (rec) => {
         if (rec && rec.v === FORMAT && rec.blob) {
           remember(key, rec)
           // Refresh its age so pruning keeps what is in use.
           void previewDb.set(key, { ...rec, at: Date.now() }).catch(() => {})
+          // Built before the folder kept them: copied there the first time it is used.
+          void keptFor(src.file, 'preview').then(kept => kept || savePreview(src.file, rec.blob, { v: rec.v, cols: rec.cols, rows: rec.rows, frameW: rec.frameW, frameH: rec.frameH, interval: rec.interval, count: rec.count })).catch(() => {})
+          return true
+        }
+        // Built on another computer, or before this browser's cache let it go.
+        const kept = await readPreview(src.file).catch(() => null)
+        if (kept && kept.info.v === FORMAT) {
+          const { file: _file, ...layout } = kept.info
+          const found: PreviewRecord = { ...layout, blob: kept.blob, at: Date.now() }
+          remember(key, found)
+          void previewDb.set(key, found).catch(() => {})
           return true
         }
         return false
@@ -195,7 +207,7 @@ export function requestStrip(src: PreviewSource, priority: PreviewPriority = 'lo
     const r: Request = { key, src, priority, refs: 1, seq: ++seq, state: 'lookup' }
     req = r
     requests.set(key, r)
-    void lookup(key).then((hit) => {
+    void lookup(key, src).then((hit) => {
       if (requests.get(key) !== r)
         return
       if (hit) {
@@ -265,6 +277,7 @@ async function pump() {
         remember(req.key, rec)
         requests.delete(req.key)
         void previewDb.set(req.key, rec).catch(() => {})
+        savePreview(req.src.file, rec.blob, { v: rec.v, cols: rec.cols, rows: rec.rows, frameW: rec.frameW, frameH: rec.frameH, interval: rec.interval, count: rec.count })
         if (++builtSincePrune >= 10) {
           builtSincePrune = 0
           void previewDb.prune(DISK_STRIPS).catch(() => {})

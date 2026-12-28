@@ -2,7 +2,7 @@ import type { TopicRecord, TopicStore } from './topicIndex'
 import { FORUM_READ_GAP_MS, STREAM_CHECK_MAX } from './eroscripts'
 import { pause } from './pause'
 import { firstStreamHost } from './streamHosts'
-import { streamableOf } from './topicFilters'
+import { streamableOf, videoCountOf } from './topicFilters'
 import { indexPost, topicFromRecord } from './topicIndex'
 
 /**
@@ -44,7 +44,8 @@ export function linkHrefs(root: ParentNode): string[] {
 
 export async function checkStreamable(items: readonly TopicRecord[], opts: StreamCheckOptions): Promise<StreamCheckResult> {
   const { fetchPost, gapMs = FORUM_READ_GAP_MS, signal, onProgress, store } = opts
-  const todo = items.filter(r => r.firstPostId !== undefined && streamableOf(r) === null)
+  // Never read, or read before its video links were counted (the "Several videos" filter needs the count).
+  const todo = items.filter(r => r.firstPostId !== undefined && (streamableOf(r) === null || videoCountOf(r) === null))
   const batch = todo.slice(0, STREAM_CHECK_MAX)
   const out: StreamCheckResult = { checked: 0, streamable: 0, left: todo.length, stoppedBecause: 'done', detail: null, retryAfter: null }
   const stop = (why: StreamCheckStop, detail: string | null = null) => {
