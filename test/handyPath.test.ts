@@ -96,6 +96,65 @@ describe('the Handy plays a plugin\'s path as a script', () => {
     expect(calls.map(c => `${c.method} ${c.path}`)).toContain('PUT /hsp/stop')
   })
 
+  /** Keep the path going for a while, `ms` at a time on a clock of the test's own. */
+  async function through(handy: any, path: DirectPath, clock: { t: number }, ms: number) {
+    for (const end = clock.t + ms; clock.t < end; clock.t += 250) {
+      handy.followPath(path.script(clock.t), clock.t)
+      for (let i = 0; i < 10; i++)
+        await new Promise(r => setImmediate(r))
+    }
+  }
+  const count = (p: string) => calls.filter(c => c.path === p).length
+
+  it('sets the script up again when the Handy was offline for a while, without a reconnect', async () => {
+    const { useHandy } = await import('~/composables/useHandy')
+    const handy = useHandy()
+    await handy.connect()
+    const clock = { t: performance.now() }
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.t)
+    const path = new DirectPath(0.5)
+    path.play([{ at: 0, pos: 0 }, { at: 150, pos: 1 }, { at: 300, pos: 0 }], true, clock.t)
+    await through(handy, path, clock, 2000)
+    expect(count('/hsp/setup')).toBe(1)
+
+    const online = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? 'GET', path: url.split('/v3')[1]!, body: undefined })
+      return new Response(JSON.stringify({ error: { message: 'Machine not connected', connected: false } }), { status: 200 })
+    }))
+    await through(handy, path, clock, 20_000)
+    expect(handy.error.value).toMatch(/offline/)
+    // Asked again now and then, not on every frame.
+    expect(count('/hsp/setup')).toBeLessThan(9)
+
+    vi.stubGlobal('fetch', online)
+    calls = []
+    await through(handy, path, clock, 5000)
+    expect(count('/hsp/setup')).toBe(1)
+    expect(count('/hsp/play')).toBeGreaterThan(0)
+    expect(handy.error.value).toBeNull()
+    now.mockRestore()
+  })
+
+  it('starts again when the Handy says it stopped on its own, and stops believing one that always says so', async () => {
+    const { useHandy } = await import('~/composables/useHandy')
+    const handy = useHandy()
+    await handy.connect()
+    const inner = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const res = await inner(url, init)
+      return url.endsWith('/hsp/add') ? new Response(JSON.stringify({ result: { play_state: 2 } }), { status: 200 }) : res
+    }))
+    const clock = { t: performance.now() }
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.t)
+    const path = new DirectPath(0.5)
+    path.play([{ at: 0, pos: 0 }, { at: 150, pos: 1 }, { at: 300, pos: 0 }], true, clock.t)
+    await through(handy, path, clock, 40_000)
+    expect(count('/hsp/setup')).toBe(2)
+    expect(count('/hsp/add')).toBeGreaterThan(3)
+    now.mockRestore()
+  })
+
   it('a video\'s follow() is ignored while a path has the Handy', async () => {
     const { useHandy } = await import('~/composables/useHandy')
     const handy = useHandy()

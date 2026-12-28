@@ -74,6 +74,8 @@ const BLE_RESYNC_MS = 5 * 60_000
 const BLE_BATCH = 50
 /** A dropped Bluetooth link is tried again after these pauses, then given up. */
 const BLE_RETRY_MS = [500, 2000, 5000]
+/** A device found stopped mid-script again within this long: what it says of itself is not to be trusted. */
+const LOST_AGAIN_MS = 30_000
 /** After a failed command, wait this long before trying again. */
 const BACKOFF_MS = 3000
 /** The knob and an edge's hold are rounded to this before shaping, so turning them does not reshape per step. */
@@ -146,6 +148,15 @@ let prepareSeq = 0
 const uploads = new Map<string, string>()
 /** HSP: a session is set up on the device, and how many points a batch may carry. */
 let hspSession = false
+/**
+ * The device may have forgotten its script session (it dropped off the network
+ * and came back, or restarted): once the backoff is over it is set up again,
+ * or every later play would go nowhere with the link still "connected".
+ */
+let sessionLost = false
+/** When the device last said it stands still mid-script, and whether to still listen to that. */
+let stoodStillAt = 0
+let trustPlayState = true
 let hspBatch = HSP_BATCH
 /** HSP: the running count of points sent, which the API wants with every add. */
 let streamIndex = 0
@@ -266,7 +277,7 @@ function describe(e: unknown): string {
   }
   if (e instanceof HandyApiError) {
     if (e.offline)
-      return 'The Handy went offline. Check it is on and connected to WiFi.'
+      return 'The Handy went offline. It goes on by itself once it is back on WiFi.'
     if (/unauthenticated/i.test(e.message))
       return 'Handy rejected the application ID.'
     if (/invalid connection key/i.test(e.message))
@@ -295,6 +306,7 @@ function enqueue(cmd: AnyCommand, proto: HandyProtocol = mode.value) {
         run = null
         playing.value = false
       }
+      sessionLost = true
       if (e instanceof HandyApiError && e.offline)
         info.value = null
     })
@@ -338,7 +350,15 @@ const wifi: Driver = {
     await api('PUT', `/${proto}/play`, body)
   },
   async add(points, tail) {
-    await api('PUT', '/hsp/add', { points: toPoints(points), tail_point_stream_index: tail })
+    const st = await api('PUT', '/hsp/add', { points: toPoints(points), tail_point_stream_index: tail })
+    // 0 not set up, 2 stopped: points are added only while it plays, so it lost the session on the way.
+    if (trustPlayState && (st?.play_state === 0 || st?.play_state === 2)) {
+      const now = clientNow()
+      trustPlayState = now - stoodStillAt > LOST_AGAIN_MS
+      stoodStillAt = now
+      if (trustPlayState)
+        throw new Error('The Handy stopped on its own. Starting it again…')
+    }
   },
   async stop(proto) {
     await api('PUT', `/${proto}/stop`)
@@ -482,6 +502,9 @@ async function prepareHssp(text: string | null) {
     preparedKey = null
     script.value = 'failed'
     error.value = describe(e)
+    // Offline or not answering: tried again while the video plays, less often than a stream's setup (it uploads).
+    sessionLost = true
+    backoffUntil = clientNow() + BACKOFF_MS * 3
   }
 }
 
@@ -524,6 +547,8 @@ async function prepareHsp(has: boolean) {
       return
     script.value = 'failed'
     error.value = describe(e)
+    sessionLost = true
+    backoffUntil = clientNow() + BACKOFF_MS
   }
 }
 
@@ -604,6 +629,9 @@ function freshSession() {
   backoffUntil = 0
   preparedKey = null
   hspSession = false
+  sessionLost = false
+  stoodStillAt = 0
+  trustPlayState = true
   needsSetup = false
   nextMove = null
   scriptPlanner.reset()
@@ -868,9 +896,13 @@ export function useHandy() {
   function drive(want: HandyWant & { hold: number }) {
     if (state.value !== 'connected')
       return
-    if (needsSetup && mode.value !== 'hdsp') {
-      // Live moves since the last setup switched the device to HDSP.
+    const again = sessionLost && want.playing && !pending && clientNow() >= backoffUntil
+    if ((needsSetup || again) && mode.value !== 'hdsp') {
+      // Live moves since the last setup switched the device to HDSP, or it lost the session.
+      if (again)
+        logCommand('[Handy] setting the script up again')
       needsSetup = false
+      sessionLost = false
       hspSession = false
       preparedKey = null
       run = null
