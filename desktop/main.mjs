@@ -14,6 +14,7 @@ import { setupLibraryFiles } from './libfiles.mjs'
 import { setupNetBridge } from './netbridge.mjs'
 import { setupNetSockets } from './netsocket.mjs'
 import { setupOfsServer } from './ofs.mjs'
+import { setupPluginHost } from './pluginhost.mjs'
 import { createPluginHttp } from './pluginhttp.mjs'
 import { createPresence, sanitiseActivity, validClientId } from './presence.mjs'
 import { probe, serveStatic } from './serve.mjs'
@@ -187,6 +188,8 @@ let sockets = null
 let pluginHttp = null
 /** The library's folders on disk, watched (desktop/libfiles.mjs); made at boot. */
 let libFiles = null
+/** Plugins' files and programs (desktop/pluginhost.mjs); made at boot. */
+let pluginHost = null
 /** The headset player's HTTPS server (desktop/xr.mjs); made at boot, listening once switched on. */
 let xr = null
 /** The OFS WebSocket server for device players (desktop/ofs.mjs); made at boot, listening once switched on. */
@@ -718,6 +721,18 @@ async function boot() {
   })
   // The library's folders: watched for new and removed videos, and Show in folder.
   libFiles = setupLibraryFiles({ ipcMain, allowed: fromMainWindow, window: () => win, shell })
+  // Files and programs for plugins that ask for them (desktop/pluginhost.mjs).
+  pluginHost = setupPluginHost({
+    ipcMain,
+    allowed: fromMainWindow,
+    window: () => win,
+    roots: () => libFiles?.roots() ?? [],
+    dataDir: path.join(app.getPath('userData'), 'plugin-data'),
+    trash: p => shell.trashItem(p),
+    dialog,
+    state,
+    save: saveState,
+  })
   // Converting videos that can't play here to H.264 (desktop/ffmpeg.mjs).
   // Videos in the library's folders only, one at a time, main window only;
   // the original goes to the Recycle Bin, never straight off the disk.
@@ -1225,6 +1240,7 @@ function createWindow(url) {
   win.on('closed', () => {
     webviews?.destroyAll()
     sockets?.closeAll()
+    pluginHost?.stopAll()
     libFiles?.reset()
     win = null
   })
@@ -1325,6 +1341,7 @@ function createWindow(url) {
   wc.on('did-navigate', () => {
     webviews?.destroyAll()
     sockets?.closeAll()
+    pluginHost?.stopAll()
     pluginHttp?.reset()
     libFiles?.reset()
   })
@@ -1368,6 +1385,7 @@ app.on('will-quit', () => {
   proxy?.close()
   server?.close()
   pluginHttp?.close()
+  pluginHost?.stopAll()
   sockets?.closeAll()
   void xr?.close()
   void ofs?.close()

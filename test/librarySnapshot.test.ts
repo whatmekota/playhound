@@ -311,6 +311,26 @@ describe('starting from the saved listing', () => {
   })
 })
 
+describe('a rescan a plugin asks for', () => {
+  it('reads again after one already under way, and calls made meanwhile share it', async () => {
+    const tree = fakeTree()
+    await firstStart(tree)
+    const g = gate()
+    tree.gate = g.wait
+    const lib = start()
+    await lib.restoreFolder()
+    await vi.waitFor(() => expect(tree.reads).toBe(2))
+    const asked = [lib.rescanFresh(), lib.rescanFresh()]
+    await new Promise(r => setTimeout(r, 20))
+    expect(tree.reads).toBe(2)
+    tree.listing = [...LISTING, { rel: 'New.mp4', size: 5, modified: 1 }]
+    g.open()
+    await Promise.all(asked)
+    expect(tree.reads).toBe(3)
+    expect(lib.videos.some(v => v.name.includes('New.mp4'))).toBe(true)
+  })
+})
+
 describe('a rescan that finds nothing new', () => {
   it('does not build the library again', async () => {
     const tree = fakeTree()

@@ -23,6 +23,8 @@ export type PluginPermission
     | 'external' | 'session' | 'library-source' | 'socket' | 'serve'
   // API 6
     | 'heart'
+  // API 20
+    | 'filesystem' | 'process-exec'
 
 export interface PluginManifest {
   /** Lower-case letters, digits and dashes; the plugin's identity. */
@@ -504,6 +506,82 @@ export interface LibraryMenuItemDef {
    * gives them. Always a list, of one unless `multiple`.
    */
   run: (videos: LibraryVideo[]) => void | Promise<void>
+}
+
+/** A file or folder (ctx.fs). */
+export interface PluginFile {
+  /** Its full path. */
+  path: string
+  name: string
+  kind: 'file' | 'folder'
+  /** In bytes; 0 for a folder. */
+  size: number
+  /** ms since 1970. */
+  modifiedAt: number
+}
+
+/**
+ * Files, in the desktop app (ctx.fs, API 20). Paths are full ones, as
+ * library.pathOf() and folders() give. Only the library's folders and the
+ * plugin's own can be reached; anything else rejects. Rejections carry the
+ * system's `code` where there is one ('ENOENT', 'EEXIST', 'EBUSY').
+ */
+export interface PluginFs {
+  /** False outside the desktop app: there, every call rejects. */
+  readonly available: boolean
+  /** The library's folders, and a folder of the plugin's own in the app's data, made when asked for. */
+  folders: () => Promise<{ library: string[], own: string }>
+  /** Null when there is nothing there. */
+  stat: (path: string) => Promise<PluginFile | null>
+  /** What is in a folder (not in the folders inside it). */
+  list: (path: string) => Promise<PluginFile[]>
+  /** A file's bytes, or `length` of them from `offset`; 256 MB at a time at most. */
+  read: (path: string, opts?: { offset?: number, length?: number }) => Promise<Uint8Array>
+  readText: (path: string) => Promise<string>
+  /** Write a file whole. Rejects ('EEXIST') when it is there already, unless `overwrite`. */
+  write: (path: string, data: string | Uint8Array, opts?: { overwrite?: boolean }) => Promise<void>
+  /** Make a folder, and those above it. Fine when it is there already. */
+  mkdir: (path: string) => Promise<void>
+  /** Copy a file. */
+  copy: (from: string, to: string, opts?: { overwrite?: boolean }) => Promise<void>
+  /** Rename or move a file or folder; a file can go to another drive. */
+  move: (from: string, to: string, opts?: { overwrite?: boolean }) => Promise<void>
+  /** To the Recycle Bin (Trash). `permanent`: off the disk at once; a folder then has to be empty. */
+  remove: (path: string, opts?: { permanent?: boolean }) => Promise<void>
+}
+
+/** A program that runs (process.run). */
+export interface ProgramRun {
+  /**
+   * When it ends: its exit code (null when it was killed), whether stop() or
+   * switching the plugin off ended it, and the end of what it printed.
+   */
+  done: Promise<{ code: number | null, stopped: boolean, output: string }>
+  stop: () => void
+}
+
+/**
+ * Programs, in the desktop app (ctx.process, API 20). The plugin names what
+ * it needs ('ffmpeg'), the user picks the program in a file dialog, and only
+ * what was picked can be run.
+ */
+export interface PluginProcess {
+  /** False outside the desktop app: there, every call rejects. */
+  readonly available: boolean
+  /** Where the program picked under this name is, or null when none was. */
+  program: (name: string) => Promise<string | null>
+  /** Ask the user to pick it (again). Resolves its path, or the one from before (or null) when they cancel. */
+  pick: (name: string) => Promise<string | null>
+  /** Forget the pick. */
+  forget: (name: string) => Promise<void>
+  /**
+   * Start it with these arguments, each passed as it is: there is no shell,
+   * so nothing needs quoting. Resolves once it runs; rejects when it won't
+   * start (`code` 'not-picked' when the user picked none). `cwd` is a folder
+   * ctx.fs could reach, the plugin's own without it. Four at once at most;
+   * they stop when the plugin is switched off or playhound closes.
+   */
+  run: (name: string, args?: string[], opts?: { cwd?: string, onOutput?: (text: string, stream: 'stdout' | 'stderr') => void }) => Promise<ProgramRun>
 }
 
 /** A command in the palette (Ctrl K), listed under the plugin's name. */
@@ -1050,7 +1128,11 @@ export interface PluginContext {
      * with the theme's name as before. Returns an unsubscribe.
      */
     onThemeChange: (fn: (theme: string) => void) => () => void
-    toast: (text: string, opts?: { tone?: 'info' | 'success' | 'error', detail?: string }) => void
+    /**
+     * A short message. `action` puts a button on it (API 20), which also
+     * closes it; `duration` is how long it stays, in ms (0: until closed).
+     */
+    toast: (text: string, opts?: { tone?: 'info' | 'success' | 'error', detail?: string, action?: { label: string, run: () => void | Promise<void> }, duration?: number }) => void
     /**
      * Say how the plugin is doing (API 6): a dot on its rail button and a
      * line in Settings → Plugins. Null clears it; cleared when the plugin is
@@ -1167,6 +1249,19 @@ export interface PluginContext {
      * most. See LibraryMenuItemDef.
      */
     menu: (items: LibraryMenuItemDef[] | null) => void
+    /**
+     * Read the library's folders again, as Rescan folder does, whether or
+     * not they are watched (API 20): after changing files in them. Resolves
+     * once the library has what is there now. Calls made while one is
+     * waiting share it.
+     */
+    rescan: () => Promise<void>
+    /**
+     * Where a library video is on this computer, a full path (permission
+     * `filesystem` or `process-exec`; API 20). Null if it isn't in the
+     * library or has no file here (a stream, the browser, Android).
+     */
+    pathOf: (videoId: string) => Promise<string | null>
     /**
      * A link that streams this library video to devices on the network
      * (with seeking), for as long as the plugin is on; null if there is no
@@ -1358,6 +1453,10 @@ export interface PluginContext {
      */
     socket: (opts: { host: string, port: number }) => Promise<NetSocket>
   }
+  /** Files in the library's folders (permission `filesystem`; API 20). */
+  fs: PluginFs
+  /** Programs on this computer that the user picked (permission `process-exec`; API 20). */
+  process: PluginProcess
   /** Answering devices on the network from the desktop app's LAN server (permission `serve`). */
   http: {
     /** False outside the desktop app: there, serve() throws. */

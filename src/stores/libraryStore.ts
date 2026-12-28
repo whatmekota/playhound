@@ -1322,6 +1322,27 @@ export const useLibraryStore = defineStore('library', () => {
     await loadRoots(roots, false)
   }
 
+  /** A rescan asked for while another reads: it starts after, and every such call shares it. */
+  let nextRescan: Promise<void> | null = null
+  let rescanning: Promise<void> | null = null
+  /**
+   * A rescan that begins after this call, so what was just changed on disk
+   * is in it (library.rescan of the plugins). One already reading may have
+   * passed that folder.
+   */
+  function rescanFresh(): Promise<void> {
+    if (nextRescan)
+      return nextRescan
+    const before = Promise.allSettled([rescanning, refreshRun])
+    const mine = before.then(() => {
+      nextRescan = null
+      rescanning = rescan().finally(() => (rescanning = null))
+      return rescanning
+    })
+    nextRescan = mine
+    return mine
+  }
+
   // ── Renaming and deleting files (stores/libraryFiles.ts) ──────────────────
   /** Which library folder a file was read from, by handle, and its path there; null for one that wasn't. */
   function placeOf(f: File): { root: number, path: string } | null {
@@ -1764,6 +1785,7 @@ export const useLibraryStore = defineStore('library', () => {
     reconnect,
     forgetFolder,
     rescan,
+    rescanFresh,
     writableFolder,
     folderHandleFor,
     writableDirOf,

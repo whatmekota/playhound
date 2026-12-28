@@ -72,7 +72,7 @@ there was before permissions existed (the first nine below), and Settings →
 Plugins labels it **Full access (older plugin)**. With a list (or with
 `"api": 2` or more, which means "I list what I need"), the plugin gets only
 what it lists; asking for nothing is fine. The API 3 permissions always have
-to be listed, by older plugins too, and so do the later ones (`heart`).
+to be listed, by older plugins too, and so do the later ones (`heart`, `filesystem`, `process-exec`).
 
 | Permission       | Shown to the user as                                                                      | Opens                                                                                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,7 +80,7 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 | `scripts`        | Read the loaded scripts and load its own                                                  | `scripts.*`                                                                                                                                                                             |
 | `player`         | See what is playing, where, the picture, and your edges and intensity                     | `player.state / onChange / script / frame / clock / picture / onPicture / video`, `playback.onEnded`, `session.edgeState / onEdge / onFinish`, `session.intensity.get / max / onChange` |
 | `playback`       | Play, pause, seek and change the speed of videos                                          | `playback.play / pause / resume / playFingerprint / next / previous`, `player.seek / setRate`                                                                                           |
-| `library`        | Read your library: videos, their scripts, stats, playlists and clips                      | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes / clips / clipLists / onClipsChange / menu`, `music.analyse({ video })`          |
+| `library`        | Read your library: videos, their scripts, stats, playlists and clips                      | `library.list / analyse / onChange / fingerprint / info / media / thumbnail / scripts / open / strokes / clips / clipLists / onClipsChange / menu / rescan`, `music.analyse({ video })` |
 | `library-edit`   | Change your videos' tags, source links and creators                                       | `library.tag`, `library.setSource`, `library.setCreator`                                                                                                                                |
 | `network`        | Connect to servers through playhound                                                      | `net.fetch`                                                                                                                                                                             |
 | `stage`          | Show its own page, draw over the video and change how the picture looks                   | `ui.page / openPage / showStage / overlay`, `player.effects`                                                                                                                            |
@@ -91,6 +91,8 @@ to be listed, by older plugins too, and so do the later ones (`heart`).
 | `socket`         | Connect to apps and devices on your network                                               | `net.socket`                                                                                                                                                                            |
 | `serve`          | Share your library with devices on your network                                           | `http.serve / url / urls / rootAliases / stop`, `library.mediaUrl / scriptUrl` (these two need `library` as well)                                                                       |
 | `heart`          | Read your heart rate, and supply it from another app or device                            | _(6)_ `heart.reading / onReading / provide`                                                                                                                                             |
+| `filesystem`     | Read, change, move and delete files in your library folders                               | _(20)_ `fs.*`, `library.pathOf`                                                                                                                                                         |
+| `process-exec`   | Run programs you pick on this computer, which can do anything you can                     | _(20)_ `process.*`, `library.pathOf`                                                                                                                                                    |
 
 Everything else needs none: settings, storage, the panel, commands, styles,
 toasts, `ui.stage / onStageChange / theme / onThemeChange`, `motion.readout`,
@@ -176,6 +178,10 @@ The full contract, with comments, is in
 | `library.provide({ label, videos, scripts })` _(3)_                                | add videos from another app to the library; see [Library sources](#library-sources)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `library.menu(items)` _(19)_                                                       | items of the plugin's own in a library video's menu (right-click, long press, "…"), run with the videos it was opened on. Permission `library`. See [API 19](#api-19)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `library.maxProvided` _(19)_                                                       | how many videos one `library.provide` source can hold, a number (100000); absent before API 19, where it was 20000                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `library.rescan()` _(20)_                                                          | read the library's folders again, after changing files in them. Permission `library`. See [API 20](#api-20)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `library.pathOf(id)` _(20)_                                                        | where a library video is on this computer. Permission `filesystem` or `process-exec`. See [API 20](#api-20)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `fs.*` _(20)_                                                                      | files in the library's folders and the plugin's own: read, write, copy, move, delete; see [API 20](#api-20)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `process.*` _(20)_                                                                 | programs the user picked, such as ffmpeg; see [API 20](#api-20)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `session.*` _(3)_                                                                  | edges, the intensity knob, finishes; see [Session control](#session-control)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.theme / onThemeChange` _(3)_                                                   | the theme's id (also `data-theme` on `<html>`), and a call when it changes, after its CSS variables have the new colours: read them with `getComputedStyle(document.documentElement)` to repaint a canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `commands.keyFree(kbd)` _(3)_                                                      | whether a shortcut could be had: not the browser's, not one of playhound's (as the user set them), not one the user gave another plugin's command, not another plugin's. `kbd` in `register` may also be a list (`['Shift+B', 'Alt+B']`): the first free one is taken, and only when none is free is that logged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -1602,6 +1608,103 @@ ctx.library.menu([
   },
 ])
 const max = ctx.library.maxProvided ?? 20000
+```
+
+## API 20
+
+API 20 (playhound 2.6.0) lets a plugin **work with the user's files and run
+their programs**, in the desktop app: convert a video with ffmpeg, put the
+new one in place, have the library read again, and offer to delete the old
+one.
+
+- **`library.rescan()`** (permission `library`) reads the library's folders
+  again, like Rescan folder, and resolves once the library has what is there.
+  It always begins after your call, so what you just changed is in it.
+- **`library.pathOf(id)`** (permission `filesystem` or `process-exec`) is
+  where a library video is on this computer, a full path; null for one that
+  has no file here.
+- **`fs.*`** (permission `filesystem`): `folders()`, `stat(path)`,
+  `list(path)`, `read(path, { offset, length }?)`, `readText(path)`,
+  `write(path, data, { overwrite }?)`, `mkdir(path)`,
+  `copy(from, to, { overwrite }?)`, `move(from, to, { overwrite }?)` (a
+  rename too) and `remove(path, { permanent }?)`.
+  - Paths are full ones. Only **the library's folders** and **a folder of
+    the plugin's own** can be reached (`folders()` gives both: `{ library,
+own }`); a link inside them that leads elsewhere doesn't count. Use
+    `own` for what is still being made.
+  - Nothing is replaced unless you pass `overwrite: true`.
+  - `remove` goes to the Recycle Bin. `permanent: true` takes a file off the
+    disk at once (a folder has to be empty).
+  - `read` and `write` move 256 MB at a time at most; `copy` and `move` have
+    no limit.
+  - A call that fails rejects with an `Error` whose `code` is the system's
+    where there is one: `'ENOENT'`, `'EEXIST'`, `'EBUSY'` (often: the video
+    is playing).
+- **`process.*`** (permission `process-exec`) runs programs **the user
+  picked**. The plugin names what it needs (`'ffmpeg'`); `pick(name)` opens
+  a file dialog that says which plugin asks, and the choice is kept.
+  `program(name)` is the path picked, or null; `forget(name)` drops it.
+  - `run(name, args, { cwd, onOutput }?)` starts it and resolves to
+    `{ done, stop() }`. `done` resolves to `{ code, stopped, output }`,
+    `output` being the end of what it printed; `onOutput(text, stream)` gets
+    it as it comes, `stream` being `'stdout'` or `'stderr'`.
+  - Arguments are passed as they are. There is no shell, so nothing needs
+    quoting, and pipes, `&&` and `.bat` files don't work.
+  - `cwd` is a folder `fs` could reach; without it, the plugin's own.
+  - Four at once at most, at a lower priority than playback. They stop when
+    the plugin is switched off, and when playhound reloads or closes.
+- **`ui.toast(text, { action: { label, run }, duration })`** puts a button on
+  a toast. It stays 12 seconds unless `duration` (in ms; 0: until closed)
+  says otherwise. Needs no permission.
+
+`fs.available` and `process.available` are false in the browser and on
+Android, where every call rejects. Write `"api": 20` and
+`"minPlayhound": "2.6.0"`, or look first (`ctx.fs?.available`).
+
+```js
+// "permissions": ["library", "player", "filesystem", "process-exec"]
+async function toAv1(ctx, video) {
+  const { fs, process, library } = ctx
+  const path = await library.pathOf(video.id)
+  if (!path || (!await process.program('ffmpeg') && !await process.pick('ffmpeg')))
+    return
+  const { own } = await fs.folders()
+  const made = `${own}/${Date.now()}.mp4`
+  const run = await process.run('ffmpeg', ['-i', path, '-c:v', 'libsvtav1', '-c:a', 'copy', made])
+  const { code, output } = await run.done
+  if (code !== 0) {
+    await fs.remove(made, { permanent: true }).catch(() => {})
+    throw new Error(output.trim().split('\n').pop())
+  }
+  const old = path.replace(/(\.[^.]+)$/, '.old$1')
+  await fs.move(path, old)
+  await fs.move(made, path)
+  await library.rescan()
+  const name = path.split(/[\\/]/).pop()
+  await ctx.storage.set(`old:${name}`, old)
+}
+
+// When the new one is opened: offer to delete the original.
+let last = null
+ctx.player.onChange(async ({ title }) => {
+  if (!title || title === last)
+    return
+  last = title
+  const old = await ctx.storage.get(`old:${title}`)
+  if (!old)
+    return
+  ctx.ui.toast('Converted to AV1', {
+    detail: 'The original is still there.',
+    action: {
+      label: 'Delete the original',
+      async run() {
+        await ctx.fs.remove(old)
+        await ctx.storage.del(`old:${title}`)
+        await ctx.library.rescan()
+      },
+    },
+  })
+})
 ```
 
 ## An example

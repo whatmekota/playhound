@@ -1,4 +1,5 @@
 import type { VideoEntry } from './libraryStore'
+import type { ToastOptions } from '~/composables/useToast'
 import type { HeldAxis } from '~/plugins/api13'
 import type { MenuEntry } from '~/plugins/libraryMenu'
 import type { Access } from '~/plugins/manifest'
@@ -49,6 +50,7 @@ import { floatingDef } from '~/plugins/api15'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
+import { pluginFs, pluginProcess } from '~/plugins/host'
 import { aliasesOf, baseUrl, baseUrls, serve as serveHttp, servingAvailable, shareFile, unserve, unshareAll } from '~/plugins/http'
 import { cleanMenuItems, MAX_MENU_ITEMS } from '~/plugins/libraryMenu'
 import { accessOf, addedPermissions, allows, asksFirst, permissionError, PLUGIN_API, readManifest } from '~/plugins/manifest'
@@ -2402,7 +2404,21 @@ export const usePluginStore = defineStore('plugins', () => {
           })
         },
         toast(text, opts = {}) {
-          const o = { detail: opts.detail }
+          const act = opts.action
+          const o: ToastOptions = { detail: opts.detail }
+          if (typeof opts.duration === 'number' && opts.duration >= 0)
+            o.duration = opts.duration
+          if (act && typeof act.label === 'string' && typeof act.run === 'function') {
+            o.action = {
+              label: act.label.slice(0, 40),
+              run: () => void Promise.resolve().then(() => act.run()).catch((err) => {
+                console.error(`[plugin ${id}] a toast's button failed`, err)
+                toast.error(`${manifestName}: ${err instanceof Error ? err.message : String(err)}`)
+              }),
+            }
+            // A question needs longer than a note.
+            o.duration ??= 12_000
+          }
           if (opts.tone === 'success')
             toast.success(String(text), o)
           else if (opts.tone === 'error')
@@ -2472,6 +2488,13 @@ export const usePluginStore = defineStore('plugins', () => {
         provide: gate('library-source', 'library.provide', provide),
         maxProvided: MAX_PROVIDED,
         menu: gate('library', 'library.menu', setMenu),
+        rescan: gate('library', 'library.rescan', () => library.rescanFresh()),
+        pathOf: async (videoId: string) => {
+          if (!allows(access, 'filesystem') && !allows(access, 'process-exec'))
+            throw new Error(`${manifestName} can't use library.pathOf: its manifest doesn't ask for the "filesystem" or the "process-exec" permission`)
+          const entry = entryNamed(videoId)
+          return (entry && library.diskPathFor(entry)) || null
+        },
         mediaUrl: gate('serve', 'library.mediaUrl', gate('library', 'library.mediaUrl', mediaUrl)),
         scriptUrl: gate('serve', 'library.scriptUrl', gate('library', 'library.scriptUrl', scriptUrl)),
         scripts: gate('library', 'library.scripts', libraryScripts),
@@ -2705,6 +2728,8 @@ export const usePluginStore = defineStore('plugins', () => {
           return sock
         }),
       },
+      fs: pluginFs(id, (call, fn) => gate('filesystem', call, fn)),
+      process: pluginProcess(id, manifestName, (call, fn) => gate('process-exec', call, fn), later),
       http: {
         available: servingAvailable(),
         serve: gate('serve', 'http.serve', serve),

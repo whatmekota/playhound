@@ -37,10 +37,12 @@ import { APP_VERSION, meetsMin, readStoreFields, shortVersion } from './storeMet
  * plugin's own web page; 18 the class kit (src/styles/plugin-kit.css),
  * ctx.api, a button field that asks before it runs, a colour field, and
  * onThemeChange for the accent too; 19 items of its own in a library video's
- * menu (library.menu) and library.maxProvided. Plugins written for older
+ * menu (library.menu) and library.maxProvided; 20 reading the library's
+ * folders again (library.rescan), files (fs), programs the user picked
+ * (process) and a button on a toast. Plugins written for older
  * ones run as before.
  */
-export const PLUGIN_API = 19
+export const PLUGIN_API = 20
 
 export interface PermissionInfo {
   id: PluginPermission
@@ -67,7 +69,7 @@ export const PERMISSIONS: PermissionInfo[] = [
   { id: 'scripts', label: 'Read the loaded scripts and load its own', api: 'scripts.*' },
   { id: 'player', label: 'See what is playing, where, the picture, and your edges and intensity', api: 'player.state, player.onChange, player.script, player.frame, player.video, player.clock, playback.onEnded, session.edgeState, session.onEdge, session.intensity.get / max / onChange' },
   { id: 'playback', label: 'Play, pause, seek and change the speed of videos', api: 'playback.play, pause, resume, playFingerprint, player.seek, player.setRate' },
-  { id: 'library', label: 'Read your library: videos, their scripts, stats, playlists and clips', api: 'library.list, analyse, onChange, fingerprint, info, media, thumbnail, scripts, open, strokes, clips, clipLists, onClipsChange; music.analyse of a library video' },
+  { id: 'library', label: 'Read your library: videos, their scripts, stats, playlists and clips', api: 'library.list, analyse, onChange, fingerprint, info, media, thumbnail, scripts, open, strokes, clips, clipLists, onClipsChange, menu, rescan; music.analyse of a library video' },
   { id: 'library-edit', label: 'Change your videos\' tags, source links and creators', api: 'library.tag, library.setSource, library.setCreator', level: 'data' },
   { id: 'network', label: 'Connect to servers through playhound', api: 'net.fetch', level: 'data' },
   { id: 'stage', label: 'Show its own page, draw over the video and change how the picture looks', api: 'ui.page, ui.openPage, ui.showStage, ui.overlay, player.effects' },
@@ -82,6 +84,9 @@ export const PERMISSIONS: PermissionInfo[] = [
   { id: 'serve', label: 'Share your library with devices on your network', api: 'http.serve, library.mediaUrl, library.scriptUrl', level: 'data' },
   // API 6.
   { id: 'heart', label: 'Read your heart rate, and supply it from another app or device', api: 'heart.reading, heart.onReading, heart.provide', level: 'data' },
+  // API 20.
+  { id: 'filesystem', label: 'Read, change, move and delete files in your library folders', api: 'fs.*, library.pathOf', level: 'data' },
+  { id: 'process-exec', label: 'Run programs you pick on this computer, which can do anything you can', api: 'process.*, library.pathOf', level: 'data' },
 ]
 
 /**
@@ -202,8 +207,8 @@ export function readManifest(raw: unknown): PluginManifest {
   }
 }
 
-/** What only the desktop app can do: web views (Electron's), sockets and the LAN server (its main process). */
-export const DESKTOP_ONLY_PERMISSIONS: readonly PluginPermission[] = ['web', 'socket', 'serve']
+/** What only the desktop app can do: web views (Electron's), sockets, the LAN server, files and programs (its main process). */
+export const DESKTOP_ONLY_PERMISSIONS: readonly PluginPermission[] = ['web', 'socket', 'serve', 'filesystem', 'process-exec']
 
 /**
  * Why a plugin that asks for these permissions can't run here, or null: in

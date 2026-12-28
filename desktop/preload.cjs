@@ -575,6 +575,39 @@ if (winState) {
   ipcRenderer.on('ph:convert:progress', (_event, src, fraction, speed) => fanOut(convertListeners, 'convert progress', String(src), typeof fraction === 'number' ? fraction : null, typeof speed === 'number' ? speed : null))
 }
 
+// ── Files and programs for plugins (main window only) ───────────────────────
+// Everything on window.playhoundDesktop can be reached by any plugin, whatever
+// it asked for. So this is not there: claim() hands it out once, to playhound
+// as it starts (src/plugins/host.ts), before any plugin runs.
+const runListeners = new Set()
+if (winState) {
+  ipcRenderer.on('ph:plugin:run', (_event, runId, kind, value, extra) => fanOut(runListeners, 'plugin program', String(runId), String(kind), value, extra))
+}
+let hostClaimed = false
+const pluginHostApi = winState
+  ? Object.freeze({
+      claim: () => {
+        if (hostClaimed)
+          return null
+        hostClaimed = true
+        return {
+          /** One of desktop/pluginhost.mjs's file operations: { value } or { error, code }. */
+          fs: (id, op, args) => ipcRenderer.invoke('ph:plugin:fs', String(id), String(op), ...(Array.isArray(args) ? args : [])),
+          /** Where the program the user picked under this name is, or null. */
+          program: (id, name) => ipcRenderer.invoke('ph:plugin:program', id, name),
+          /** The file dialog, to pick one: { path } (null: none picked) or { error }. */
+          pickProgram: (id, name, pluginName) => ipcRenderer.invoke('ph:plugin:program:pick', id, name, pluginName),
+          forgetProgram: (id, name) => ipcRenderer.invoke('ph:plugin:program:forget', id, name),
+          /** Start a picked program: { ok } once it runs, or { error, code }. */
+          startRun: (runId, id, name, args, cwd) => ipcRenderer.invoke('ph:plugin:run:start', runId, id, name, args, cwd),
+          stopRun: runId => ipcRenderer.send('ph:plugin:run:stop', runId),
+          /** Calls `cb(runId, 'output', text, stream)` and `cb(runId, 'exit', code, stopped)`; returns an unsubscribe. */
+          onRun: listen(runListeners),
+        }
+      },
+    })
+  : null
+
 const webApi = winState
   ? Object.freeze({
       /** A new view, hidden until laid out: { id } or { error }. */
@@ -626,6 +659,7 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
   net: netApi ?? undefined,
   http: httpApi ?? undefined,
   plugins: pluginsApi ?? undefined,
+  pluginHost: pluginHostApi ?? undefined,
   web: webApi ?? undefined,
   tcode: tcodeApi ?? undefined,
   xr: xrApi ?? undefined,

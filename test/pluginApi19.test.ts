@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEntryActions } from '~/components/library/useEntryActions'
 import { useToast } from '~/composables/useToast'
 import { cleanMenuItems, MAX_MENU_ITEMS, MAX_MENU_LABEL, pluginMenuEntries } from '~/plugins/libraryMenu'
-import { PLUGIN_API, readManifest } from '~/plugins/manifest'
+import { readManifest } from '~/plugins/manifest'
 import { cleanProvidedList, entryOf, MAX_PROVIDED } from '~/plugins/provider'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -42,8 +42,7 @@ beforeEach(() => {
 afterEach(() => stops.splice(0).forEach(s => s()))
 
 describe('plugin API 19', () => {
-  it('speaks API 19 and says how many videos a source can hold', () => {
-    expect(PLUGIN_API).toBe(19)
+  it('says how many videos a source can hold', () => {
     expect(MAX_PROVIDED).toBe(100_000)
     expect(plugin().library.maxProvided).toBe(100_000)
     // Reading the limit needs no permission.

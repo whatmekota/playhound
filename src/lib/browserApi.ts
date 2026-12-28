@@ -349,6 +349,8 @@ export interface DesktopInfo {
   net?: DesktopNet
   /** Plugins' answers on the LAN server (desktop/pluginhttp.mjs). Main window only; absent before 2.2. */
   http?: DesktopHttp
+  /** Files and programs for plugins: claim() answers once, then null (src/plugins/host.ts takes it). Main window only; absent before 2.6. */
+  pluginHost?: { claim: () => DesktopPluginHost | null }
   /** Plugins loaded from a folder (desktop/devplugins.mjs). Main window only; absent in older builds. */
   plugins?: DesktopPlugins
   /** Web views for plugins (desktop/webview.mjs). Main window only; absent in older builds. */
@@ -493,6 +495,19 @@ export interface DesktopWeb {
   onState: (cb: (id: number, patch: DesktopWebPatch) => void) => () => void
   onKey: (cb: (key: 'Escape' | 'Backquote' | 'KeyK' | `browser:${string}`) => void) => () => void
   onActivity: (cb: () => void) => () => void
+}
+
+type HostAnswer<T> = { value: T, error?: undefined } | { error: string, code?: string | null, value?: undefined }
+
+/** Files and programs for plugins (desktop/pluginhost.mjs), as claim() hands them out. */
+export interface DesktopPluginHost {
+  fs: (pluginId: string, op: string, args: unknown[]) => Promise<HostAnswer<unknown>>
+  program: (pluginId: string, name: string) => Promise<string | null>
+  pickProgram: (pluginId: string, name: string, pluginName: string) => Promise<{ path: string | null, error?: undefined } | { error: string, path?: undefined }>
+  forgetProgram: (pluginId: string, name: string) => Promise<void>
+  startRun: (runId: string, pluginId: string, name: string, args: string[], cwd: string | null) => Promise<{ ok: true, error?: undefined } | { error: string, code?: string | null }>
+  stopRun: (runId: string) => void
+  onRun: (cb: (runId: string, kind: 'output' | 'exit', value: string | number | null, extra: string | boolean) => void) => () => void
 }
 
 export interface DesktopPlugins {

@@ -162,6 +162,8 @@ export function setupLibraryFiles({ ipcMain, allowed, window, shell, watch = fs.
   })
 
   return {
+    /** The library's folders on disk ('' for one not found). */
+    roots: () => [...roots],
     /** Whether `target` (absolute) is in one of the library's folders. */
     inLibrary(target) {
       return typeof target === 'string' && path.isAbsolute(target) && roots.some(r => r && isInside(r, target))
