@@ -1657,6 +1657,13 @@ own }`); a link inside them that leads elsewhere doesn't count. Use
   a toast. It stays 12 seconds unless `duration` (in ms; 0: until closed)
   says otherwise. Needs no permission.
 
+- **`player.setFullscreen(on)`** (permission `playback`) puts the video in
+  fullscreen or back, and resolves whether it is so; `player.isFullscreen()`
+  (permission `player`) says how it is. For a plugin that takes the user to
+  its own page and back: leave fullscreen, open the page, and restore it with
+  `ui.showStage('player')`. In a browser it needs a click a few seconds
+  before; the desktop and Android apps don't.
+
 `fs.available` and `process.available` are false in the browser and on
 Android, where every call rejects. Write `"api": 20` and
 `"minPlayhound": "2.6.0"`, or look first (`ctx.fs?.available`).

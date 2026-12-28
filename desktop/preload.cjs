@@ -591,6 +591,8 @@ const pluginHostApi = winState
           return null
         hostClaimed = true
         return {
+          /** Count as a click: fullscreen wants a recent one. */
+          gesture: () => ipcRenderer.invoke('ph:plugin:gesture'),
           /** One of desktop/pluginhost.mjs's file operations: { value } or { error, code }. */
           fs: (id, op, args) => ipcRenderer.invoke('ph:plugin:fs', String(id), String(op), ...(Array.isArray(args) ? args : [])),
           /** Where the program the user picked under this name is, or null. */

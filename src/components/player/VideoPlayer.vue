@@ -651,6 +651,29 @@ function toggleFullscreen() {
     void rootEl.value?.requestFullscreen().catch(() => {})
 }
 
+/** Fullscreen on or off, as a plugin asks (player.setFullscreen). Popped out, the pop-out keeps its own. */
+async function setFullscreen(on: boolean): Promise<boolean> {
+  if (popped.value || player.isFullscreen === on)
+    return player.isFullscreen === on
+  if (isAndroidApp) {
+    setAppFullscreen(on)
+    return true
+  }
+  // The view it was called with may still be on its way in: moving the player about would end fullscreen.
+  await nextTick()
+  await new Promise(resolve => requestAnimationFrame(resolve))
+  try {
+    if (!on)
+      await document.exitFullscreen()
+    else
+      await (compact.value ? document.documentElement : rootEl.value)?.requestFullscreen()
+    return !!document.fullscreenElement === on
+  }
+  catch {
+    return false
+  }
+}
+
 /**
  * The Android app's fullscreen. Capacitor turns the WebView's own down, so
  * the page lays itself out for it (player.isFullscreen) and the app hides
@@ -1427,7 +1450,7 @@ function closeMini() {
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
 onMounted(() => {
-  playback.bindPlayer({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume, toggleMute, toggleFullscreen, togglePopout, frame, video: () => videoEl.value })
+  playback.bindPlayer({ play, pause, togglePlay, seek, seekRelative, setSpeed, setVolume, toggleMute, toggleFullscreen, setFullscreen, togglePopout, frame, video: () => videoEl.value })
   window.addEventListener('keydown', onKeyDown)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   poke()

@@ -46,6 +46,8 @@ export interface PlayerControls {
   setVolume: (volume: number) => void
   toggleMute: () => void
   toggleFullscreen: () => void
+  /** The player itself into fullscreen or out of it; whether it is as asked then. */
+  setFullscreen?: (on: boolean) => Promise<boolean>
   /** Into the pop-out window and back. Needs a click or key press to open. */
   togglePopout: () => void
   /** The picture showing now as a JPEG data URL, at most `maxWidth` wide; null without one. */
@@ -940,6 +942,8 @@ export const usePlaybackStore = defineStore('playback', () => {
     else
       ctl()?.toggleFullscreen()
   }
+  /** The video's fullscreen, whatever view shows (for plugins that go back to the player). */
+  const setFullscreen = async (on: boolean) => await ctl()?.setFullscreen?.(on) ?? false
   const togglePopout = () => ctl()?.togglePopout()
 
   function toggleShuffle() {
@@ -1002,6 +1006,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     setVolume,
     toggleMute,
     toggleFullscreen,
+    setFullscreen,
     claimFullscreen,
     togglePopout,
     toggleShuffle,

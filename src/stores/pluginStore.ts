@@ -50,7 +50,7 @@ import { floatingDef } from '~/plugins/api15'
 import { canRead, folderSignature, readFolder } from '~/plugins/devFolder'
 import { motionFilters } from '~/plugins/filters'
 import { fingerprintOf, fingerprintSize } from '~/plugins/fingerprint'
-import { pluginFs, pluginProcess } from '~/plugins/host'
+import { hostGesture, pluginFs, pluginProcess } from '~/plugins/host'
 import { aliasesOf, baseUrl, baseUrls, serve as serveHttp, servingAvailable, shareFile, unserve, unshareAll } from '~/plugins/http'
 import { cleanMenuItems, MAX_MENU_ITEMS } from '~/plugins/libraryMenu'
 import { accessOf, addedPermissions, allows, asksFirst, permissionError, PLUGIN_API, readManifest } from '~/plugins/manifest'
@@ -2615,6 +2615,15 @@ export const usePluginStore = defineStore('plugins', () => {
         setRate: gate('playback', 'player.setRate', (rate: number) => {
           if (typeof rate === 'number' && Number.isFinite(rate))
             playback.setSpeed(rate)
+        }),
+        isFullscreen: gate('player', 'player.isFullscreen', () => player.isFullscreen),
+        setFullscreen: gate('playback', 'player.setFullscreen', async (on: boolean) => {
+          // Never over the panic cover, which a fullscreen player would hide.
+          if (on && safety.panicked)
+            return false
+          if (on)
+            await hostGesture()
+          return playback.setFullscreen(on === true)
         }),
         video: gate('player', 'player.video', () => (player.videoKind === 'external' || player.audioOnly ? null : playback.videoElement())),
         effects: gate('stage', 'player.effects', (fx: PictureEffects | null) => {

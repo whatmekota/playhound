@@ -17,6 +17,9 @@ export const HOST_NEEDS_DESKTOP = 'Files and programs need the playhound desktop
 
 export const hostAvailable = () => !!host
 
+/** Count as a click for the browser's own rules (fullscreen), where the desktop app can. */
+export const hostGesture = async () => host?.gesture?.().catch(() => {})
+
 type Gate = <A extends unknown[], R>(call: string, fn: (...a: A) => R) => (...a: A) => R
 
 async function ask<T>(id: string, op: string, ...args: unknown[]): Promise<T> {

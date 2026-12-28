@@ -68,7 +68,7 @@ export const PERMISSIONS: PermissionInfo[] = [
   { id: 'device', label: 'Move your device, and reshape scripts on their way to it', api: 'motion.take, motion.direct, motion.filter', level: 'device' },
   { id: 'scripts', label: 'Read the loaded scripts and load its own', api: 'scripts.*' },
   { id: 'player', label: 'See what is playing, where, the picture, and your edges and intensity', api: 'player.state, player.onChange, player.script, player.frame, player.video, player.clock, playback.onEnded, session.edgeState, session.onEdge, session.intensity.get / max / onChange' },
-  { id: 'playback', label: 'Play, pause, seek and change the speed of videos', api: 'playback.play, pause, resume, playFingerprint, player.seek, player.setRate' },
+  { id: 'playback', label: 'Play, pause, seek and change the speed of videos', api: 'playback.play, pause, resume, playFingerprint, player.seek, player.setRate, player.setFullscreen' },
   { id: 'library', label: 'Read your library: videos, their scripts, stats, playlists and clips', api: 'library.list, analyse, onChange, fingerprint, info, media, thumbnail, scripts, open, strokes, clips, clipLists, onClipsChange, menu, rescan; music.analyse of a library video' },
   { id: 'library-edit', label: 'Change your videos\' tags, source links and creators', api: 'library.tag, library.setSource, library.setCreator', level: 'data' },
   { id: 'network', label: 'Connect to servers through playhound', api: 'net.fetch', level: 'data' },

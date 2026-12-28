@@ -501,6 +501,8 @@ type HostAnswer<T> = { value: T, error?: undefined } | { error: string, code?: s
 
 /** Files and programs for plugins (desktop/pluginhost.mjs), as claim() hands them out. */
 export interface DesktopPluginHost {
+  /** Count as a click, for fullscreen asked for a while after one. */
+  gesture?: () => Promise<void>
   fs: (pluginId: string, op: string, args: unknown[]) => Promise<HostAnswer<unknown>>
   program: (pluginId: string, name: string) => Promise<string | null>
   pickProgram: (pluginId: string, name: string, pluginName: string) => Promise<{ path: string | null, error?: undefined } | { error: string, path?: undefined }>

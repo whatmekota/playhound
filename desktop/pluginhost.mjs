@@ -254,6 +254,12 @@ export function setupPluginHost({ ipcMain, allowed, window, roots, dataDir, tras
     }
   })
 
+  // The second argument is the point: it runs as if the user had clicked.
+  ipcMain.handle('ph:plugin:gesture', async (event) => {
+    if (allowed(event))
+      await event.sender.executeJavaScript('void 0', true)
+  })
+
   // ── Programs ───────────────────────────────────────────────────────────────
 
   const picked = id => (state.pluginPrograms && Object.hasOwn(state.pluginPrograms, id) ? state.pluginPrograms[id] : {})

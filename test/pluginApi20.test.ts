@@ -3,7 +3,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useToast } from '~/composables/useToast'
 import { PLUGIN_API, readManifest } from '~/plugins/manifest'
+import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePluginStore } from '~/stores/pluginStore'
+import { useSafetyStore } from '~/stores/safetyStore'
 
 const host = vi.hoisted(() => {
   const h = {
@@ -66,6 +68,20 @@ beforeEach(() => {
 afterEach(() => stops.splice(0).forEach(s => s()))
 
 describe('plugin API 20', () => {
+  it('puts the video back in fullscreen for a plugin that may drive the player, never over the panic cover', async () => {
+    const setFullscreen = vi.fn(async (_on: boolean) => true)
+    usePlaybackStore().bindPlayer({ setFullscreen } as any)
+    await expect(call(() => plugin(['player']).player.setFullscreen(true))).rejects.toThrow(/"playback" permission/)
+    const ctx = plugin(['player', 'playback'])
+    expect(ctx.player.isFullscreen()).toBe(false)
+    expect(await ctx.player.setFullscreen(true)).toBe(true)
+    expect(setFullscreen).toHaveBeenCalledWith(true)
+    useSafetyStore().panicked = true
+    expect(await ctx.player.setFullscreen(true)).toBe(false)
+    expect(setFullscreen).toHaveBeenCalledOnce()
+    useSafetyStore().panicked = false
+  })
+
   it('takes the desktop\'s side once, as the app starts', () => {
     expect(PLUGIN_API).toBe(20)
     expect(host.claims).toBe(1)
