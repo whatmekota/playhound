@@ -8,7 +8,7 @@ import net from 'node:net'
 import { Readable } from 'node:stream'
 import { encrypt as megaEncrypt } from 'megajs'
 import forge from 'node-forge'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forgetStorageUrl, internals, megaRange, QuotaError, storageGet, waitText } from '../server/megaStorage.mjs'
 import { noSniAgentFor, noSniOptions } from '../server/net.mjs'
 
@@ -19,6 +19,7 @@ afterEach(async () => {
   for (const c of closers.splice(0))
     await c()
   delete (noSniOptions as Record<string, unknown>).ca
+  delete (noSniOptions as Record<string, unknown>).lookup
   // A request stopped before its connection was up leaves that connection with the agent: let go of it.
   noSniAgentFor(null).destroy()
 })
@@ -156,6 +157,10 @@ async function tlsServer(c: ReturnType<typeof certificates>) {
 
 describe('the storage server asked without its name in the handshake', () => {
   const c = certificates()
+  // "localhost" is ::1 alone on some computers; these servers listen on 127.0.0.1.
+  beforeEach(() => {
+    Object.assign(noSniOptions, { lookup: (_h: string, o: { all?: boolean }, cb: (...a: unknown[]) => void) => (o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)) })
+  })
 
   it('sends no name, and still checks the certificate against the host asked for', async () => {
     const t = await tlsServer(c)

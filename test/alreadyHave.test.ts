@@ -11,11 +11,12 @@ describe('a video that is there already', () => {
     expect(haveKey('Videos/sub/My Clip.MP4')).toBe('my clip')
   })
 
-  it('takes the same name and size, not another size; with no size from the host, the same name', () => {
+  it('takes the same name and size, not another size; with no size from the host, only the very same name in that folder', () => {
     const files = [f('Clip.mp4', 999), f('Clip (2).mp4', 3000, true), f('Clip.funscript', 3000)]
     expect(findHave(files, 'Clip', 3000)).toEqual({ file: files[1], by: 'size' })
     expect(findHave(files, 'Clip', 5)).toBeNull()
-    expect(findHave(files, 'Clip', null)).toEqual({ file: files[1], by: 'name' })
+    expect(findHave(files, 'Clip', null)).toBeNull()
+    expect(findHave(files, 'Clip (2)', null)).toEqual({ file: files[1], by: 'name' })
     expect(findHave(files, 'Other', null)).toBeNull()
     expect(findHave([f('Clip.mp4', 0)], 'Clip', null)).toBeNull()
     expect(sameNameOther(files, 'Clip', 5)?.name).toBe('Clip.mp4')

@@ -62,12 +62,44 @@ afterEach(() => {
 })
 
 describe('the built-in Intiface Engine', () => {
+  it('leaves whoever used an Intiface of their own before with it', async () => {
+    const asked = backend({ '/intiface': () => [200, STATUS] })
+    localStorage.setItem('ph:buttplug.url', 'ws://192.168.1.5:12345')
+    const { useButtplug } = await import('~/composables/useButtplug')
+    await useButtplug().connect('ws://192.168.1.5:12345')
+    expect(fake.urls).toEqual(['ws://192.168.1.5:12345'])
+    expect(asked.some(a => a.path === '/intiface/start')).toBe(false)
+  })
+
+  it('stops an engine that comes up after Stop', async () => {
+    let up = () => {}
+    const asked = backend({
+      '/intiface': () => [200, STATUS],
+      '/intiface/start': () => [200, { ...STATUS, running: true, port: 12345, url: 'ws://127.0.0.1:12345' }],
+      '/intiface/stop': () => [200, STATUS],
+    })
+    const inner = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/intiface/start'))
+        await new Promise<void>(resolve => (up = resolve))
+      return inner(url, init)
+    })
+    const engine = await import('~/composables/useIntifaceEngine')
+    const starting = engine.engineAddress()
+    await vi.waitFor(() => expect(engine.engineStarting.value).toBe(true))
+    await engine.stopEngine()
+    up()
+    await expect(starting).rejects.toThrow('Stopped')
+    expect(asked.at(-1)!.path).toBe('/intiface/stop')
+  })
+
   it('connects through the engine, started (downloaded first if missing) with what it should look for', async () => {
     const asked = backend({
       '/intiface': () => [200, { ...STATUS, installed: false, version: null }],
       '/intiface/start': () => [200, { ...STATUS, running: true, port: 12346, url: 'ws://127.0.0.1:12346', portTaken: true }],
     })
     localStorage.setItem('ph:buttplug.url', 'ws://192.168.1.5:12345')
+    localStorage.setItem('ph:buttplug.engine', JSON.stringify({ mode: 'engine' }))
     const { useButtplug } = await import('~/composables/useButtplug')
     const bp = useButtplug()
     await bp.connect('ws://192.168.1.5:12345')

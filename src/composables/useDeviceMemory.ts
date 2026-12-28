@@ -92,6 +92,10 @@ const scope = effectScope(true)
 const handyStartup = ref<{ attempt: number, retryAt: number } | null>(null)
 let handyTimer: ReturnType<typeof setTimeout> | null = null
 
+/** Bumped when the user stops a retry or disconnects, so an attempt under way is undone rather than left connected. */
+let usbStops = 0
+let handyStops = 0
+
 function offer(link: RememberedLink) {
   if (!offers.value.some(o => o.kind === link.kind))
     offers.value = [...offers.value, link]
@@ -127,10 +131,14 @@ export function forgetDevice(...kinds: LinkKind[]) {
   if (next !== m.value)
     m.value = next
   dropOffer(...kinds)
-  if (kinds.includes('tcode-usb'))
+  if (kinds.includes('tcode-usb')) {
+    usbStops++
     stopUsbRetry()
-  if (kinds.includes('handy-wifi'))
+  }
+  if (kinds.includes('handy-wifi')) {
+    handyStops++
     stopHandyStartup()
+  }
 }
 
 const wanted = (kind: LinkKind) => !!memory().value.links[kind]?.wanted
@@ -188,7 +196,16 @@ export function startDeviceMemory() {
     usbTimer = null
     if (!wanted('tcode-usb'))
       return stopUsbRetry()
-    if (await tryUsb()) {
+    const stops = usbStops
+    const open = await tryUsb()
+    if (stops !== usbStops) {
+      if (open) {
+        await serial.disconnect()
+        forgetDevice('tcode-usb')
+      }
+      return
+    }
+    if (open) {
       stopUsbRetry()
       toast.success('Back on USB', { detail: `${device.baudRate} baud · TCode ${device.tcodeVersion}`, icon: 'i-carbon-plug-filled', key: 'serial' })
       return
@@ -210,7 +227,13 @@ export function startDeviceMemory() {
     handyTimer = null
     if (!wanted('handy-wifi') || handy.connected.value || handy.link.value !== 'wifi')
       return stopHandyStartup()
+    const stops = handyStops
     await handy.connect()
+    if (stops !== handyStops) {
+      if (handy.connected.value)
+        await handy.disconnect()
+      return
+    }
     if (handy.connected.value) {
       stopHandyStartup()
       toast.success('Connected to the Handy', { detail: 'Over WiFi, as last time', icon: 'i-carbon-wifi', key: 'handy' })
@@ -443,6 +466,7 @@ export function useDeviceMemory() {
     stopUsb: () => forgetDevice('tcode-usb'),
     /** The Handy over WiFi: stop the startup tries. */
     stopHandy: () => {
+      handyStops++
       stopHandyStartup()
     },
   }

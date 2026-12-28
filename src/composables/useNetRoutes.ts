@@ -105,21 +105,10 @@ export interface RoutesState {
 
 export const DEFAULT_ROUTES: NetRouteSettings = { direct: true, dns: 'fallback', profiles: [] }
 
-/** The settings to start from: a general proxy set before profiles existed becomes Proxy 1, alone. */
-function initial(): NetRouteSettings {
-  try {
-    if (localStorage.getItem(KEYS.netRoutes.key) === null) {
-      const proxy = (localStorage.getItem(KEYS.netProxy.key) ?? '').trim()
-      if (proxy)
-        return { direct: false, dns: 'fallback', profiles: [{ id: 'proxy1', name: 'Proxy 1', enabled: true, kind: 'http', protocol: proxy.startsWith('https:') ? 'https' : 'http', url: proxy }] }
-    }
-  }
-  catch {}
-  return { ...DEFAULT_ROUTES, profiles: [] }
-}
-
+// The general proxy (useNetProxy) is not made a profile: with none, everything goes its way already, and a copy would keep
+// using the old address once it is changed.
 // Made apart from its export: the auto-import scanner reads names after commas on an export line as more exports ("initial").
-const stored = useLocalStorage<NetRouteSettings>(KEYS.netRoutes.key, initial(), { mergeDefaults: true })
+const stored = useLocalStorage<NetRouteSettings>(KEYS.netRoutes.key, { ...DEFAULT_ROUTES, profiles: [] }, { mergeDefaults: true })
 export const netRoutes = stored
 
 /** What the local proxy reports, or null while it cannot be reached. */

@@ -33,9 +33,12 @@ const VR_TAGS = /(?:_(?:180|360|lr|rl|tb|bt|sbs|ou|mono|3dh|3dv|mkx200|mkx220|vr
  */
 export function haveKey(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name
-  return base
-    .replace(/\.[^.]{1,6}$/, '')
-    .replace(/\s*\(\d{1,3}\)$/, '')
+  return nameKey(base.replace(/\.[^.]{1,6}$/, '').replace(/\s*\(\d{1,3}\)$/, ''))
+}
+
+/** The same without dropping the copy number: "Scene (2)" may be another video. */
+function nameKey(stem: string): string {
+  return stem
     .replace(VR_TAGS, '')
     .replace(/[\s._-]+/g, ' ')
     .trim()
@@ -50,8 +53,8 @@ export function isVideoName(name: string) {
  * Whether a download of `name` (`size` bytes; null when the host says none)
  * is there already. With a size, only a file of the same name and that size
  * counts: one of another size is another video, or half of one, and the
- * download goes on as "Name (2)". With none, the same name is taken as it.
- * One in the folder it saves to goes first.
+ * download goes on as "Name (2)". With none, only the very same
+ * name in the folder it saves to is taken as it. One in that folder goes first.
  */
 export function findHave(files: readonly HaveFile[], name: string, size: number | null): HaveMatch | null {
   const key = haveKey(name)
@@ -64,7 +67,9 @@ export function findHave(files: readonly HaveFile[], name: string, size: number 
     const hit = same.find(f => f.size === size)
     return hit ? { file: hit, by: 'size' } : null
   }
-  return same[0] ? { file: same[0], by: 'name' } : null
+  const plain = nameKey(name.split(/[\\/]/).pop()!.replace(VIDEO, ''))
+  const hit = same.find(f => f.here && nameKey(f.name.replace(VIDEO, '')) === plain)
+  return hit ? { file: hit, by: 'name' } : null
 }
 
 /** A file of the same name and another size, for the card to mention; null when there is none. */

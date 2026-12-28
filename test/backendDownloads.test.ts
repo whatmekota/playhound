@@ -7,6 +7,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { sameItem } from '../es-proxy.mjs'
 import { addRange, autoRoutes, checkContainer, checkName, cleanPrefs, cleanRoute, containerOf, createDownloads, createHostGate, etagMd5, gapsOf, hostKeyOf, isWebPage, openPartFile, parseContentRange, planPieces, retryAfterMs, spotWindows, subtractRange, withContainerExt } from '../server/downloads.mjs'
 
 const MiB = 1024 * 1024
@@ -389,6 +390,102 @@ describe('downloads in the backend', () => {
     expect(end.note).toMatch(/Went on from the 1 MB the part file holds/)
     expect(fs.readFileSync(path.join(dir, 'Clip.mp4')).equals(file)).toBe(true)
     expect(fromZero(h.asked)).toBe(false)
+  })
+
+  it('gives two downloads of one name a part file each, and both videos come out whole', async () => {
+    const a = random(3 * MiB)
+    const b = random(2 * MiB)
+    const h = await host({ files: { a, b }, bps: 8 * MiB })
+    closers.push(h.close)
+    const m = manager(h)
+    m.setPrefs({ maxActive: 2 })
+    const one = await m.add({ key: 'a', dir, name: 'Clip.mp4' })
+    const two = await m.add({ key: 'b', dir, name: 'clip.mp4' })
+    expect((await settled(m, one.id)).phase).toBe('done')
+    expect((await settled(m, two.id)).phase).toBe('done')
+    const saved = m.list().jobs.map((j: any) => fs.readFileSync(path.join(dir, j.saved)))
+    expect(saved[0].equals(a)).toBe(true)
+    expect(saved[1].equals(b)).toBe(true)
+    expect(fs.readdirSync(dir)).toHaveLength(2)
+  })
+
+  it('keeps a taken-over part file through a pause before the first answer', async () => {
+    const file = random(3 * MiB)
+    fs.writeFileSync(path.join(dir, 'Clip.mp4.part'), file.subarray(0, 2 * MiB))
+    // The check of its end is answered, the download itself not.
+    const h = await host({ files: { k: file }, hang: (_via, n) => n > 0 })
+    closers.push(h.close)
+    const m = manager(h)
+    const job = await m.add({ key: 'k', dir, name: 'Clip.mp4', size: file.length, resumePart: true })
+    await until(() => h.vias.length > 1)
+    m.pause(job.id)
+    expect((await settled(m, job.id)).written).toBe(2 * MiB)
+    expect(fs.existsSync(path.join(dir, 'Clip.mp4.part'))).toBe(true)
+  })
+
+  it('finishes a taken-over part file that already holds all of it', async () => {
+    const file = random(2 * MiB)
+    fs.writeFileSync(path.join(dir, 'Clip.mp4.part'), file)
+    const h = await host({ files: { k: file } })
+    closers.push(h.close)
+    const m = manager(h)
+    const job = await m.add({ key: 'k', dir, name: 'Clip.mp4', resumePart: true })
+    expect((await settled(m, job.id)).phase).toBe('done')
+    expect(fs.readFileSync(path.join(dir, 'Clip.mp4')).equals(file)).toBe(true)
+  })
+
+  it('keeps what came while its folder is away, and goes on once it is back', async () => {
+    const file = random(3 * MiB)
+    const h = await host({ files: { k: file }, bps: MiB })
+    closers.push(h.close)
+    const m = manager(h)
+    const job = await m.add({ key: 'k', dir, name: 'Clip.mp4' })
+    await until(() => m.get(job.id).written > 512 * 1024)
+    m.pause(job.id)
+    const had = (await settled(m, job.id)).written
+    fs.renameSync(dir, `${dir}-away`)
+    m.resume(job.id)
+    const lost = await settled(m, job.id, ['error', 'done'])
+    fs.renameSync(`${dir}-away`, dir)
+    expect(lost).toMatchObject({ phase: 'error', resumable: true, written: had })
+    h.set({ bps: undefined })
+    m.resume(job.id)
+    expect((await settled(m, job.id, ['error', 'done'])).phase).toBe('done')
+    expect(fs.readFileSync(path.join(dir, 'Clip.mp4')).equals(file)).toBe(true)
+  })
+
+  it('saves a video whose boxes do not add up when that is how the host has it', async () => {
+    const file = Buffer.concat([random(2 * MiB), Buffer.from([1, 2, 3, 4, 5])])
+    const h = await host({ files: { k: file } })
+    closers.push(h.close)
+    const m = manager(h)
+    const job = await m.add({ key: 'k', dir, name: 'Clip.mp4' })
+    const end = await settled(m, job.id)
+    expect(end.phase).toBe('done')
+    expect(end.verified.notes.join()).toMatch(/as the host has it/)
+    expect(fs.readFileSync(path.join(dir, 'Clip.mp4')).equals(file)).toBe(true)
+  })
+
+  it('never lists a video among the files that go with a cancelled download', async () => {
+    fs.writeFileSync(path.join(dir, 'Mine.mp4'), 'mine')
+    const h = await host({ files: { k: random(2 * MiB) }, bps: 256 * 1024 })
+    closers.push(h.close)
+    const m = manager(h)
+    const job = await m.add({ key: 'k', dir, name: 'Clip.mp4', files: ['Mine.mp4'] })
+    await until(() => m.get(job.id).written > 0)
+    await m.cancel(job.id)
+    await until(() => !m.list().jobs.length)
+    expect(fs.readdirSync(dir)).toEqual(['Mine.mp4'])
+    await expect(m.add({ key: 'k', dir, name: 'Clip.mp4', resumePart: true, part: 'Mine.mp4' })).rejects.toThrow(/not a part file/)
+  })
+
+  it('finds a download\'s own video again in a folder where several share its title', () => {
+    const items = [{ title: 'video.mp4', id: 1 }, { title: 'other.mp4', id: 2 }, { title: 'video.mp4', id: 3 }]
+    expect(sameItem(items, { itemTitle: 'video.mp4', item: 2 })).toBe(items[2])
+    expect(sameItem(items, { itemTitle: 'other.mp4', item: 0 })).toBe(items[1])
+    expect(sameItem(items, { itemTitle: 'video.mp4', item: 1 })).toBeNull()
+    expect(sameItem(items, { itemTitle: 'gone.mp4', item: 0 })).toBeNull()
+    expect(sameItem([items[1]], { itemTitle: 'renamed.mp4', item: 0 })).toBe(items[1])
   })
 
   it('starts over, saying so, when the part file was removed meanwhile', async () => {

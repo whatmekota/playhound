@@ -342,6 +342,8 @@ export function createRouteChain({ levels, on, now = Date.now }) {
           }
           won(level, answer, startedFresh, via)
           finish(() => resolve({ answer, route: level.id, attempts }))
+          // The caller can still stop the answer while its body comes in (a video seeked away from).
+          signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true })
         }, (err) => {
           open.delete(ctl)
           if (settled)

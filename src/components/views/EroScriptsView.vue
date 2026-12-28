@@ -2092,7 +2092,10 @@ async function fetchScriptsInOrder(entries: FunscriptEntry[], onEach?: () => voi
 setPostScriptFetcher(async (topicId, filenames) => {
   const topic = reactive<ESTopic>({ id: topicId, slug: '', title: `Post ${topicId}`, views: null, like_count: null, created_at: '', category_id: 0, tags: [], image_url: null, stub: true })
   await loadDetail(topic, { force: true })
-  const entries = topic.funscriptUrls ?? []
+  // Not read (offline, signed out): said so on the download, rather than taken as a post without scripts.
+  if (topic.funscriptUrls === undefined)
+    throw new Error('The post could not be read')
+  const entries = topic.funscriptUrls
   const picked = filenames.map(f => entries.find(e => e.filename === f))
   const files = await fetchScriptsInOrder(picked.filter((e): e is FunscriptEntry => !!e))
   let n = 0

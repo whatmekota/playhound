@@ -495,6 +495,14 @@ export class SegmentedDownload {
     return head
   }
 
+  /** Let go of what open() took, when run() will not follow. */
+  close() {
+    this.first?.res.body?.cancel().catch(() => {})
+    this.first?.release()
+    this.first = null
+    this.inner.done()
+  }
+
   /**
    * Download the rest into `sink`. Resolves once every byte is written;
    * rejects on failure or when stopped, with everything that came in order

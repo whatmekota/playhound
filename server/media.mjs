@@ -73,7 +73,7 @@ const TYPES = {
   '.wav': 'audio/wav',
 }
 
-const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']
+const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag', 'retry-after']
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, X-PH-Route' }
 
 /** The provider a target belongs to: the one its resolver named, else its host's. */

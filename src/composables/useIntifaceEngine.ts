@@ -58,8 +58,18 @@ const POLL_MS = 400
 /** The port the engine asks for first: Intiface Central's, so other apps find it where they look. */
 export const ENGINE_PORT = 12345
 
+/** Whoever already connected to an Intiface of their own (its address is kept once it worked) stays with it. */
+function startMode(): IntifaceMode {
+  try {
+    if (localStorage.getItem(KEYS.buttplugEngine.key) === null && localStorage.getItem(KEYS.buttplugUrl.key))
+      return 'central'
+  }
+  catch {}
+  return ENGINE_DEFAULTS.mode
+}
+
 // Made apart from its export: the auto-import scanner reads names after commas on an export line as more exports.
-const stored = useLocalStorage<EngineSettings>(KEYS.buttplugEngine.key, { ...ENGINE_DEFAULTS }, { mergeDefaults: true })
+const stored = useLocalStorage<EngineSettings>(KEYS.buttplugEngine.key, { ...ENGINE_DEFAULTS, mode: startMode() }, { mergeDefaults: true })
 export const engineSettings = stored
 
 /** What the backend says, or null before it was asked (or when it can't be reached). */
@@ -71,6 +81,9 @@ export const engineStarting = ref(false)
 export const engineAvailable = computed(() => !isAndroidApp && !!engineStatus.value?.supported)
 /** Connecting goes through the built-in engine rather than to the address typed. */
 export const usesEngine = computed(() => engineAvailable.value && engineSettings.value.mode === 'engine')
+
+/** Bumped by every stop, so a start under way knows it was overtaken. */
+let stops = 0
 
 export class EngineError extends Error {
   constructor(message: string, readonly code: string | null = null) {
@@ -132,8 +145,14 @@ export async function engineAddress(): Promise<string | null> {
   if (!engineStatus.value?.supported)
     return null
   engineStarting.value = true
+  const stopped = stops
   try {
     const st = await polling(call('/intiface/start', { ...engineOptions(engineSettings.value), install: true }))
+    // Stop came while it was starting (or downloading): it must not stay up, holding the toys.
+    if (stopped !== stops) {
+      await call('/intiface/stop', {}).catch(() => {})
+      throw new EngineError('Stopped')
+    }
     if (!st.url)
       throw new EngineError('Intiface Engine did not say where it listens')
     return st.url
@@ -145,7 +164,8 @@ export async function engineAddress(): Promise<string | null> {
 
 /** Stop the built-in engine (it lets go of the toys, for other apps). */
 export async function stopEngine() {
-  if (!engineStatus.value?.running)
+  stops++
+  if (!engineStatus.value?.running && !engineStarting.value)
     return
   await call('/intiface/stop', {}).catch(() => {})
 }

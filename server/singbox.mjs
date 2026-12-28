@@ -293,8 +293,7 @@ export async function latest() {
 
 /**
  * Download the latest stable sing-box for this computer from GitHub into
- * binDir, checked against the size GitHub gives and, where it gives one, its
- * SHA-256. Only ever called when the user asks for it (getting it, or
+ * binDir, checked against the size and SHA-256 GitHub gives. Only ever called when the user asks for it (getting it, or
  * updating it); a running one is stopped and started again on the new one.
  */
 export function install() {
@@ -307,7 +306,9 @@ export function install() {
     if (asset.size && bytes.byteLength !== asset.size)
       throw new Error('The sing-box download came out the wrong size; try again')
     const digest = /^sha256:([\da-f]{64})$/i.exec(asset.digest ?? '')?.[1]
-    if (digest && crypto.createHash('sha256').update(bytes).digest('hex') !== digest.toLowerCase())
+    if (!digest)
+      throw new Error('GitHub gives no checksum for this sing-box, so it was not installed')
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== digest.toLowerCase())
       throw new Error('The sing-box download does not match the checksum GitHub gives for it; try again')
     const files = extract(asset.name, bytes)
 

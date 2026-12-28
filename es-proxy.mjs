@@ -361,15 +361,27 @@ function resolveShared(url) {
   return promise
 }
 
+/**
+ * The item of a resolved link a download is of, or null when it is not there any more. By its title; where several
+ * in a folder have that one (each subfolder's "video.mp4"), the one at its place, and none when that is another.
+ */
+export function sameItem(items, link) {
+  const at = items[link.item ?? 0]
+  if (!link.itemTitle)
+    return at ?? items[0] ?? null
+  if (at?.title === link.itemTitle)
+    return at
+  const named = items.filter(i => i.title === link.itemTitle)
+  if (named.length)
+    return named.length === 1 ? named[0] : null
+  // A link of one video is that video, whatever it is called now.
+  return items.length === 1 ? items[0] : null
+}
+
 async function freshMediaKey(link) {
   const out = await resolveShared(link.url)
   const provider = PROVIDERS.some(p => p.id === out.host) ? out.host : 'ytdlp'
-  // The same video by its title. In a folder, one no longer there by that name is gone (renamed, removed): null,
-  // never another of the folder's videos saved under this one's name. A link of one video is that video.
-  const named = link.itemTitle ? out.items.find(i => i.title === link.itemTitle) : null
-  if (link.itemTitle && !named && out.items.length > 1)
-    return null
-  const item = named || out.items[link.item ?? 0] || out.items[0]
+  const item = sameItem(out.items, link)
   const src = item?.sources.find(s => s.label === link.sourceLabel && (link.height == null || s.height === link.height)) ?? item?.sources[0]
   return src ? { key: register({ provider, ...src.target }) } : null
 }

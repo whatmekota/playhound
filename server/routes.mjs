@@ -28,6 +28,7 @@
 import { DNS_MODES, dnsMode, setDnsMode } from './dns.mjs'
 import { dropRouteAgentsExcept, fetchThrough, generalFetch, normaliseProxy, setRouter } from './net.mjs'
 import { attemptsText, createRouteChain, describeError, discard, fallsThrough, maskProxy, routeLimits, statusOf, timed } from './routeChain.mjs'
+import { PROXY_TYPES } from './singboxLinks.mjs'
 
 // ── Providers ────────────────────────────────────────────────────────────────
 
@@ -110,6 +111,9 @@ export function tidySettings(raw) {
     if (p.kind === 'singbox') {
       if (!p.outbound || typeof p.outbound !== 'object' || typeof p.outbound.type !== 'string')
         throw new Error(`${name}: there is no sing-box outbound in this profile`)
+      // The same kinds pasting takes: others do more than carry traffic ("tor" starts a program by its path).
+      if (!PROXY_TYPES.has(p.outbound.type))
+        throw new Error(`${name}: the ${p.outbound.type} outbound is not a proxy playhound can use`)
       out.profiles.push({ id, name, enabled, kind: 'singbox', protocol: String(p.protocol || p.outbound.type), outbound: p.outbound })
       continue
     }

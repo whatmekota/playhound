@@ -200,11 +200,27 @@ async function freeName(dir, name) {
     try {
       await fsp.access(path.join(dir, candidate))
     }
-    catch {
-      return candidate
+    catch (err) {
+      // Only what is not there is free: a folder that can't be read says nothing.
+      if (err?.code === 'ENOENT')
+        return candidate
+      throw err
     }
   }
 }
+
+/** Write all of `buf` at `at`: one write may take less than it was given. */
+async function writeAll(fh, buf, at) {
+  for (let done = 0; done < buf.length;) {
+    const { bytesWritten } = await fh.write(buf, done, buf.length - done, at + done)
+    if (!bytesWritten)
+      throw new Error('the disk took nothing')
+    done += bytesWritten
+  }
+}
+
+/** What may be listed as written beside a video, and so goes when it is cancelled: scripts and subtitles, never a video. */
+const COMPANION = /\.(?:funscript|json|srt|vtt|ass|ssa|sub|csv|txt)$/i
 
 // ─── Ranges on disk ──────────────────────────────────────────────────────────
 
@@ -682,15 +698,17 @@ async function walkBoxes(fh, size, kind) {
   const seen = new Set()
   let pos = 0
   for (let n = 0; pos < size && n < 1_000_000; n++) {
+    // Junk after the index (moov) keeps no player from it: `playable` says so.
+    const playable = seen.has('moov')
     if (pos + 8 > size)
-      return { container: kind, problem: `the ${label} ends inside a box header: the file is cut short` }
+      return { container: kind, problem: `the ${label} ends inside a box header: the file is cut short`, playable }
     const h = await readAt(fh, pos, 16)
     let length = h.readUInt32BE(0)
     const box = h.toString('latin1', 4, 8)
     let header = 8
     if (length === 1) {
       if (h.length < 16)
-        return { container: kind, problem: `the ${label} ends inside its ${box} box header` }
+        return { container: kind, problem: `the ${label} ends inside its ${box} box header`, playable }
       length = Number(h.readBigUInt64BE(8))
       header = 16
     }
@@ -698,9 +716,9 @@ async function walkBoxes(fh, size, kind) {
       length = size - pos
     }
     if (length < header)
-      return { container: kind, problem: `the ${label}'s ${box} box has a broken size` }
+      return { container: kind, problem: `the ${label}'s ${box} box has a broken size`, playable }
     if (pos + length > size)
-      return { container: kind, problem: `the ${label} is cut short: its ${box} box runs ${fmtBytes(pos + length - size)} past the end` }
+      return { container: kind, problem: `the ${label} is cut short: its ${box} box runs ${fmtBytes(pos + length - size)} past the end`, playable }
     seen.add(box)
     pos += length
   }
@@ -1409,7 +1427,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
           await saveRanged(job, run)
           await verify(job, run)
         }
-        await finish(job)
+        await finish(job, run)
       }
       catch (err) {
         await failed(job, run, err)
@@ -1425,7 +1443,37 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
     })()
   }
 
-  async function finish(job) {
+  /** Finished files get their names one at a time: two that end together must not pick the same free one. */
+  let naming = Promise.resolve()
+  const RENAME_CODES = ['EXDEV', 'EPERM', 'EBUSY', 'EACCES']
+
+  /** Give the finished part a free name; `moved` false when it can't be renamed and has to be copied. */
+  function takeName(job, run, name, from) {
+    const mine = naming.then(async () => {
+      for (let i = 0; ; i++) {
+        if (run.ctl.signal.aborted)
+          throw abortError()
+        const final = await freeName(job.dir, name)
+        try {
+          // Same folder, same disk: instant.
+          await fsp.rename(from, path.join(job.dir, final))
+          return { final, moved: true }
+        }
+        catch (err) {
+          if (!RENAME_CODES.includes(err?.code))
+            throw err
+          // Something reads it for a moment (an antivirus, a thumbnailer): it lets go soon.
+          if (err.code === 'EXDEV' || i >= 3)
+            return { final, moved: false }
+          await sleep(150 * 2 ** i, run.ctl.signal)
+        }
+      }
+    })
+    naming = mine.catch(() => {})
+    return mine
+  }
+
+  async function finish(job, run) {
     let name = job.name
     // What the file is, by its first bytes, whatever the host called it: a page is not a video, and a Matroska file
     // named .mp4 (or an MP4 named .mkv) gets its own extension, so players open it as what it is.
@@ -1443,20 +1491,19 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       if (tag)
         name = name.slice(0, name.length - path.extname(name).length) + tag + path.extname(name)
     }
-    const final = await freeName(job.dir, name)
     const from = path.join(job.dir, job.part)
-    const to = path.join(job.dir, final)
-    try {
-      // Same folder, same disk: instant.
-      await fsp.rename(from, to)
-    }
-    catch (err) {
-      if (!['EXDEV', 'EPERM', 'EBUSY', 'EACCES'].includes(err?.code))
-        throw err
+    const named = await takeName(job, run, name, from)
+    let final = named.final
+    if (!named.moved) {
       // The share or something holding the file won't rename it: copied under its name, with how far on the card.
-      await copyOver(job, from, to)
+      try {
+        while (!await copyOver(job, run, from, path.join(job.dir, final)))
+          final = await freeName(job.dir, name)
+      }
+      finally {
+        job.finishing = null
+      }
     }
-    job.finishing = null
     if (final !== job.name)
       await renameCompanions(job, final)
     job.saved = final
@@ -1494,24 +1541,48 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       job.meta.files = job.meta.files.map(f => renamed.get(f) ?? f)
   }
 
-  async function copyOver(job, from, to) {
+  /** Copy the finished part to its name; false when something has that name by now. Never leaves half a copy. */
+  async function copyOver(job, run, from, to) {
     const size = (await fsp.stat(from)).size
     let copied = 0
     job.finishing = { step: 'Copying the file to its name', progress: 0 }
     const { pipeline } = await import('node:stream/promises')
     const { Transform } = await import('node:stream')
-    await pipeline(
-      fs.createReadStream(from, { highWaterMark: MiB }),
-      new Transform({
-        transform(chunk, _enc, cb) {
-          copied += chunk.length
-          job.finishing = { step: 'Copying the file to its name', progress: size ? copied / size : 1 }
-          cb(null, chunk)
-        },
-      }),
-      fs.createWriteStream(to, { flags: 'wx' }),
-    )
-    await fsp.rm(from, { force: true })
+    let out
+    try {
+      out = await fsp.open(to, 'wx')
+    }
+    catch (err) {
+      if (err?.code === 'EEXIST')
+        return false
+      throw err
+    }
+    run.copyTo = to
+    try {
+      await pipeline(
+        fs.createReadStream(from, { highWaterMark: MiB }),
+        new Transform({
+          transform(chunk, _enc, cb) {
+            copied += chunk.length
+            job.finishing = { step: 'Copying the file to its name', progress: size ? copied / size : 1 }
+            cb(null, chunk)
+          },
+        }),
+        out.createWriteStream(),
+        { signal: run.ctl.signal },
+      )
+    }
+    catch (err) {
+      await out.close().catch(() => {})
+      await fsp.rm(to, { force: true }).catch(() => {})
+      throw run.ctl.signal.aborted ? abortError() : err
+    }
+    finally {
+      run.copyTo = null
+    }
+    // The video is there; a part something still holds is only in the way.
+    await fsp.rm(from, { force: true }).catch(err => log.warn?.(`[downloads] could not remove ${job.part}: ${err?.message ?? err}`))
+    return true
   }
 
   async function removeFiles(job, { extra = true } = {}) {
@@ -1553,8 +1624,9 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       job.phase = 'paused'
       return
     }
-    // A file that came whole but is wrong is no use to go on from: Retry starts it over.
-    const keep = !job.hls && !!(job.ranges || job.verifyPrefix) && rangeBytes(job.done) > 0 && !(err instanceof DiskWriteError) && !(err instanceof IntegrityError)
+    // A file that came whole but is wrong is no use to go on from: Retry starts it over. After a write that failed
+    // (a share that went away) what was written before it still counts.
+    const keep = !job.hls && !!(job.ranges || job.verifyPrefix) && rangeBytes(job.done) > 0 && !(err instanceof IntegrityError)
     if (!keep) {
       await removeFiles(job, { extra: false })
       job.done = []
@@ -1564,6 +1636,12 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
     job.error = err?.message ?? 'The download failed'
     job.phase = 'error'
     log.warn?.(`[downloads] ${job.name}: ${job.error}`)
+  }
+
+  /** How long to wait after a host refused a connection: as it says, within reason, else a while. */
+  function limitWait(res) {
+    const said = retryAfterMs(res.headers['retry-after'])
+    return said == null ? T.limitWaitMs * (1 + Math.random()) : Math.min(60_000, Math.max(1000, said))
   }
 
   // ── One file over several connections ──
@@ -1852,7 +1930,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
             throw new HttpStatusError(429, `${why || 'too many connections'} (refused for ${Math.round(T.limitGiveUpMs / 60_000)} min)`)
           t.state = 'waiting'
           t.error = `${host} allows ${limit} at once`
-          await sleep(Math.min(60_000, retryAfterMs(res.headers['retry-after']) ?? T.limitWaitMs * (1 + Math.random())), sig)
+          await sleep(limitWait(res), sig)
           attempt--
           continue
         }
@@ -1970,7 +2048,11 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
     try {
       exists = (await fsp.stat(at)).isFile()
     }
-    catch {}
+    catch (err) {
+      // Gone only when its folder is there without it: a drive not connected yet keeps what the list says.
+      if (rangeBytes(job.done) > 0 && (err?.code !== 'ENOENT' || !await fsp.stat(job.dir).then(st => st.isDirectory(), () => false)))
+        throw new DiskWriteError(`Can't reach ${job.dir}: Resume goes on once it is back`)
+    }
     if (!exists && rangeBytes(job.done) > 0) {
       job.done = []
       job.chunks = []
@@ -2026,7 +2108,10 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
           })()])
           return src.equals(disk)
         }
-        if (!await matches(n)) {
+        const same = await matches(n)
+        // The host just sent a range of it: what came can be gone on from, whatever happens before the first answer.
+        job.ranges = true
+        if (!same) {
           let good = 0
           let lo = 1
           let hi = Math.ceil(n / MiB) - 1
@@ -2109,7 +2194,19 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
         res.destroy()
         if (job.total != null && range?.total === job.total)
           return
+        // Nothing past what is there: a part taken over from the page that already holds all of it.
+        if (from > 0 && range?.total === from) {
+          job.total = from
+          job.ranges = true
+          return
+        }
         throw new HttpStatusError(416)
+      }
+      // Where the answer starts in the file.
+      let askedAt = from
+      if (res.statusCode === 206 && range && range.start !== from) {
+        res.destroy()
+        throw new Error('The host sent another part of the file than the one asked for')
       }
       const length = Number(res.headers['content-length'])
       let total = res.statusCode === 206 ? range?.total ?? null : (Number.isFinite(length) && res.headers['content-length'] ? length : null)
@@ -2123,6 +2220,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
         job.lastModified = null
         fh = await openPart(job, false)
         job.resumedFrom = 0
+        askedAt = 0
         ;({ res, route } = await connect(job, run, first, 0, null))
         range = parseContentRange(res.headers['content-range'])
         total = res.statusCode === 206 ? range?.total ?? null : (res.headers['content-length'] ? Number(res.headers['content-length']) : null)
@@ -2162,7 +2260,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       if (askedFirst)
         addRange(rest, askedFirst[0], askedFirst[1])
       const plan = !job.ranges || job.total == null
-        ? [[0, job.total ?? Infinity]]
+        ? [[job.ranges ? askedAt : 0, job.total ?? Infinity]]
         : askedFirst
           ? [askedFirst, ...planPieces(gapsOf(rest, job.total), prefs.threads, prefs.chunkSize)]
           : planPieces(gapsOf(job.done, job.total), prefs.threads, prefs.chunkSize)
@@ -2323,7 +2421,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
           await writing
           writing = (async () => {
             try {
-              await fh.write(block, 0, block.length, at)
+              await writeAll(fh, block, at)
             }
             catch (err) {
               throw new DiskWriteError(`Could not write the video: ${err?.message ?? err}`)
@@ -2332,6 +2430,8 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
               (run.overlaps ??= []).push([at, at + block.length])
             addRange(job.done, at, at + block.length)
             written = at + block.length
+            // The address works: a long download may need a fresh one many times over.
+            run.refreshes = 0
             save()
           })()
           // A write that fails is seen at the next flush or at the end, not left unhandled meanwhile.
@@ -2476,7 +2576,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
         for await (const chunk of res) {
           await limiter.take(chunk.length, signal)
           try {
-            await fh.write(chunk, 0, chunk.length, t.pos)
+            await writeAll(fh, chunk, t.pos)
           }
           catch (err) {
             throw new DiskWriteError(`Could not write the video: ${err?.message ?? err}`)
@@ -2530,7 +2630,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
           refusedSince ||= Date.now()
           if (Date.now() - refusedSince > T.limitGiveUpMs)
             throw new HttpStatusError(429, why)
-          await sleep(Math.min(60_000, retryAfterMs(res.headers['retry-after']) ?? T.limitWaitMs * (1 + Math.random())), signal)
+          await sleep(limitWait(res), signal)
           attempt--
           continue
         }
@@ -2715,8 +2815,12 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
 
       step('Looking inside the file', 0.96)
       const inside = await checkContainer(file, total, job.name, job.type)
-      if (inside.problem)
+      // With its index there, and the pieces compared saying the copy is true, the source itself is like that:
+      // players read it all the same, and fetching it again brings the same.
+      if (inside.problem && !(inside.playable && (result.hash || result.spots)))
         throw new IntegrityError(inside.problem)
+      if (inside.problem)
+        result.notes.push(`as the host has it: ${inside.problem}`)
       result.container = inside.container
       if (inside.note)
         result.notes.push(inside.note)
@@ -2798,6 +2902,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       // Waiting for its host's quota to reset on some way (no way has any left): when, and whose.
       ...(job.phase === 'queued' && !job.run && waitFor(job) ? { waitUntil: waitFor(job), waitFor: hostLabel(hostKeyOf(job)) } : {}),
       resumable: job.resumable,
+      part: job.part ?? `${job.name}.part`,
       ...(job.error ? { error: job.error } : {}),
       ...(job.note ? { note: job.note } : {}),
       verifying: job.verifying,
@@ -2824,15 +2929,32 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
 
   load()
 
+  /** begin() was called: this proxy is the one that listens. */
+  let begun = false
+  /** Jobs whose files are being removed: left alone meanwhile. */
+  const removing = new Set()
+
+  /** Whether an unfinished download saves into this part file. */
+  function partTaken(dir, part, but = null) {
+    const at = path.resolve(dir, part).toLowerCase()
+    return [...jobs.values()].some(o => o !== but && o.phase !== 'done' && path.resolve(o.dir, o.part ?? `${o.name}.part`).toLowerCase() === at)
+  }
+
   return {
     /** Go on with what was running when playhound closed: call once the proxy listens. */
-    begin: () => pump(),
+    begin: () => {
+      begun = true
+      pump()
+    },
     list: () => {
       const places = queuePlaces()
       return { jobs: [...jobs.values()].map(j => snapshot(j, places)), prefs, quotas: quotaList() }
     },
     /** The routes changed (one added, switched on): a download waiting for a quota may have a way now. */
-    routesChanged: () => pump(),
+    routesChanged: () => {
+      if (begun)
+        pump()
+    },
     get: id => snapshot(need(id)),
 
     /** A new download: validated, then queued. */
@@ -2868,7 +2990,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
             throw new DuplicateDownload(other)
         }
       }
-      const files = Array.isArray(body?.files) ? body.files.map(checkName) : []
+      const files = Array.isArray(body?.files) ? body.files.map(checkName).filter(f => COMPANION.test(f)) : []
       const l = body?.link
       const link = l && typeof l.url === 'string' && /^https?:\/\//.test(l.url)
         ? { url: l.url, itemTitle: typeof l.itemTitle === 'string' ? l.itemTitle : null, sourceLabel: typeof l.sourceLabel === 'string' ? l.sourceLabel : null, height: Number.isFinite(l.height) ? l.height : null, item: Number.isInteger(l.item) ? l.item : null }
@@ -2895,6 +3017,10 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       if (body?.resumePart) {
         if (body.part != null)
           job.part = checkName(body.part)
+        if (!/\.part$/i.test(job.part))
+          throw new DownloadInputError(`"${job.part}" is not a part file`)
+        if (partTaken(dir, job.part))
+          throw Object.assign(new DownloadInputError('Another download is saving into that part file'), { status: 409 })
         const partPath = path.join(dir, job.part)
         const sizeOf = p => fsp.stat(p).then(st => (st.isFile() ? st.size : -1), () => -1)
         const [partSize, keepSize] = await Promise.all([sizeOf(partPath), sizeOf(`${partPath}.keep`)])
@@ -2911,6 +3037,12 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
           job.verifyPrefix = true
           job.note = `Went on from the ${fmtBytes(upTo)} the ${keepSize > partSize ? 'kept copy' : 'part file'} holds`
         }
+      }
+      // Another video of the same name on its way into this folder: a part file of its own (it ends as "Name (2)").
+      if (partTaken(dir, job.part)) {
+        if (job.verifyPrefix)
+          throw Object.assign(new DownloadInputError('Another download is saving into that part file'), { status: 409 })
+        job.part = `${name}.${job.id}.part`
       }
       jobs.set(job.id, job)
       save(true)
@@ -2934,7 +3066,7 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
 
     resume(id) {
       const job = need(id)
-      if (!job.run && (job.phase === 'paused' || (job.phase === 'error' && job.resumable))) {
+      if (!job.run && !removing.has(job) && (job.phase === 'paused' || (job.phase === 'error' && job.resumable))) {
         job.phase = 'queued'
         job.queuedAt = Date.now()
         job.queueRank = undefined
@@ -2949,9 +3081,11 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
     /** A failed one from the start: what it kept goes first. */
     async restart(id) {
       const job = need(id)
-      if (job.run || job.phase === 'queued')
+      if (job.run || job.phase === 'queued' || removing.has(job))
         return snapshot(job)
+      removing.add(job)
       await removeFiles(job, { extra: false })
+      removing.delete(job)
       Object.assign(job, { done: [], chunks: [], verified: null, total: null, etag: null, lastModified: null, ranges: false, error: undefined, note: undefined, resumable: false, saved: undefined, handled: false, phase: 'queued', queuedAt: Date.now(), queueRank: undefined })
       save(true)
       pump()
@@ -2965,8 +3099,14 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
         stopRun(job, 'cancel')
         return { ok: true }
       }
-      if (job.phase !== 'done')
+      if (job.phase !== 'done') {
+        // Not started meanwhile.
+        if (job.phase === 'queued')
+          job.phase = 'paused'
+        removing.add(job)
         await removeFiles(job)
+        removing.delete(job)
+      }
       jobs.delete(id)
       save(true)
       pump()
@@ -2978,8 +3118,11 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       const job = need(id)
       if (job.run || job.phase === 'queued')
         throw Object.assign(new DownloadInputError('It is still running: cancel it instead'), { status: 409 })
-      if (job.phase !== 'done')
+      if (job.phase !== 'done') {
+        removing.add(job)
         await removeFiles(job)
+        removing.delete(job)
+      }
       jobs.delete(id)
       save(true)
       return { ok: true }
@@ -3052,8 +3195,16 @@ export function createDownloads({ dataDir, mediaBase = 'http://127.0.0.1:7071', 
       closed = true
       clearTimeout(quotaTimer)
       for (const job of running()) {
+        const half = job.run.copyTo
         stopRun(job, 'shutdown')
         job.phase = 'queued'
+        // Half a copy under the video's own name must not stay behind: the part has it all.
+        if (half) {
+          try {
+            fs.rmSync(half, { force: true })
+          }
+          catch {}
+        }
       }
       clearTimeout(saveTimer)
       if (file) {

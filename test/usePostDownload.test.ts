@@ -590,6 +590,52 @@ describe('several connections, resuming and taking turns', () => {
     }
   }, 20_000)
 
+  it('gives a video that turned up meanwhile its own name, and the next free one to itself', async () => {
+    const data = fileOf(3 * MiB)
+    host(data, { stallAt: 2 * MiB })
+    ;(await import('~/composables/useDownloadPrefs')).setDownloadPrefs({ threads: 1 })
+    const run = dl.downloadPost(request('late', { source, scripts, link }))
+    await vi.waitFor(() => expect(dl.downloads.get('late')!.written).toBeGreaterThan(MiB / 2), { timeout: 5000 })
+    dl.pauseDownload('late')
+    await run
+    files.set('Clip.mp4', ['mine'])
+    host(data)
+    expect((await dl.resumeDownload('late'))?.phase).toBe('done')
+    expect(files.get('Clip.mp4')).toEqual(['mine'])
+    expect(same(joined(files.get('Clip (2).mp4')!), data)).toBe(true)
+    expect(files.has('Clip (2).funscript')).toBe(true)
+    expect(files.has('Clip.funscript')).toBe(false)
+  }, 20_000)
+
+  it('leaves out of an import what was finished since, and never removes scripts it did not write', async () => {
+    files.set('Clip.mp4', ['whole'])
+    files.set('Clip.funscript', ['{}'])
+    files.set('Other.funscript', ['{}'])
+    const kept = (key: string, name: string) => ({
+      key,
+      title: name,
+      folder: 'Saved',
+      phase: 'paused',
+      written: 0,
+      total: 9,
+      ranges: true,
+      resumable: true,
+      startedAt: 1,
+      activeMs: 0,
+      source,
+      link: null,
+      scripts: [],
+      library: true,
+      names: { video: `${name}.mp4`, scripts: [{ filename: `${name}.funscript`, saveAs: `${name}.funscript` }] },
+      part: `${name}.mp4.part`,
+      files: [`${name}.funscript`, `${name}.mp4.part`],
+      head: null,
+    })
+    expect(await dl.importDownloads([kept('one', 'Clip'), kept('two', 'Other')])).toEqual({ added: 1, skipped: 1 })
+    await dl.cancelDownload('two')
+    expect(files.has('Other.funscript')).toBe(true)
+  })
+
   it('takes turns: past the number at the same time, one waits', async () => {
     const prefs = await import('~/composables/useDownloadPrefs')
     prefs.setDownloadPrefs({ maxActive: 1 })

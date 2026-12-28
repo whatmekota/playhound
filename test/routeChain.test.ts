@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attemptsText, createRouteChain, describeError, fallsThrough, routeLimits } from '../server/routeChain.mjs'
 
 // The order a request tries the ways in, what makes it try the next, and what it remembers.
@@ -274,9 +274,22 @@ describe('a staggered read (a file host\'s page or API)', () => {
     const a = timedBy({ direct: null, p1: null, p2: null })
     const ctl = new AbortController()
     const p = c.run(a.fn, { stagger: 10, levelMs: 5000, signal: ctl.signal })
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await vi.waitFor(() => expect(a.started).toHaveLength(3))
     ctl.abort()
     await expect(p).rejects.toBeTruthy()
     expect(a.stopped.sort()).toEqual(['direct', 'p1', 'p2'])
+  })
+
+  it('leaves the caller able to stop the answer that was taken', async () => {
+    const { c } = chain()
+    const ctl = new AbortController()
+    let won: AbortSignal | undefined
+    await c.run(async (_level, signal) => {
+      won = signal
+      return { status: 200 }
+    }, { stagger: 10, signal: ctl.signal })
+    expect(won!.aborted).toBe(false)
+    ctl.abort()
+    expect(won!.aborted).toBe(true)
   })
 })

@@ -180,7 +180,9 @@ export function install() {
     if (asset.size && bytes.byteLength !== asset.size)
       throw new Error('The Xray download came out the wrong size; try again')
     const digest = await expectedDigest(asset, assets, fetchFn)
-    if (digest && crypto.createHash('sha256').update(bytes).digest('hex') !== digest)
+    if (!digest)
+      throw new Error('Its release gives no checksum for this Xray, so it was not installed')
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== digest)
       throw new Error('The Xray download does not match the checksum its release gives; try again')
     const files = unzip(bytes, n => path.posix.basename(n) === BIN_NAME, 'Xray')
     const program = [...files].find(([n]) => path.posix.basename(n) === BIN_NAME)?.[1]

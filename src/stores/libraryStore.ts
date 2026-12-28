@@ -1541,6 +1541,8 @@ export const useLibraryStore = defineStore('library', () => {
     if (!root || !old || !isWatching.value)
       return
     rels ??= await namesChanged(i, polled)
+    // What playhound keeps there itself is no news, and costly to read through.
+    rels = rels?.filter(r => !/^[\\/]*_metadata(?:[\\/]|$)/.test(r)) ?? null
     if (!rels?.length || roots[i] !== root || rootFiles[i] !== old)
       return
     let next: File[]

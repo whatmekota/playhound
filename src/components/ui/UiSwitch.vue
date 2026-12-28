@@ -2,6 +2,8 @@
 /** On/off toggle with an optional label and hint, laid out as a settings row. */
 withDefaults(defineProps<{
   label?: string
+  /** Its name for screen readers, where the label stands elsewhere. */
+  ariaLabel?: string
   hint?: string
   disabled?: boolean
   size?: 'sm' | 'md'
@@ -27,7 +29,7 @@ const TONE = { accent: 'var(--accent)', info: 'var(--info)', ok: 'var(--ok)', wa
       type="button"
       role="switch"
       :aria-checked="model"
-      :aria-label="label"
+      :aria-label="ariaLabel ?? label"
       :disabled="disabled"
       class="ui-switch focusable rounded-full shrink-0 transition-colors relative duration-200"
       :class="[size === 'sm' ? 'h-4 w-7' : 'h-5 w-9', model ? 'is-on' : '', tone === 'accent' ? 'is-accent' : '']"

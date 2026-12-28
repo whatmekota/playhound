@@ -41,6 +41,8 @@ import { useDeviceStore } from '~/stores/deviceStore'
 
 // ─── Singleton ────────────────────────────────────────────────────────────────
 let client: ButtplugClient | null = null
+/** Bumped by the user's Stop scan. */
+let scanStops = 0
 /** Counts open() calls: one overtaken while it waited for the engine gives up. */
 let opens = 0
 /** How long Scan looks for toys before it stops by itself. */
@@ -458,7 +460,7 @@ export function useButtplug() {
     // A new scan's own time: an earlier one's end doesn't cut it short.
     scanTimer = setTimeout(() => {
       scanTimer = null
-      void stopScan()
+      void endSearch()
     }, ms)
     try { await client.startScanning() }
     catch (e: any) {
@@ -466,10 +468,16 @@ export function useButtplug() {
     }
   }
 
-  async function stopScan() {
+  async function endSearch() {
     endScan()
     try { await client?.stopScanning() }
     catch {}
+  }
+
+  /** The user's Stop scan: ends a search for the toys used last too. */
+  function stopScan() {
+    scanStops++
+    return endSearch()
   }
 
   /**
@@ -483,7 +491,8 @@ export function useButtplug() {
     let missing = missingToys(names, present())
     const until = Date.now() + ms
     // Asked each time round: a disconnect meanwhile ends the search.
-    const linked = () => client !== null
+    const stopsBefore = scanStops
+    const linked = () => client !== null && scanStops === stopsBefore
     while (missing.length && linked() && Date.now() < until) {
       if (!scanning.value)
         void startScan()
@@ -491,7 +500,7 @@ export function useButtplug() {
       missing = missingToys(names, present())
     }
     if (!missing.length && scanning.value)
-      void stopScan()
+      void endSearch()
     return missing
   }
 

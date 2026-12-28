@@ -30,8 +30,8 @@ const FORMAT = 1
 /** How long after the last change the index is written. */
 const SAVE_DELAY_MS = 4000
 
-/** Settings → Library: on unless turned off. */
-export const metadataFolderOn = useLocalStorage<boolean>(KEYS.libraryMetadataFolder.key, true)
+/** Settings → Library: off until turned on, since it writes into the user's own folders. */
+export const metadataFolderOn = useLocalStorage<boolean>(KEYS.libraryMetadataFolder.key, false)
 
 export interface ThumbInfo {
   /** Its file, from the `_metadata` folder: "thumbs/clip~1a2b3c4d.jpg". */
@@ -144,12 +144,19 @@ async function metaDir(root: Root, create: boolean): Promise<FileSystemDirectory
   }
 }
 
+/** The index on disk; empty when there is none (or it is not one). Rejects when it can't be read just now. */
 async function readIndex(root: Root): Promise<Map<string, MetaRecord>> {
-  const dir = await metaDir(root, false)
-  if (!dir)
-    return new Map()
+  let text: string
   try {
-    const text = await (await (await dir.getFileHandle(INDEX)).getFile()).text()
+    const dir = await root.handle.getDirectoryHandle(METADATA_DIR)
+    text = await (await (await dir.getFileHandle(INDEX)).getFile()).text()
+  }
+  catch (e: any) {
+    if (e?.name === 'NotFoundError')
+      return new Map()
+    throw e
+  }
+  try {
     const data = JSON.parse(text)
     const videos = data && typeof data === 'object' && data.videos && typeof data.videos === 'object' ? data.videos : {}
     const out = new Map<string, MetaRecord>()
@@ -171,6 +178,9 @@ function load(root: Root): Promise<void> {
       if (!root.touched.has(rel))
         root.records.set(rel, rec)
     }
+  }).catch(() => {
+    // A drive that hiccupped: read again the next time it's asked for.
+    root.loading = null
   })
   return root.loading
 }
@@ -339,8 +349,9 @@ export function noteSpecs(file: File, specs: VideoSpecs) {
   track(load(at.root).then(() => {
     const rec = recordOf(at.root, at.rel, file)
     let changed = false
-    if (typeof specs.duration === 'number' && Number.isFinite(specs.duration) && specs.duration > 0 && rec.duration !== specs.duration) {
-      rec.duration = Math.round(specs.duration * 1000) / 1000
+    const duration = Math.round((specs.duration ?? 0) * 1000) / 1000
+    if (Number.isFinite(duration) && duration > 0 && rec.duration !== duration) {
+      rec.duration = duration
       changed = true
     }
     if (specs.width && specs.height && (rec.width !== specs.width || rec.height !== specs.height)) {

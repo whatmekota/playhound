@@ -630,6 +630,7 @@ interface BackendJob {
   connections?: number
   requests?: number
   name?: string
+  part?: string
   saved?: string
   startedAt: number | null
   endedAt?: number
@@ -764,12 +765,16 @@ function mirror(job: DownloadJob, s: BackendJob) {
 /** What the backend keeps of the downloads listed from it, for an export. */
 const backendMeta = new Map<string, BackendMeta>()
 const backendNames = new Map<string, string>()
+/** And their part files: not always "<name>.part" (two videos of one name). */
+const backendParts = new Map<string, string>()
 
 function restoredJob(s: BackendJob, meta: BackendMeta): DownloadJob {
   const key = meta.clientKey
   backendMeta.set(key, meta)
   if (s.name)
     backendNames.set(key, s.name)
+  if (s.part)
+    backendParts.set(key, s.part)
   const job = reactive<DownloadJob>({
     key,
     title: meta.title,
@@ -858,6 +863,13 @@ async function pollBackend(): Promise<void> {
     lostPolls = 0
     downloadQuotas.value = Array.isArray(list.quotas) ? list.quotas : []
     const seen = new Set<string>()
+    // A post's video downloaded again leaves the older one listed there under the same key: the newest is the one shown.
+    const newest = new Map<string, BackendJob>()
+    for (const s of list.jobs) {
+      const k = s.meta?.clientKey
+      if (k && !droppedIds.has(s.id) && (newest.get(k)?.startedAt ?? -1) <= (s.startedAt ?? 0))
+        newest.set(k, s)
+    }
     for (const s of list.jobs) {
       seen.add(s.id)
       if (droppedIds.has(s.id))
@@ -870,6 +882,8 @@ async function pollBackend(): Promise<void> {
         // The key went to a newer download meanwhile: that one is listed.
         continue
       }
+      if (!job && newest.get(meta.clientKey)?.id !== s.id)
+        continue
       job ??= restoredJob(s, meta)
       mirror(job, s)
       const waiter = settleWaiters.get(s.id)
@@ -1265,6 +1279,23 @@ async function freeNames(dir: FileSystemDirectoryHandle, req: DownloadRequest, e
   return names
 }
 
+/** Something took the video's name while it came: the next free one, for it and the scripts this download wrote. */
+async function keepNameFree(ctx: JobContext) {
+  const dir = ctx.dir!
+  const old = ctx.names!
+  if (!await exists(dir, old.video))
+    return
+  const names = await freeNames(dir, ctx.req, /\.[^.]+$/.exec(old.video)?.[0] ?? '')
+  for (const [i, s] of old.scripts.entries()) {
+    const to = names.scripts[i]?.saveAs
+    if (!to || !ctx.written.includes(s.saveAs) || !await exists(dir, s.saveAs))
+      continue
+    await renameInto(dir, s.saveAs, to)
+    ctx.written = ctx.written.map(n => (n === s.saveAs ? to : n))
+  }
+  ctx.names = names
+}
+
 /** Download the video into its part file, from where it stopped; then give it its name. */
 async function saveVideo(job: DownloadJob, ctx: JobContext, refreshed = false): Promise<void> {
   const signal = ctx.abort.signal
@@ -1340,7 +1371,18 @@ async function saveVideo(job: DownloadJob, ctx: JobContext, refreshed = false): 
   if (head.total)
     job.total = head.total
 
-  if (!ctx.writer) {
+  try {
+    await openPart()
+  }
+  catch (e) {
+    // Its first connection is open already: let go, or it holds one of the few for good.
+    engine.close()
+    throw e
+  }
+
+  async function openPart() {
+    if (ctx.writer)
+      return
     const dir = ctx.dir!
     if (!ctx.names) {
       // The first run: names, and the scripts beside it.
@@ -1383,6 +1425,7 @@ async function saveVideo(job: DownloadJob, ctx: JobContext, refreshed = false): 
   job.finishing = { step: 'saving', since: Date.now() }
   try {
     await writer.close()
+    await keepNameFree(ctx)
     await renameInto(ctx.dir!, ctx.part!, ctx.names!.video)
   }
   finally {
@@ -1995,13 +2038,18 @@ function keptOf(job: DownloadJob, ctx: JobContext): KeptJob {
     library: ctx.library,
     names: ctx.names,
     // The backend's part file is "<name>.part" beside the video.
-    part: ctx.part ?? (ctx.backend && ctx.names && job.phase !== 'done' ? `${ctx.names.video}.part` : null),
+    part: ctx.part ?? (ctx.backend && ctx.names && job.phase !== 'done' ? backendParts.get(job.key) ?? `${ctx.names.video}.part` : null),
     files: ctx.written,
     head: ctx.head,
   }
 }
 
+/** Whether this tab keeps the page's own list: one tab does, or two would write the same part files. */
+let keepsList = true
+
 function writeKept() {
+  if (!keepsList)
+    return
   const list: KeptJob[] = []
   const keys = new Set<string>()
   for (const [key, job] of downloads) {
@@ -2106,7 +2154,8 @@ async function listKept(k: KeptJob, imported: boolean): Promise<DownloadJob | nu
     names: k.names,
     part: k.part,
     writer: null,
-    written: k.files ?? [],
+    // Removed when it's cancelled: from a list made elsewhere, only its part file, never scripts that may be a finished video's.
+    written: imported ? (k.files ?? []).filter(f => f === k.part) : k.files ?? [],
     head: k.head,
     offset: k.written || 0,
     runs: 0,
@@ -2286,6 +2335,11 @@ export async function importDownloads(data: unknown): Promise<{ added: number, s
       k.files = []
       k.written = 0
     }
+    // Finished since the list was made: its video is there and its part file gone.
+    else if (dir && k.names?.video && await exists(dir, k.names.video) && !(k.part && await exists(dir, k.part))) {
+      skipped++
+      continue
+    }
     // What the part file holds on disk, not what was counted: that may be more than reached it.
     // A ".keep" beside it (what Chromium held, saved) counts when it holds more: the backend takes it over.
     if (dir && k.part) {
@@ -2348,7 +2402,7 @@ export function exportDownloads(): { exportedAt: string, version: 2, jobs: KeptJ
       scripts: [],
       library: meta.library,
       names: { video, scripts: meta.files.map(saveAs => ({ saveAs })) },
-      part: job.phase === 'done' ? null : `${video}.part`,
+      part: job.phase === 'done' ? null : backendParts.get(key) ?? `${video}.part`,
       files: [...meta.files],
       head: null,
     })
@@ -2401,5 +2455,17 @@ if (typeof window !== 'undefined') {
     }
   })
 }
-if (import.meta.env.MODE !== 'test')
-  void restoreBrowserJobs()
+if (import.meta.env.MODE !== 'test') {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    keepsList = false
+    // Held for as long as this page is open; another tab waits its turn.
+    void navigator.locks.request('playhound-downloads', async () => {
+      keepsList = true
+      await restoreBrowserJobs()
+      return new Promise<never>(() => {})
+    })
+  }
+  else {
+    void restoreBrowserJobs()
+  }
+}

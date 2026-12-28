@@ -361,7 +361,9 @@ async function answer(req: DesktopHttpRequest, reply: DesktopHttpReply) {
       return
     }
     const out = responseOf(await handler(requestFor(req, route.path)))
-    reply.head(out.status, out.headers)
+    // A HEAD answered without a body says nothing of its size: "0" would read as an empty file.
+    const empty = req.method === 'HEAD' && !(out.body instanceof Blob ? out.body.size : out.body.byteLength)
+    reply.head(out.status, empty ? out.headers.filter(([k, v]) => k.toLowerCase() !== 'content-length' || v !== '0') : out.headers)
     if (req.method === 'HEAD')
       reply.end()
     else

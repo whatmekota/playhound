@@ -39,7 +39,7 @@ function base64Bytes(b64) {
 }
 
 /** sing-box outbound types that carry traffic somewhere: what a profile can be. */
-const PROXY_TYPES = new Set(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'hysteria2', 'tuic', 'wireguard', 'socks', 'http', 'ssh', 'anytls', 'naive'])
+export const PROXY_TYPES = new Set(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'hysteria2', 'tuic', 'wireguard', 'socks', 'http', 'ssh', 'anytls', 'naive'])
 /** Outbound types a config holds besides its proxies: passed over without a word. */
 const SKIP_TYPES = new Set(['direct', 'block', 'dns', 'selector', 'urltest'])
 /** The browser fingerprints sing-box's uTLS knows. Anything else becomes chrome, which every server takes. */

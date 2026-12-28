@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
           {{ rowOf('direct')?.test ? (rowOf('direct')!.test!.ok ? `${ms(rowOf('direct')!.test!.latencyMs)} · ${speed(rowOf('direct')!.test!.speedBps)}` : rowOf('direct')!.test!.error ?? 'Did not get through') : 'Straight to the site, no proxy' }}
         </span>
       </div>
-      <UiSwitch v-model="direct" size="sm" />
+      <UiSwitch v-model="direct" size="sm" aria-label="Direct" />
     </div>
 
     <!-- Profiles -->
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
       </div>
       <UiIconButton v-if="!android" icon="i-carbon-meter" label="Test this way" size="xs" :disabled="!!testingOne || !rowOf(p.id)?.available || !p.enabled" @click="test(p.id)" />
       <UiIconButton icon="i-carbon-trash-can" label="Remove" size="xs" @click="remove(p.id)" />
-      <UiSwitch :model-value="p.enabled" size="sm" @update:model-value="setProfile(p.id, { enabled: $event })" />
+      <UiSwitch :model-value="p.enabled" size="sm" :aria-label="p.name" @update:model-value="setProfile(p.id, { enabled: $event })" />
     </div>
 
     <!-- Empty slots -->
@@ -327,6 +327,7 @@ onBeforeUnmount(() => {
       <span class="text-[12px] text-fg-muted">Add several at once</span>
       <textarea
         v-model="pasted"
+        aria-label="Add several at once"
         rows="3"
         spellcheck="false"
         class="text-[12px] text-fg font-mono px-2.5 py-2 rounded-[var(--radius-md)] bg-surface-900 w-full resize-y ring-1 ring-edge transition-shadow placeholder:text-fg-faint focus:outline-none focus:ring-accent/60"

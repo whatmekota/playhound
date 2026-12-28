@@ -90,8 +90,12 @@ let quitting = false
 let tray = null
 /** Whether playhound keeps an icon in the tray: Settings → Startup, on unless turned off. */
 const trayWanted = () => state.tray !== false
-/** Whether closing the window leaves playhound running in the tray (downloads and devices go on). */
-const closesToTray = () => trayWanted() && state.closeToTray !== false
+/**
+ * Whether closing the window leaves playhound running in the tray (downloads
+ * and devices go on). Only when the user turned it on: closing the window has
+ * always stopped the video and the device with it.
+ */
+const closesToTray = () => trayWanted() && state.closeToTray === true
 
 function saveState() {
   try {
@@ -537,25 +541,30 @@ function passCheck(ses, url) {
   const going = passing.get(host)
   if (going)
     return going
-  const pass = new Promise((resolve) => {
-    const win = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
-    win.webContents.setAudioMuted(true)
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    let poll = null
-    let timer = null
-    const finish = (ok) => {
-      clearInterval(poll)
-      clearTimeout(timer)
-      if (!win.isDestroyed())
-        win.destroy()
-      resolve(ok)
-    }
-    poll = setInterval(() => {
-      void ses.cookies.get({ url }).then(cs => cs.some(c => c.name === 'cf_clearance') && finish(true), () => {})
-    }, 500)
-    timer = setTimeout(() => finish(false), CHECK_WAIT_MS)
-    win.loadURL(url, { userAgent: browserUa(ses) }).catch(() => {})
-  }).finally(() => passing.delete(host))
+  const pass = (async () => {
+    // A pass from before no longer works (the request just met the check): only a new one counts.
+    const old = await ses.cookies.get({ url, name: 'cf_clearance' }).catch(() => [])
+    const had = new Set(old.map(c => c.value))
+    return await new Promise((resolve) => {
+      const win = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+      win.webContents.setAudioMuted(true)
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      let poll = null
+      let timer = null
+      const finish = (ok) => {
+        clearInterval(poll)
+        clearTimeout(timer)
+        if (!win.isDestroyed())
+          win.destroy()
+        resolve(ok)
+      }
+      poll = setInterval(() => {
+        void ses.cookies.get({ url }).then(cs => cs.some(c => c.name === 'cf_clearance' && !had.has(c.value)) && finish(true), () => {})
+      }, 500)
+      timer = setTimeout(() => finish(false), CHECK_WAIT_MS)
+      win.loadURL(url, { userAgent: browserUa(ses) }).catch(() => {})
+    })
+  })().finally(() => passing.delete(host))
   passing.set(host, pass)
   return pass
 }
