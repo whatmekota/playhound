@@ -95,3 +95,75 @@ export function pixeldrainItems(files, target) {
   }
   return items
 }
+
+const RULE34 = 'https://rule34video.com'
+const rule34Height = url => Number(url.match(/_(\d{3,4})p?\.mp4/)?.[1] ?? 0)
+
+/**
+ * The files on a Rule34Video page, best first: its download links, one per
+ * quality, or, where it has none (the embed page), what its player plays.
+ * @param {string} html
+ * @returns {{ url: string, height: number }[]} The files, none when the page has none.
+ */
+export function rule34Links(html) {
+  const files = re => [...new Set([...html.matchAll(re)].map(m => m[1].replace(/&amp;/g, '&')))]
+    .map(url => ({ url, height: rule34Height(url) }))
+    .sort((a, b) => b.height - a.height)
+  const links = files(/href="(https:\/\/(?:www\.)?rule34video\.com\/get_file\/[^"]+?\.mp4\/\?[^"]*download=true[^"]*)"/g)
+  return links.length ? links : files(/\bvideo_(?:alt_)?url\d*:\s*'(?:function\/0\/)?(https:\/\/(?:www\.)?rule34video\.com\/get_file\/[^']+?\.mp4\/[^']*)'/g)
+}
+
+/**
+ * A Rule34Video link's files. The site only knows a video's page by its full
+ * address: without the title part, or with www. in front, it answers with an
+ * error. The embed page needs just the number and names the full address, so
+ * a page that gave nothing is looked up there, and the embed page's own file
+ * is the last resort.
+ * @param {URL} u
+ * @param {(url: string) => Promise<{ status: number, html: string, cookie: string }>} open Fetches a page.
+ * @returns {Promise<{ files: { url: string, height: number }[], html: string, cookie: string, referer: string } | { files: null, removed: boolean, status: number }>} The files with the page they are on, or why there are none.
+ */
+export async function rule34Files(u, open) {
+  const first = `${RULE34}${u.pathname}${u.search}`
+  const found = (page, referer) => ({ files: rule34Links(page.html), html: page.html, cookie: page.cookie, referer })
+  const page = await open(first)
+  const direct = found(page, first)
+  if (direct.files.length)
+    return direct
+  const id = u.pathname.match(/^\/(?:videos?|embed)\/(\d+)/)?.[1]
+  const embedUrl = `${RULE34}/embed/${id}`
+  // A second page that can't be fetched says nothing the first did not.
+  const again = url => open(url).catch(() => null)
+  const embed = id && embedUrl !== first ? await again(embedUrl) : null
+  if (embed) {
+    const full = embed.html.match(/<link[^>]*href="(https:\/\/rule34video\.com\/videos?\/\d+\/[^"]+)"[^>]*rel="canonical"/)?.[1]
+    if (full && full !== first) {
+      const other = await again(full)
+      const better = other && found(other, full)
+      if (better?.files.length)
+        return better
+    }
+    const last = found(embed, embedUrl)
+    if (last.files.length)
+      return last
+  }
+  return { files: null, removed: page.status === 404 && (!id || embed?.status === 404), status: page.status }
+}
+
+/**
+ * Why a Rule34Video link gave no files, for the one who opened it: a refusal
+ * (a block on this network, a visitor check) is not a missing video.
+ * @param {{ removed: boolean, status: number }} r
+ * @returns {string} The message.
+ */
+export function rule34Failure({ removed, status }) {
+  if (removed)
+    return 'Rule34Video: video removed'
+  if (status === 429)
+    return 'Rule34Video is limiting visitors right now. Try again in a few minutes.'
+  if (status >= 500)
+    return `Could not reach the video: Rule34Video answered ${status}`
+  if (status >= 400 && status !== 404)
+    return `Could not reach the video: Rule34Video turned this connection away (${status})`
+  return 'Rule34Video: no download links on the page. It may want an age check or a sign-in where you are'
+}

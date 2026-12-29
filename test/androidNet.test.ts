@@ -2,10 +2,11 @@ import type { ForumSend } from '~/lib/eroscripts'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blobPart } from '~/lib/android/folders'
-import { gofileWt, iwaraSources, megaDownloadRequest, pixeldrainFsFiles, pmvhavenVideo, resolvesOnAndroid, rule34Links, soundgasmAudio, UA } from '~/lib/android/hosts'
+import { gofileWt, iwaraSources, megaDownloadRequest, pixeldrainFsFiles, pmvhavenVideo, resolvesOnAndroid, soundgasmAudio, UA } from '~/lib/android/hosts'
 import { setMediaBase } from '~/lib/android/nativeFile'
 import { cookiesOf, forumProxyFetch, nativeFetch, proxyRequest } from '~/lib/android/net'
 import { forumWrite, resetForumWriteBudget } from '~/lib/eroscripts'
+import { rule34Links } from '../server/hostPages.mjs'
 
 const BASE = 'http://127.0.0.1:41234/tok/'
 

@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto'
 import { API, File as MegaFile } from 'megajs'
-import { pixeldrainItems, pixeldrainListing, pmvhavenVideo } from './hostPages.mjs'
+import { pixeldrainItems, pixeldrainListing, pmvhavenVideo, rule34Failure, rule34Files } from './hostPages.mjs'
 import { cookiesOf, getJson, netFetch, UA } from './net.mjs'
 import { describeError } from './routeChain.mjs'
 import { extract as ytdlp } from './ytdlp.mjs'
@@ -212,19 +212,15 @@ function decodeEntities(s) {
 const metaTitle = html => decodeEntities(html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<title>([^<]+)/)?.[1] ?? '').trim()
 
 async function rule34video(u) {
-  const page = await netFetch(u.href)
-  const cookie = cookiesOf(page)
-  const html = await page.text()
-  if (page.status === 404)
-    throw new ResolveError('Rule34Video: video removed')
-  const links = [...html.matchAll(/href="(https:\/\/rule34video\.com\/get_file\/[^"]+?\.mp4\/\?[^"]*download=true[^"]*)"/g)].map(m => m[1].replace(/&amp;/g, '&'))
-  const sources = [...new Set(links)].map((url) => {
-    const height = Number(url.match(/_(\d{3,4})p?\.mp4/)?.[1] ?? 0)
-    return { label: height ? `${height}p` : 'Video', height, kind: 'file', target: { type: 'http', url, headers: { Cookie: cookie, Referer: u.href }, name: 'x.mp4' } }
-  }).sort((a, b) => b.height - a.height)
-  if (!sources.length)
-    throw new ResolveError('Rule34Video: no download links on the page')
-  return [one(metaTitle(html), sources)]
+  const r = await rule34Files(u, async (url) => {
+    const page = await netFetch(url)
+    return { status: page.status, cookie: cookiesOf(page), html: await page.text() }
+  })
+  if (!r.files)
+    throw new ResolveError(rule34Failure(r))
+  return [one(metaTitle(r.html), r.files.map(({ url, height }) => (
+    { label: height ? `${height}p` : 'Video', height, kind: 'file', target: { type: 'http', url, headers: { Cookie: r.cookie, Referer: r.referer }, name: 'x.mp4' } }
+  )))]
 }
 
 // ─── PMVHaven ─────────────────────────────────────────────────────────────────

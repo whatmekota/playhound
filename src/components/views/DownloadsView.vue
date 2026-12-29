@@ -482,37 +482,44 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
             {{ headline }}
           </p>
         </div>
-        <UiButton
-          v-tip="downloadPrefs.paused ? 'Everything goes on as it was' : 'Hold the whole queue. Not Pause all: each download keeps its own state, and they go on as they were.'"
-          :variant="downloadPrefs.paused ? 'primary' : 'ghost'"
-          :icon="downloadPrefs.paused ? 'i-carbon-play-filled-alt' : 'i-carbon-pause-filled'"
-          :aria-pressed="downloadPrefs.paused"
-          data-testid="downloads-hold"
-          @click="setDownloadsPaused(!downloadPrefs.paused)"
-        >
-          {{ downloadPrefs.paused ? 'Go on' : 'Pause downloads' }}
-        </UiButton>
-        <UiButton v-if="anyActive && !downloadPrefs.paused" variant="ghost" icon="i-carbon-pause" @click="pauseAllDownloads()">
-          Pause all
-        </UiButton>
-        <UiButton v-if="summary.paused" variant="ghost" icon="i-carbon-play" @click="resumeAllDownloads()">
-          Resume all
-        </UiButton>
-        <UiButton v-if="summary.failed" variant="ghost" icon="i-carbon-renew" data-testid="downloads-retry-all" @click="retryAll()">
-          Retry all ({{ summary.failed }})
-        </UiButton>
-        <UiIconButton icon="i-carbon-export" label="Export list…" size="sm" :disabled="!downloads.size" data-testid="downloads-export" @click="exportList()" />
-        <UiIconButton icon="i-carbon-document-import" label="Import list…" size="sm" data-testid="downloads-import" @click="importInput?.click()" />
-        <input ref="importInput" type="file" accept=".json,application/json" class="hidden" @change="importList">
-        <UiButton
-          :variant="settingsShown ? 'secondary' : 'ghost'"
-          icon="i-carbon-settings-adjust"
-          :aria-pressed="settingsShown"
-          data-testid="downloads-settings-toggle"
-          @click="toggleSettings()"
-        >
-          Settings
-        </UiButton>
+        <!-- On a phone: a row of its own under the title -->
+        <div :class="compact ? 'flex flex-wrap gap-1 basis-full order-1 -ml-2.5' : 'contents'">
+          <UiButton
+            v-tip="downloadPrefs.paused ? 'Everything goes on as it was' : 'Hold the whole queue. Not Pause all: each download keeps its own state, and they go on as they were.'"
+            :variant="downloadPrefs.paused ? 'primary' : 'ghost'"
+            :icon="downloadPrefs.paused ? 'i-carbon-play-filled-alt' : 'i-carbon-pause-filled'"
+            :aria-pressed="downloadPrefs.paused"
+            data-testid="downloads-hold"
+            @click="setDownloadsPaused(!downloadPrefs.paused)"
+          >
+            {{ downloadPrefs.paused ? 'Go on' : 'Pause downloads' }}
+          </UiButton>
+          <UiButton v-if="anyActive && !downloadPrefs.paused" variant="ghost" icon="i-carbon-pause" @click="pauseAllDownloads()">
+            Pause all
+          </UiButton>
+          <UiButton v-if="summary.paused" variant="ghost" icon="i-carbon-play" @click="resumeAllDownloads()">
+            Resume all
+          </UiButton>
+          <UiButton v-if="summary.failed" variant="ghost" icon="i-carbon-renew" data-testid="downloads-retry-all" @click="retryAll()">
+            Retry all ({{ summary.failed }})
+          </UiButton>
+        </div>
+        <div class="shrink-0" :class="compact ? 'flex gap-1 items-center self-start' : 'contents'">
+          <UiIconButton icon="i-carbon-export" label="Export list…" size="sm" :disabled="!downloads.size" data-testid="downloads-export" @click="exportList()" />
+          <UiIconButton icon="i-carbon-document-import" label="Import list…" size="sm" data-testid="downloads-import" @click="importInput?.click()" />
+          <input ref="importInput" type="file" accept=".json,application/json" class="hidden" @change="importList">
+          <UiIconButton v-if="compact" icon="i-carbon-settings-adjust" label="Settings" size="sm" :active="settingsShown" data-testid="downloads-settings-toggle" @click="toggleSettings()" />
+          <UiButton
+            v-else
+            :variant="settingsShown ? 'secondary' : 'ghost'"
+            icon="i-carbon-settings-adjust"
+            :aria-pressed="settingsShown"
+            data-testid="downloads-settings-toggle"
+            @click="toggleSettings()"
+          >
+            Settings
+          </UiButton>
+        </div>
       </div>
     </header>
 
@@ -549,7 +556,7 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                   Clear
                 </UiButton>
               </div>
-              <span class="text-[11.5px] text-fg-muted truncate">{{ t.sub }}<template v-if="'failed' in t && t.failed"><template v-if="t.sub"> · </template><span class="text-danger">{{ t.failed }} failed</span></template></span>
+              <span class="text-[11.5px] text-fg-muted" :class="compact ? '' : 'truncate'">{{ t.sub }}<template v-if="'failed' in t && t.failed"><template v-if="t.sub"> · </template><span class="text-danger">{{ t.failed }} failed</span></template></span>
             </div>
           </section>
 
@@ -602,7 +609,7 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                   class="p-4 card flex flex-col gap-2.5"
                   :data-phase="j.phase"
                 >
-                  <div class="flex gap-3 items-start">
+                  <div class="flex gap-3 items-start" :class="compact ? 'flex-wrap gap-y-1' : ''">
                     <div class="mt-0.5 rounded-[var(--radius-md)] center shrink-0 h-9 w-9" :class="iconTone(j)">
                       <UiSpinner :size="15" />
                     </div>
@@ -611,7 +618,7 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                       <span v-if="j.topicTitle && j.topicTitle !== j.title" class="text-[11.5px] text-fg-faint truncate">{{ j.topicTitle }}</span>
                       <span class="text-[12px] text-fg-muted break-words">{{ status(j) }}</span>
                     </div>
-                    <div class="flex shrink-0 flex-wrap gap-1 items-center justify-end">
+                    <div class="flex shrink-0 flex-wrap gap-1 items-center justify-end" :class="compact ? 'basis-full' : ''">
                       <UiButton size="xs" variant="ghost" icon="i-carbon-pause" :disabled="j.finishing?.step === 'saving'" @click="pauseDownload(j.key)">
                         Pause
                       </UiButton>
@@ -721,7 +728,7 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                   @dragend="dragEnd()"
                 >
                   <div v-if="dropLine(j)" class="bg-accent h-0.5 pointer-events-none inset-x-2 absolute" :class="dropLine(j) === 'top' ? '-top-px' : '-bottom-px'" />
-                  <div class="flex gap-3 items-center">
+                  <div class="flex gap-3 items-center" :class="compact ? 'flex-wrap gap-y-1' : ''">
                     <span v-if="canMove(j)" v-tip="'Drag to change its place in the queue'" class="i-carbon-draggable text-[14px] text-fg-faint shrink-0 cursor-grab" aria-hidden="true" />
                     <div class="rounded-[var(--radius-md)] center shrink-0 h-7 w-7" :class="iconTone(j)">
                       <span class="text-[14px]" :class="iconName(j)" />
@@ -737,7 +744,7 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                       </span>
                       <span v-if="j.note" class="text-[11px] text-fg-faint">{{ j.note }}</span>
                     </div>
-                    <div class="flex shrink-0 flex-wrap gap-1 items-center justify-end">
+                    <div class="flex shrink-0 flex-wrap gap-1 items-center justify-end" :class="compact && j.phase !== 'done' ? 'basis-full' : ''">
                       <template v-if="isActive(j)">
                         <UiIconButton
                           v-if="canMove(j) && (j.queuePosition ?? 1) > 1"

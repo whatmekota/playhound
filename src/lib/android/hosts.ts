@@ -1,5 +1,5 @@
 import type { ResolvedStream, StreamItem, StreamSource } from '../streamHosts'
-import { pixeldrainItems, pixeldrainListing, pmvhavenVideo as pmvhavenData } from '../../../server/hostPages.mjs'
+import { pixeldrainItems, pixeldrainListing, pmvhavenVideo as pmvhavenData, rule34Failure, rule34Files } from '../../../server/hostPages.mjs'
 import { cookiesOf, nativeFetch, registerMega, registerStream } from './net'
 
 /**
@@ -255,29 +255,19 @@ function decodeEntities(s: string): string {
 
 export const metaTitle = (html: string) => decodeEntities(html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<title>([^<]+)/)?.[1] ?? '').trim()
 
-/** The page's download links, one per quality, best first. */
-export function rule34Links(html: string): { url: string, height: number }[] {
-  const links = [...html.matchAll(/href="(https:\/\/rule34video\.com\/get_file\/[^"]+?\.mp4\/\?[^"]*download=true[^"]*)"/g)].map(m => m[1].replace(/&amp;/g, '&'))
-  return [...new Set(links)]
-    .map(url => ({ url, height: Number(url.match(/_(\d{3,4})p?\.mp4/)?.[1] ?? 0) }))
-    .sort((a, b) => b.height - a.height)
-}
-
 async function rule34video(u: URL): Promise<PendingItem[]> {
-  const page = await get(u.href)
-  if (page.status === 404)
-    throw new ResolveError('Rule34Video: video removed')
-  const cookie = cookiesOf(page)
-  const html = await page.text()
-  const sources: PendingSource[] = rule34Links(html).map(({ url, height }) => ({
+  const r = await rule34Files(u, async (url) => {
+    const page = await get(url)
+    return { status: page.status, cookie: cookiesOf(page), html: await page.text() }
+  })
+  if (!r.files)
+    throw new ResolveError(rule34Failure(r))
+  return [one(metaTitle(r.html), r.files.map(({ url, height }) => ({
     label: height ? `${height}p` : 'Video',
     height,
     kind: 'file',
-    target: { type: 'http', url, headers: { Cookie: cookie, Referer: u.href }, name: 'x.mp4' },
-  }))
-  if (!sources.length)
-    throw new ResolveError('Rule34Video: no download links on the page')
-  return [one(metaTitle(html), sources)]
+    target: { type: 'http', url, headers: { Cookie: r.cookie, Referer: r.referer }, name: 'x.mp4' },
+  })))]
 }
 
 // ─── PMVHaven ─────────────────────────────────────────────────────────────────
