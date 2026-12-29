@@ -10,6 +10,7 @@ import { setupBluetooth, setupDevices } from './devices.mjs'
 import { setupDevPlugins } from './devplugins.mjs'
 import { isForumPage, isThreadPagePath } from './esRules.mjs'
 import * as ffmpeg from './ffmpeg.mjs'
+import { setupHandyLan } from './handylan.mjs'
 import { setupLibraryFiles } from './libfiles.mjs'
 import { setupNetBridge } from './netbridge.mjs'
 import { setupNetSockets } from './netsocket.mjs'
@@ -194,6 +195,8 @@ let pluginHost = null
 let xr = null
 /** The OFS WebSocket server for device players (desktop/ofs.mjs); made at boot, listening once switched on. */
 let ofs = null
+/** The Handy on the local network (desktop/handylan.mjs); made at boot, listening while the page wants it. */
+let handyLan = null
 
 /** The pop-out player's window (see popout below), while it is open. */
 let popout = null
@@ -851,6 +854,8 @@ async function boot() {
   setupNetBridge(ipcMain, fromMainWindow)
   // TCode over UDP (ESP32 strokers on WiFi, restim): the page cannot open a UDP socket.
   setupTcodeUdp(ipcMain, fromMainWindow)
+  // A Handy paired with this computer dials in here: the page cannot listen.
+  handyLan = setupHandyLan(ipcMain, fromMainWindow, lanAddresses)
   // The OpenFunscripter WebSocket API, for device players such as RustyFunPlayer.
   ofs = setupOfsServer(ipcMain, fromMainWindow, app.getVersion())
   // Plugins' TCP sockets, to apps on this computer and the local network only.
@@ -1389,5 +1394,6 @@ app.on('will-quit', () => {
   sockets?.closeAll()
   void xr?.close()
   void ofs?.close()
+  handyLan?.close()
   ffmpeg.cancel()
 })

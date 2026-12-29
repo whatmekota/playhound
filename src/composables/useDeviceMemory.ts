@@ -309,11 +309,15 @@ export function startDeviceMemory() {
       if (handy.link.value === 'ble') {
         const info = handy.bleDeviceInfo()
         // One Handy: the link used now is the one to bring back, not both.
-        mem.value = forgetLink(mem.value, 'handy-wifi')
+        mem.value = forgetLink(forgetLink(mem.value, 'handy-wifi'), 'handy-lan')
         remember({ kind: 'handy-ble', label: info?.name ? `${info.name} over Bluetooth` : 'The Handy over Bluetooth', bleId: info?.id })
       }
+      else if (handy.link.value === 'lan') {
+        mem.value = forgetLink(forgetLink(mem.value, 'handy-wifi'), 'handy-ble')
+        remember({ kind: 'handy-lan', label: 'The Handy over the local network' })
+      }
       else {
-        mem.value = forgetLink(mem.value, 'handy-ble')
+        mem.value = forgetLink(forgetLink(mem.value, 'handy-ble'), 'handy-lan')
         stopHandyStartup()
         remember({ kind: 'handy-wifi', label: 'The Handy over WiFi' })
       }
@@ -330,6 +334,7 @@ export function startDeviceMemory() {
       serialPorts: webSerial.supported,
       bluetoothDevices: typeof nav.bluetooth?.getDevices === 'function',
       handyKey: handy.canConnectWifi(),
+      handyLan: handy.lanSupported && !!handy.lanPairing.value,
     })
     for (const step of plan) {
       const { link } = step
@@ -360,6 +365,17 @@ export function startDeviceMemory() {
             if (handy.link.value === 'wifi' && !handy.connected.value) {
               handyStartup.value = { attempt: 1, retryAt: performance.now() }
               void handyAttempt(link)
+            }
+            break
+          case 'handy-lan':
+            // It dials in once it is on: wait for it without holding the others up.
+            if (handy.link.value === 'lan' && handy.state.value === 'idle') {
+              void handy.connect().then(() => {
+                if (handy.connected.value)
+                  toast.success('Connected to the Handy', { detail: 'Over the local network, as last time', icon: 'i-carbon-network-3', key: 'handy' })
+                else if (handy.state.value === 'idle' && wanted('handy-lan'))
+                  offer(link)
+              })
             }
             break
           case 'handy-ble': {
@@ -435,8 +451,9 @@ export async function reconnectOffer(kind: LinkKind) {
       break
     case 'handy-wifi':
     case 'handy-ble':
+    case 'handy-lan':
       conn.transport.value = 'handy'
-      handy.link.value = kind === 'handy-ble' ? 'ble' : 'wifi'
+      handy.link.value = kind === 'handy-ble' ? 'ble' : kind === 'handy-lan' ? 'lan' : 'wifi'
       await conn.connectHandy()
       break
   }

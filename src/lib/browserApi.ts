@@ -361,6 +361,8 @@ export interface DesktopInfo {
   tcode?: DesktopTcode
   /** The headset player's HTTPS server (desktop/xr.mjs). Main window only; absent before 2.3. */
   xr?: DesktopXr
+  /** The Handy on the local network (desktop/handylan.mjs). Main window only; absent in older builds. */
+  handyLan?: DesktopHandyLan
   /** The OFS WebSocket server for device players (desktop/ofs.mjs). Main window only; absent in older builds. */
   ofs?: DesktopOfs
   /** Converting videos to H.264 with ffmpeg (desktop/ffmpeg.mjs). Main window only; absent before 2.3.4. */
@@ -453,6 +455,17 @@ export interface DesktopOfs {
   send: (msg: OfsMessage) => void
   onState: (cb: (s: OfsServerState) => void) => () => void
   onCommand: (cb: (c: { player: string, name: string, data: any }) => void) => () => void
+}
+
+export interface DesktopHandyLan {
+  /** This computer's IPv4 addresses now, likeliest first. */
+  addresses: () => Promise<string[]>
+  /** Listen for the Handy at this address; `moved`: this computer no longer has it. */
+  open: (at: { host: string, port: number, path: string }) => Promise<{ error?: string, moved?: boolean }>
+  send: (data: Uint8Array) => void
+  close: () => void
+  onUp: (cb: (up: boolean) => void) => () => void
+  onMessage: (cb: (data: Uint8Array) => void) => () => void
 }
 
 export interface DesktopTcode {

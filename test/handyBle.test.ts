@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HANDY_BLE_SERVICE, HandyBleError, handyModelName, openHandyBle } from '../src/lib/handyBle'
+import { HANDY_BLE_SERVICE, handyModelName, openHandyBle } from '../src/lib/handyBle'
 import { decodeMessage, decodeRequest, encodeRequest, NO_REPLY_ID, NOTE, protoRead, Writer } from '../src/lib/handyProto'
+import { HandyLinkError } from '../src/lib/handyRpc'
 
 const { u, i32, s64, sub } = protoRead
 
@@ -146,7 +147,7 @@ describe('openHandyBle', () => {
     const notes: number[] = []
     tx.onWrite = b => rx.emit(failure(decodeRequest(b)!.id, 3001, 'Not in HSP mode'))
     const link = await openHandyBle(device, { onNotification: n => notes.push(n.which), onDrop: () => {} })
-    await expect(link.request({ kind: 'hspStop' })).rejects.toThrow(HandyBleError)
+    await expect(link.request({ kind: 'hspStop' })).rejects.toThrow(HandyLinkError)
     rx.emit(notification(NOTE.sliderBlocked))
     expect(notes).toEqual([NOTE.sliderBlocked])
   })
@@ -167,7 +168,7 @@ describe('openHandyBle', () => {
       const p = link.request({ kind: 'hspStop' }, 1000)
       const caught = p.catch(e => e)
       await vi.advanceTimersByTimeAsync(1100)
-      expect(await caught).toBeInstanceOf(HandyBleError)
+      expect(await caught).toBeInstanceOf(HandyLinkError)
     }
     finally {
       vi.useRealTimers()
@@ -180,7 +181,7 @@ describe('openHandyBle', () => {
     const link = await openHandyBle(device, { onNotification: () => {}, onDrop })
     const waiting = link.request({ kind: 'hspStop' }).catch(e => e)
     ;(device.gatt as any).disconnect()
-    expect(await waiting).toBeInstanceOf(HandyBleError)
+    expect(await waiting).toBeInstanceOf(HandyLinkError)
     expect(onDrop).toHaveBeenCalledTimes(1)
 
     const other = fakeHandy()
@@ -188,7 +189,7 @@ describe('openHandyBle', () => {
     const link2 = await openHandyBle(other.device, { onNotification: () => {}, onDrop: quiet })
     link2.close()
     expect(quiet).not.toHaveBeenCalled()
-    await expect(link2.send({ kind: 'hdspStop' })).rejects.toThrow(HandyBleError)
+    await expect(link2.send({ kind: 'hdspStop' })).rejects.toThrow(HandyLinkError)
     void link
   })
 })

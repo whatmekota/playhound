@@ -1,12 +1,14 @@
 /**
- * useHandy — the Handy (firmware 4), over WiFi through Handy's cloud API (v3)
- * or straight over Bluetooth (lib/handyBle.ts).
+ * useHandy — the Handy (firmware 4), over WiFi through Handy's cloud API (v3),
+ * straight over Bluetooth (lib/handyBle.ts), or over the local network to a
+ * Handy paired with this computer (lib/handyLan.ts, desktop app).
  *
  * useVideoSync calls follow() every frame with the video's script time, and
  * only a play, a stop, a top-up of points or an occasional clock nudge goes
  * out: the device plays the strokes itself, so fast scripts cost nothing
- * extra. Both links speak the same protocols, so one driver per link turns
- * the same commands into an API call or a Bluetooth message. Three ways to
+ * extra. Every link speaks the same protocols, so one driver for Handy's API
+ * and one for the two direct links turn the same commands into an API call or
+ * a message to the device. Three ways to
  * play a script (see lib/handy.ts):
  *
  * - HSP, the default: the next few seconds of the stroke script are kept in
@@ -25,7 +27,7 @@
  * application ID comes from VITE_HANDY_APP_ID at build time (an ID is meant
  * to be shipped in clients; one typed in the panel overrides it), and the
  * device is picked by its connection key, from the Handy app. Over
- * Bluetooth, playhound is the server: it measures the device's clock and
+ * Bluetooth and the local network, playhound is the server: it measures the device's clock and
  * hands it the offset, so the same "play from T at server time S" works,
  * with no internet. HSSP needs the device to fetch the script itself, so it
  * is WiFi only; Bluetooth plays it streamed.
@@ -42,14 +44,17 @@ import type { ComputedRef, EffectScope } from 'vue'
 import type { PathScript } from '~/lib/directPath'
 import type { FunscriptAction } from '~/lib/funscriptParser'
 import type { HandyAction, HandyCommand, HandyRun, HandyWant, HspCommand, HspRun, TimeSample } from '~/lib/handy'
-import type { HandyBleLink } from '~/lib/handyBle'
-import type { HandyIncoming } from '~/lib/handyProto'
+import type { HandyLanPairing } from '~/lib/handyLan'
+import type { HandyDirectLink, HandyNotification } from '~/lib/handyRpc'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, ref, shallowRef, watch } from 'vue'
+import { desktop } from '~/lib/browserApi'
 import { capPathSpeed } from '~/lib/directPath'
 import { clockOffset, HANDY_API, HANDY_HOSTING, handyError, handyFunscript, handyScript, HSP_BATCH, roundTrip, scriptKey, stepHandy, stepHsp } from '~/lib/handy'
-import { bluetoothSupported, HandyBleError, handyModelName, openHandyBle, pickHandy } from '~/lib/handyBle'
+import { bluetoothSupported, handyModelName, openHandyBle, pickHandy } from '~/lib/handyBle'
+import { openHandyLan, pairHandyLan, unpairHandyLan } from '~/lib/handyLan'
 import { MODE_HSP, NOTE } from '~/lib/handyProto'
+import { HandyLinkError } from '~/lib/handyRpc'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { logCommand } from '~/lib/serialLog'
@@ -61,7 +66,7 @@ import { useScriptStore } from '~/stores/scriptStore'
 import { useSessionControlStore } from '~/stores/sessionControlStore'
 
 export type HandyProtocol = 'hsp' | 'hssp' | 'hdsp'
-export type HandyLink = 'wifi' | 'ble'
+export type HandyLink = 'wifi' | 'ble' | 'lan'
 
 const ENV_APP_ID = String(import.meta.env.VITE_HANDY_APP_ID ?? '').trim()
 /** Clock samples on connect: 30, as Handy's docs and MultiFunPlayer both use. */
@@ -74,6 +79,8 @@ const BLE_RESYNC_MS = 5 * 60_000
 const BLE_BATCH = 50
 /** A dropped Bluetooth link is tried again after these pauses, then given up. */
 const BLE_RETRY_MS = [500, 2000, 5000]
+/** The local network: how long to wait for the Handy to dial in, at first and after a drop. */
+const LAN_WAIT_MS = 90_000
 /** A device found stopped mid-script again within this long: what it says of itself is not to be trusted. */
 const LOST_AGAIN_MS = 30_000
 /** After a failed command, wait this long before trying again. */
@@ -95,6 +102,14 @@ const appIdOverride = useLocalStorage(KEYS.handyAppId.key, '')
 const enabled = useLocalStorage(KEYS.handyEnabled.key, true)
 const protocol = useLocalStorage<HandyProtocol>(KEYS.handyProtocol.key, 'hsp')
 const link = useLocalStorage<HandyLink>(KEYS.handyLink.key, 'wifi')
+/** Only the desktop app can listen for a Handy on the local network. */
+const lanSupported = !!desktop?.handyLan
+if (link.value === 'lan' && !lanSupported)
+  link.value = 'wifi'
+/** The Handy that was told to dial in to this computer. */
+const lanPairing = useLocalStorage<HandyLanPairing | null>(KEYS.handyLan.key, null, { serializer: { read: v => JSON.parse(v), write: v => JSON.stringify(v) } })
+/** Bluetooth is being used to pair or unpair. */
+const pairing = ref(false)
 /**
  * A plugin's path (motion.direct) while the motion engine drives it: the
  * Handy plays it as a script, its points buffered ahead like a video's,
@@ -104,11 +119,11 @@ const link = useLocalStorage<HandyLink>(KEYS.handyLink.key, 'wifi')
  */
 const path = shallowRef<PathScript | null>(null)
 /**
- * The protocol in use: Whole script needs WiFi, so Bluetooth streams instead,
+ * The protocol in use: Whole script needs Handy's server, so the direct links stream instead,
  * and so does a path (Whole script would upload a file for every one).
  */
 const mode = computed<HandyProtocol>(() => {
-  const proto = link.value === 'ble' && protocol.value === 'hssp' ? 'hsp' : protocol.value
+  const proto = link.value !== 'wifi' && protocol.value === 'hssp' ? 'hsp' : protocol.value
   return proto === 'hssp' && path.value ? 'hsp' : proto
 })
 /** Script ms added on top of the script's own offset: positive plays the device earlier. */
@@ -120,7 +135,7 @@ const info = ref<{ model: string, firmware: string } | null>(null)
 /** The stroke script on the device: none to play, being set up, ready, or it could not be set up. */
 const script = ref<'none' | 'loading' | 'ready' | 'failed'>('none')
 const playing = ref(false)
-/** Typical round trip to Handy's server (or over Bluetooth to the device), ms, measured on connect. */
+/** Typical round trip to Handy's server (or, on a direct link, to the device), ms, measured on connect. */
 const roundTripMs = ref(0)
 /** How early a live move leaves: half the round trip, plus the user's offset. */
 const leadMs = computed(() => Math.max(0, roundTripMs.value / 2 + offsetMs.value))
@@ -131,12 +146,16 @@ const appId = computed(() => appIdOverride.value.trim() || ENV_APP_ID)
 
 let csOffset = 0
 let run: HandyRun | HspRun | null = null
-// ── Bluetooth ──
-let ble: HandyBleLink | null = null
+// ── Direct links: Bluetooth, the local network ──
+let direct: HandyDirectLink | null = null
 let bleDevice: BluetoothDevice | null = null
 /** Bumped by every connect and disconnect, so a reconnect loop from an older link stops. */
-let bleSeq = 0
-let bleClockAt = 0
+let linkSeq = 0
+let deviceClockAt = 0
+/** Listening for the Handy on the local network, and who waits for it to dial in. */
+let lan: { close: () => void } | null = null
+let lanTimer: ReturnType<typeof setTimeout> | undefined
+let lanSettled: (() => void) | null = null
 let backoffUntil = 0
 /** Commands go out one at a time, in order; follow() skips frames while one is out. */
 let queue: Promise<void> = Promise.resolve()
@@ -260,10 +279,10 @@ async function pumpMoves() {
 }
 
 function describe(e: unknown): string {
-  if (e instanceof HandyBleError)
+  if (e instanceof HandyLinkError)
     return `${e.message}.`.replace(/\.\.$/, '.')
   const name = (e as { name?: string })?.name
-  if (link.value === 'ble' && e instanceof DOMException) {
+  if ((link.value === 'ble' || pairing.value) && e instanceof DOMException) {
     // The chooser was closed without picking: nothing to report.
     if (name === 'NotFoundError' && /cancel/i.test(e.message))
       return ''
@@ -374,27 +393,27 @@ const wifi: Driver = {
   },
 }
 
-function bleLink(): HandyBleLink {
-  if (!ble)
-    throw new HandyBleError('The Handy is not connected over Bluetooth')
-  return ble
+function directLink(): HandyDirectLink {
+  if (!direct)
+    throw new HandyLinkError('The Handy is not connected')
+  return direct
 }
 
-const bluetooth: Driver = {
+const directDriver: Driver = {
   async setupHsp() {
-    const l = bleLink()
+    const l = directLink()
     await l.request({ kind: 'modeSet', mode: MODE_HSP })
     const r = await l.request({ kind: 'hspSetup', streamId: 1 + Math.floor(Math.random() * 0x7FFFFFF0) })
     return r.hsp?.maxPoints ?? 0
   },
   async setupHssp() {
-    throw new HandyBleError('Whole script needs the Handy on WiFi')
+    throw new HandyLinkError('Whole script needs the Handy on WiFi')
   },
   async play(_proto, at, rate, add) {
-    const l = bleLink()
+    const l = directLink()
     // Written back to back and answered in order: waiting for the points'
     // answer first would start the play a round trip late. Stamped as it
-    // leaves, so the device takes the Bluetooth delay off itself.
+    // leaves, so the device takes the delay on the way off itself.
     const sent = [
       ...(add ? [l.request({ kind: 'hspAdd', points: toPoints(add.points), flush: true, tail: add.tail })] : []),
       l.request({ kind: 'hspPlay', startTime: Math.round(at), serverTime: serverNow(), rate }),
@@ -402,22 +421,22 @@ const bluetooth: Driver = {
     await Promise.all(sent)
   },
   async add(points, tail) {
-    await bleLink().request({ kind: 'hspAdd', points: toPoints(points), flush: false, tail })
+    await directLink().request({ kind: 'hspAdd', points: toPoints(points), flush: false, tail })
   },
   async stop() {
-    await bleLink().request({ kind: 'hspStop' })
+    await directLink().request({ kind: 'hspStop' })
   },
   async synctime(_proto, at) {
-    await bleLink().request({ kind: 'hspCurrentTimeSet', currentTime: Math.round(at), serverTime: serverNow(), filter: 0.5 })
+    await directLink().request({ kind: 'hspCurrentTimeSet', currentTime: Math.round(at), serverTime: serverNow(), filter: 0.5 })
   },
   async move(xp, t) {
     // No answer awaited, as HandyVRC-OSC sends them: the write queue keeps them in order.
-    await bleLink().send({ kind: 'hdspXpt', xp: xp / 100, t, stopOnTarget: true })
+    await directLink().send({ kind: 'hdspXpt', xp: xp / 100, t, stopOnTarget: true })
   },
 }
 
 function driver(): Driver {
-  return link.value === 'ble' ? bluetooth : wifi
+  return link.value === 'wifi' ? wifi : directDriver
 }
 
 async function send(cmd: AnyCommand, proto: HandyProtocol) {
@@ -530,7 +549,7 @@ async function prepareHsp(has: boolean) {
     await queue
     if (seq !== prepareSeq)
       return
-    logCommand(`[Handy] hsp setup (${link.value === 'ble' ? 'Bluetooth' : 'WiFi'})`)
+    logCommand(`[Handy] hsp setup (${{ wifi: 'WiFi', ble: 'Bluetooth', lan: 'local network' }[link.value]})`)
     const max = await driver().setupHsp()
     if (seq !== prepareSeq)
       return
@@ -566,13 +585,13 @@ function halt(proto: HandyProtocol = mode.value) {
   enqueue({ kind: 'stop' }, proto)
 }
 
-// ─── Bluetooth ────────────────────────────────────────────────────────────────
+// ─── Direct links ────────────────────────────────────────────────────────────────
 
 /**
  * Measure the device's clock against ours and hand it the offset, so the
  * device can read "server time" stamps as ours: playhound is the server.
  */
-async function syncBleClock(l: HandyBleLink, count: number) {
+async function syncDeviceClock(l: HandyDirectLink, count: number) {
   const samples: TimeSample[] = []
   for (let i = 0; i < count; i++) {
     const sent = clientNow()
@@ -582,34 +601,34 @@ async function syncBleClock(l: HandyBleLink, count: number) {
       samples.push({ sent, received, server: r.clock.time })
   }
   if (!samples.length)
-    throw new HandyBleError('Could not read the Handy\'s clock')
+    throw new HandyLinkError('Could not read the Handy\'s clock')
   // clockOffset gives device ≈ ours + o; the device wants ours − its own.
   const rtd = roundTrip(samples)
   await l.request({ kind: 'clockOffsetSet', offset: Math.round(-clockOffset(samples)), rtd: Math.round(rtd) })
   csOffset = 0
   roundTripMs.value = Math.round(rtd)
-  bleClockAt = clientNow()
+  deviceClockAt = clientNow()
 }
 
-const BLE_PROBLEMS: Record<number, string> = {
+const PROBLEMS: Record<number, string> = {
   [NOTE.tempHigh]: 'The Handy is running hot and may stop moving. Give it a rest.',
   [NOTE.sliderBlocked]: 'The Handy\'s slider is blocked.',
 }
-const BLE_CLEARS: Record<number, number> = {
+const CLEARS: Record<number, number> = {
   [NOTE.tempOk]: NOTE.tempHigh,
   [NOTE.sliderUnblocked]: NOTE.sliderBlocked,
 }
 
-function onBleNotification(n: Extract<HandyIncoming, { type: 'notification' }>) {
+function onNotification(n: HandyNotification) {
   if (n.which === NOTE.error && n.error) {
     error.value = `The Handy reported an error${n.error.message ? `: ${n.error.message}` : ` (${n.error.code})`}.`
     logCommand(`[Handy] error ${n.error.code} ${n.error.message}`)
   }
-  else if (BLE_PROBLEMS[n.which]) {
-    error.value = BLE_PROBLEMS[n.which]
+  else if (PROBLEMS[n.which]) {
+    error.value = PROBLEMS[n.which]
   }
-  else if (BLE_CLEARS[n.which]) {
-    if (error.value === BLE_PROBLEMS[BLE_CLEARS[n.which]])
+  else if (CLEARS[n.which]) {
+    if (error.value === PROBLEMS[CLEARS[n.which]])
       error.value = null
   }
   else if (n.which === NOTE.lowMemoryError) {
@@ -638,23 +657,23 @@ function freshSession() {
 }
 
 async function attachBle(device: BluetoothDevice, seq: number, samples = BLE_TIME_SAMPLES) {
-  ble?.close()
-  ble = null
-  const l = await openHandyBle(device, { onNotification: onBleNotification, onDrop: () => onBleDrop(seq) })
-  if (seq !== bleSeq) {
+  direct?.close()
+  direct = null
+  const l = await openHandyBle(device, { onNotification, onDrop: () => onBleDrop(seq) })
+  if (seq !== linkSeq) {
     l.close()
     return
   }
-  ble = l
-  await syncBleClock(l, samples)
+  direct = l
+  await syncDeviceClock(l, samples)
   info.value = { model: handyModelName(device.name), firmware: '' }
   freshSession()
 }
 
 function onBleDrop(seq: number) {
-  if (seq !== bleSeq)
+  if (seq !== linkSeq)
     return
-  ble = null
+  direct = null
   freshSession()
   if (state.value !== 'connected')
     return
@@ -667,12 +686,12 @@ function onBleDrop(seq: number) {
 async function reconnectBle(seq: number) {
   for (const wait of BLE_RETRY_MS) {
     await new Promise(r => setTimeout(r, wait))
-    if (seq !== bleSeq || !bleDevice)
+    if (seq !== linkSeq || !bleDevice)
       return
     try {
       // Fewer clock samples: the video is likely playing, and the Handy waits.
       await attachBle(bleDevice, seq, BLE_RESYNC_SAMPLES * 2)
-      if (seq !== bleSeq)
+      if (seq !== linkSeq)
         return
       error.value = null
       state.value = 'connected'
@@ -680,11 +699,81 @@ async function reconnectBle(seq: number) {
     }
     catch {}
   }
-  if (seq !== bleSeq)
+  if (seq !== linkSeq)
     return
   state.value = 'idle'
   info.value = null
   error.value = 'Lost the Bluetooth link to the Handy. Check it is on and close by, then connect again.'
+}
+
+// ── The local network ──
+
+/** What the Handy says it is (ResponsePublicInfoGet.hw_model_number). */
+const LAN_MODELS: Record<number, string> = { 3: 'Handy 2', 4: 'Handy 2 Pro' }
+
+/** Whoever waits for connect() goes on: it is up, or it is over. */
+function settleLan() {
+  clearTimeout(lanTimer)
+  lanSettled?.()
+  lanSettled = null
+}
+
+function stopLan() {
+  lan?.close()
+  lan = null
+  settleLan()
+}
+
+/** The Handy has a while to dial in; it tries by itself. */
+function waitForLan(seq: number, message: string) {
+  clearTimeout(lanTimer)
+  lanTimer = setTimeout(() => {
+    if (seq !== linkSeq)
+      return
+    direct = null
+    state.value = 'idle'
+    info.value = null
+    error.value = message
+    stopLan()
+  }, LAN_WAIT_MS)
+}
+
+async function attachLan(l: HandyDirectLink, seq: number) {
+  if (seq !== linkSeq)
+    return
+  direct = l
+  // It dialled in anew, without the drop before being noticed.
+  if (state.value === 'connected')
+    state.value = 'connecting'
+  try {
+    await syncDeviceClock(l, BLE_TIME_SAMPLES)
+    const i = (await l.request({ kind: 'publicInfoGet' }).catch(() => null))?.info
+    if (seq !== linkSeq || direct !== l)
+      return
+    info.value = { model: (i && LAN_MODELS[i.model]) || 'Handy', firmware: i?.firmware ?? '' }
+    freshSession()
+    error.value = null
+    state.value = 'connected'
+    settleLan()
+  }
+  catch (e) {
+    // Gone again already, or not answering: it dials in again, or the wait runs out.
+    if (seq === linkSeq && direct === l)
+      error.value = describe(e)
+  }
+}
+
+function onLanDrop(seq: number) {
+  if (seq !== linkSeq)
+    return
+  direct = null
+  freshSession()
+  if (state.value !== 'connected')
+    return
+  state.value = 'connecting'
+  error.value = 'The Handy left the network. It goes on by itself once it is back.'
+  logCommand('[Handy] local network link dropped')
+  waitForLan(seq, 'The Handy did not come back on the network. Check it is on, then connect again.')
 }
 
 /** The script shaped for the knob and hold as they stand, rebuilt only when either moves a step. */
@@ -797,23 +886,23 @@ export function useHandy() {
       error.value = isAndroidApp ? MISSING.bluetooth : 'This browser has no Web Bluetooth. Use Chrome, Edge or the desktop app, or connect over WiFi.'
       return
     }
-    const seq = ++bleSeq
+    const seq = ++linkSeq
     state.value = 'connecting'
     try {
       const device = await pick()
-      if (seq !== bleSeq)
+      if (seq !== linkSeq)
         return
       bleDevice = device
       await attachBle(device, seq)
-      if (seq !== bleSeq)
+      if (seq !== linkSeq)
         return
       state.value = 'connected'
     }
     catch (e) {
-      if (seq !== bleSeq)
+      if (seq !== linkSeq)
         return
-      ble?.close()
-      ble = null
+      direct?.close()
+      direct = null
       bleDevice = null
       state.value = 'idle'
       info.value = null
@@ -821,10 +910,103 @@ export function useHandy() {
     }
   }
 
+  /** Listen for the paired Handy; done once it is connected, or won't be. */
+  async function connectLan() {
+    const p = lanPairing.value
+    if (!desktop?.handyLan) {
+      error.value = 'The local network needs the desktop app.'
+      return
+    }
+    if (!p) {
+      error.value = 'Pair the Handy with this computer first.'
+      return
+    }
+    const seq = ++linkSeq
+    stopLan()
+    state.value = 'connecting'
+    const settled = new Promise<void>(resolve => (lanSettled = resolve))
+    waitForLan(seq, 'The Handy did not come. Check it is on and on the same WiFi as this computer, turn it off and on once, and see that the firewall lets playhound through.')
+    const listening = openHandyLan(desktop.handyLan, p, {
+      onLink: l => void attachLan(l, seq),
+      onNotification,
+      onDrop: () => onLanDrop(seq),
+    })
+    lan = listening
+    try {
+      await listening.ready
+    }
+    catch (e) {
+      if (seq !== linkSeq)
+        return
+      state.value = 'idle'
+      error.value = describe(e)
+      stopLan()
+    }
+    await settled
+  }
+
+  /** Pick a Handy over Bluetooth for a moment, to change where it dials. Must come from a click. */
+  async function overBluetooth(run: (l: HandyDirectLink, d: BluetoothDevice) => Promise<void>): Promise<boolean> {
+    if (pairing.value)
+      return false
+    error.value = null
+    if (!bluetoothSupported) {
+      error.value = MISSING.bluetooth
+      return false
+    }
+    pairing.value = true
+    try {
+      const d = await pickHandy()
+      const l = await openHandyBle(d, { onNotification: () => {}, onDrop: () => {} })
+      try {
+        await run(l, d)
+      }
+      finally {
+        l.close()
+      }
+      return true
+    }
+    catch (e) {
+      error.value = describe(e) || null
+      return false
+    }
+    finally {
+      pairing.value = false
+    }
+  }
+
+  /** Point a Handy at this computer. Must come from a click. */
+  function pairLan() {
+    return overBluetooth(async (l, d) => {
+      lanPairing.value = await pairHandyLan(l, {
+        addresses: await desktop!.handyLan!.addresses(),
+        deviceId: d.id,
+        name: handyModelName(d.name),
+        previous: lanPairing.value,
+        save: p => (lanPairing.value = p),
+      })
+    })
+  }
+
+  /** Send a Handy back to Handy's own server. Must come from a click. */
+  async function unpairLan() {
+    const done = await overBluetooth(async (l, d) => {
+      const p = lanPairing.value
+      await unpairHandyLan(l, p?.deviceId === d.id ? p.before : null)
+      if (!p || p.deviceId === d.id)
+        lanPairing.value = null
+    })
+    if (done && link.value === 'lan' && !lanPairing.value && state.value !== 'idle')
+      await disconnect()
+    return done
+  }
+
   async function connect() {
     error.value = null
     if (link.value === 'ble')
       return connectBle()
+    if (link.value === 'lan')
+      return connectLan()
     if (!connectionKey.value.trim()) {
       error.value = 'Enter the connection key from the Handy app first.'
       return
@@ -857,11 +1039,12 @@ export function useHandy() {
     halt()
     await queue
     prepareSeq++
-    bleSeq++
-    ble?.close()
-    ble = null
+    linkSeq++
+    direct?.close()
+    direct = null
     bleDevice = null
     state.value = 'idle'
+    stopLan()
     info.value = null
     script.value = 'none'
     preparedKey = null
@@ -915,12 +1098,12 @@ export function useHandy() {
     const now = clientNow()
     if (now < backoffUntil)
       return
-    if (ble && now - bleClockAt > BLE_RESYNC_MS) {
+    if (direct && now - deviceClockAt > BLE_RESYNC_MS) {
       // Two clocks drift apart by a fraction of a second an hour: measure again now and then.
-      const l = ble
-      bleClockAt = now
+      const l = direct
+      deviceClockAt = now
       pending++
-      queue = queue.then(() => syncBleClock(l, BLE_RESYNC_SAMPLES)).catch(() => {}).finally(() => {
+      queue = queue.then(() => syncDeviceClock(l, BLE_RESYNC_SAMPLES)).catch(() => {}).finally(() => {
         pending--
       })
       return
@@ -995,10 +1178,17 @@ export function useHandy() {
     hasBuiltInAppId: !!ENV_APP_ID,
     enabled,
     protocol,
-    /** The protocol in use: Whole script falls back to Streamed over Bluetooth. */
+    /** The protocol in use: Whole script falls back to Streamed on a direct link. */
     mode,
     link,
     bluetoothSupported,
+    lanSupported,
+    /** The Handy paired with this computer, for the local network. */
+    lanPairing,
+    /** Pairing or unpairing, over Bluetooth. */
+    pairing,
+    pairLan,
+    unpairLan,
     offsetMs,
     state,
     connected: computed(() => state.value === 'connected'),

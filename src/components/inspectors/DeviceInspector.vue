@@ -69,6 +69,8 @@ const {
   connectIntiface: connectBp,
   disconnectIntiface: disconnectBp,
   handyBle,
+  handyLan,
+  handyIcon,
   handyBusy,
   connectHandy,
   disconnectHandy,
@@ -116,12 +118,11 @@ const TCODE_LINKS = computed(() => [
   { value: 'network' as const, label: net.status.value !== 'idle' ? 'Network · on' : 'Network', icon: 'i-carbon-network-3', title: 'WebSocket or UDP: an ESP32 build on WiFi, or restim' },
 ])
 
-const handyIcon = computed(() => (handy.link.value === 'ble' ? 'i-carbon-bluetooth' : 'i-carbon-wifi'))
 const tcodeIcon = computed(() => (tcodeNet.value ? 'i-carbon-network-3' : 'i-carbon-usb'))
 const TRANSPORTS = computed(() => [
   { value: 'serial' as const, label: 'TCode', icon: tcodeIcon.value, title: 'TCode over USB or the network (OSR2, SR6, SSR1, restim…)' },
   { value: 'buttplug' as const, label: 'Intiface', icon: 'i-brand-intiface', title: 'Any toy Intiface Central supports' },
-  { value: 'handy' as const, label: 'Handy', icon: handyIcon.value, title: 'The Handy over WiFi or Bluetooth' },
+  { value: 'handy' as const, label: 'Handy', icon: handyIcon.value, title: 'The Handy over WiFi, Bluetooth or the local network' },
   ...(ofs.available ? [{ value: 'ofs' as const, label: 'OFS', icon: 'i-carbon-data-share', title: 'A device player such as RustyFunPlayer, over the OpenFunscripter WebSocket API' }] : []),
 ])
 const TRANSPORT_ICON = computed<Record<Transport, string>>(() => ({
@@ -150,6 +151,7 @@ const OFFER_ICON: Record<string, string> = {
   'tcode-usb': 'i-carbon-usb',
   'handy-wifi': 'i-carbon-wifi',
   'handy-ble': 'i-carbon-bluetooth',
+  'handy-lan': 'i-carbon-network-3',
 }
 /** A clock for the "trying again in 5 s" lines, ticking only while something waits to try again. */
 const clockNow = ref(performance.now())
@@ -180,11 +182,12 @@ function deviceKinds(d: ButtplugClientDevice) {
   return out
 }
 
-// ─── The Handy (WiFi or Bluetooth) ────────────────────────────────────────────
+// ─── The Handy (WiFi, Bluetooth or the local network) ────────────────────────────────────────────
 const handyAdvanced = ref(!handy.hasBuiltInAppId && handy.link.value === 'wifi')
 const HANDY_LINKS = [
   { value: 'wifi' as const, label: 'WiFi', icon: 'i-carbon-wifi', title: 'Through Handy\'s server, with the connection key from the Handy app' },
   { value: 'ble' as const, label: 'Bluetooth', icon: 'i-carbon-bluetooth', title: 'Straight to the Handy from this computer, no internet needed' },
+  ...(handy.lanSupported ? [{ value: 'lan' as const, label: 'Local', icon: 'i-carbon-network-3', title: 'Over your own network to a Handy paired with this computer, no internet needed' }] : []),
 ]
 const handyEnabled = computed({
   get: () => handy.enabled.value,
@@ -198,8 +201,8 @@ const HANDY_PROTOCOLS = [
   { value: 'hdsp' as const, label: 'Live', title: 'HDSP: every move sent as it happens, as MultiFunPlayer does' },
   { value: 'hssp' as const, label: 'Whole script', title: 'HSSP: the whole script up front; rides out a poor connection' },
 ]
-/** Whole script needs the device on WiFi to fetch it. */
-const handyProtocols = computed(() => (handyBle.value ? HANDY_PROTOCOLS.filter(p => p.value !== 'hssp') : HANDY_PROTOCOLS))
+/** Whole script needs Handy's server: the device fetches it from there. */
+const handyProtocols = computed(() => (handyBle.value || handyLan.value ? HANDY_PROTOCOLS.filter(p => p.value !== 'hssp') : HANDY_PROTOCOLS))
 const handyMode = computed({
   get: () => handy.mode.value,
   set: v => (handy.protocol.value = v),
@@ -1211,13 +1214,14 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
           </template>
         </div>
 
-        <!-- The Handy over WiFi (Handy's cloud API) or Bluetooth -->
+        <!-- The Handy over WiFi (Handy's cloud API), Bluetooth or the local network -->
         <div v-else key="handy" class="flex flex-col gap-2.5 relative">
           <div :class="handy.connected.value || handyBusy ? 'pointer-events-none opacity-60' : ''" :aria-disabled="handy.connected.value || handyBusy">
             <UiSegmented v-model="handy.link.value" :options="HANDY_LINKS" size="sm" block />
           </div>
+          <HandyLanPair v-if="handyLan" />
           <UiInput
-            v-if="!handyBle"
+            v-else-if="!handyBle"
             v-model="handy.connectionKey.value"
             icon="i-carbon-password"
             label="Connection key"
@@ -1235,13 +1239,16 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
             block
             :icon="handyBle ? 'i-carbon-bluetooth' : 'i-carbon-connect'"
             :loading="handyBusy"
-            :disabled="handyBle && !handy.bluetoothSupported"
+            :disabled="(handyBle && !handy.bluetoothSupported) || (handyLan && (!handy.lanPairing.value || handy.pairing.value))"
             @click="connectHandy"
           >
             Connect to the Handy
           </UiButton>
           <UiButton v-else variant="secondary" size="md" block icon="i-carbon-close" @click="disconnectHandy">
             Disconnect
+          </UiButton>
+          <UiButton v-if="handyLan && handyBusy" variant="ghost" size="sm" block data-testid="handy-lan-stop" @click="disconnectHandy">
+            Stop waiting
           </UiButton>
 
           <div
@@ -1274,7 +1281,7 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
             <div class="text-[12px] px-2.5 rounded-[var(--radius-sm)] bg-surface-950/60 flex gap-2 h-8 items-center">
               <span class="rounded-full shrink-0 h-1.5 w-1.5" :class="DOT[handyScriptLine.tone]" />
               <span class="text-fg-muted truncate">{{ handyScriptLine.text }}</span>
-              <span v-tip="handyBle ? 'Round trip over Bluetooth, measured on connect. Live moves leave half of it early.' : 'Round trip to Handy\'s server, measured on connect. Live moves leave half of it early.'" class="text-[11px] text-fg-faint num ml-auto shrink-0">
+              <span v-tip="handyLan ? 'Round trip to the Handy, measured on connect. Live moves leave half of it early.' : handyBle ? 'Round trip over Bluetooth, measured on connect. Live moves leave half of it early.' : 'Round trip to Handy\'s server, measured on connect. Live moves leave half of it early.'" class="text-[11px] text-fg-faint num ml-auto shrink-0">
                 {{ handy.roundTripMs.value }} ms
               </span>
             </div>
@@ -1299,6 +1306,11 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
             <template v-if="!handy.bluetoothSupported">
               {{ MISSING.bluetooth }}
             </template>
+          </p>
+          <p v-else-if="handyLan" class="hint">
+            For a Handy with firmware 4.4 or newer on the same network as this computer: no Handy server, no internet, and
+            the reach and steadiness of WiFi. The intensity knob, edges and the stroke range still apply, and the motion
+            generator drives it too. New, and not tried on a real Handy yet: reports welcome.
           </p>
           <p v-else class="hint">
             For a Handy on WiFi with firmware 4. playhound sends the stroke script a few seconds ahead and the Handy plays
@@ -1327,12 +1339,12 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
                     </div>
                     <p class="hint">
                       {{ HANDY_PROTOCOL_HINT[handy.mode.value] }} The motion generator always goes live, since it has no script to send ahead.
-                      <template v-if="handyBle">
-                        Whole script needs WiFi, since the Handy fetches it itself.
+                      <template v-if="handyBle || handyLan">
+                        Whole script needs the WiFi link, since the Handy fetches it from Handy's server.
                       </template>
                     </p>
                     <UiInput
-                      v-if="!handyBle"
+                      v-if="!handyBle && !handyLan"
                       v-model="handy.appIdOverride.value"
                       label="Application ID"
                       :placeholder="handy.hasBuiltInAppId ? 'Built in' : 'From the Handy developer portal'"
@@ -1340,7 +1352,7 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
                       size="sm"
                       :disabled="handy.connected.value"
                     />
-                    <p v-if="!handyBle" class="hint">
+                    <p v-if="!handyBle && !handyLan" class="hint">
                       {{ handy.hasBuiltInAppId ? 'Only needed to use your own instead of the one built in.' : 'This build has none: get one at user.handyfeeling.com.' }}
                     </p>
                   </div>

@@ -12,7 +12,7 @@ import { retryDelay } from './tcodeNet'
  *
  * Whether a link can come back without a click depends on what it is:
  *
- * - Intiface, TCode over the network and the Handy over WiFi need no browser
+ * - Intiface, TCode over the network and the Handy over WiFi or the local network need no browser
  *   permission: they reconnect by themselves.
  * - A USB port (Web Serial) and a Bluetooth device (Web Bluetooth) need a click
  *   to pick them, the first time. One the browser already lets this page use
@@ -23,9 +23,9 @@ import { retryDelay } from './tcodeNet'
  * Vue-free: the wiring is composables/useDeviceMemory.ts.
  */
 
-export type LinkKind = 'intiface' | 'tcode-net' | 'tcode-usb' | 'handy-wifi' | 'handy-ble'
+export type LinkKind = 'intiface' | 'tcode-net' | 'tcode-usb' | 'handy-wifi' | 'handy-ble' | 'handy-lan'
 
-export const LINK_KINDS: readonly LinkKind[] = ['intiface', 'tcode-net', 'tcode-usb', 'handy-wifi', 'handy-ble']
+export const LINK_KINDS: readonly LinkKind[] = ['intiface', 'tcode-net', 'tcode-usb', 'handy-wifi', 'handy-ble', 'handy-lan']
 
 /** A USB port as Web Serial describes it (SerialPort.getInfo()). */
 export interface UsbIds {
@@ -124,6 +124,7 @@ export function defaultLabel(kind: LinkKind): string {
     case 'tcode-usb': return 'TCode on USB'
     case 'handy-wifi': return 'The Handy over WiFi'
     case 'handy-ble': return 'The Handy over Bluetooth'
+    case 'handy-lan': return 'The Handy over the local network'
   }
 }
 
@@ -183,6 +184,8 @@ export interface RestoreAbility {
   bluetoothDevices: boolean
   /** The Handy has a connection key and an application ID: WiFi can connect without asking. */
   handyKey: boolean
+  /** A Handy is paired with this computer, and it can listen for it. */
+  handyLan?: boolean
 }
 
 export interface RestoreStep {
@@ -214,6 +217,9 @@ export function restorePlan(mem: DeviceMemory, autoConnect: boolean, can: Restor
         break
       case 'handy-wifi':
         mode = can.handyKey ? 'auto' : 'prompt'
+        break
+      case 'handy-lan':
+        mode = can.handyLan ? 'auto' : 'prompt'
         break
       case 'tcode-usb':
         mode = can.serialPorts ? 'auto' : 'prompt'

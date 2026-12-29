@@ -110,6 +110,7 @@ watchEffect(() => {
 const HANDY_LINKS = [
   { value: 'wifi' as const, label: 'WiFi', icon: 'i-carbon-wifi' },
   { value: 'ble' as const, label: 'Bluetooth', icon: 'i-carbon-bluetooth' },
+  ...(handy.lanSupported ? [{ value: 'lan' as const, label: 'Local', icon: 'i-carbon-network-3' }] : []),
 ]
 const handyNeedsUpdate = computed(() => /firmware update/i.test(handy.error.value ?? ''))
 const signedMs = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`
@@ -233,8 +234,9 @@ defineExpose({ ready: connected })
         <div v-if="handy.bluetoothSupported" :class="handy.connected.value || conn.handyBusy.value ? 'pointer-events-none opacity-60' : ''" :aria-disabled="handy.connected.value || conn.handyBusy.value">
           <UiSegmented v-model="handy.link.value" :options="HANDY_LINKS" size="sm" block />
         </div>
+        <HandyLanPair v-if="conn.handyLan.value" />
         <UiInput
-          v-if="!conn.handyBle.value"
+          v-else-if="!conn.handyBle.value"
           v-model="handy.connectionKey.value"
           icon="i-carbon-password"
           label="Connection key"
@@ -251,12 +253,16 @@ defineExpose({ ready: connected })
           block
           :icon="conn.handyBle.value ? 'i-carbon-bluetooth' : 'i-carbon-connect'"
           :loading="conn.handyBusy.value"
+          :disabled="conn.handyLan.value && (!handy.lanPairing.value || handy.pairing.value)"
           @click="conn.connectHandy()"
         >
           Connect to the Handy
         </UiButton>
         <UiButton v-else variant="secondary" block icon="i-carbon-close" @click="conn.disconnectHandy()">
           Disconnect
+        </UiButton>
+        <UiButton v-if="conn.handyLan.value && conn.handyBusy.value" variant="ghost" size="sm" block @click="conn.disconnectHandy()">
+          Stop waiting
         </UiButton>
         <UiCallout v-if="handy.error.value" tone="danger" icon="i-carbon-error-filled" class="animate-fade-in">
           <span class="min-w-0 break-words">
@@ -265,9 +271,10 @@ defineExpose({ ready: connected })
           </span>
         </UiCallout>
         <p v-if="!handy.connected.value" class="hint m-0">
-          {{ conn.handyBle.value
-            ? 'A Handy with firmware 4, straight from here: no internet and no key. Close the Handy app\'s Bluetooth link first; only one program can hold it.'
-            : 'A Handy with firmware 4, on WiFi. The key is in the Handy app; this needs an internet connection.' }}
+          {{ conn.handyLan.value
+            ? 'A Handy with firmware 4.4 or newer, on the same network as this computer: no Handy server and no internet.'
+            : conn.handyBle.value ? 'A Handy with firmware 4, straight from here: no internet and no key. Close the Handy app\'s Bluetooth link first; only one program can hold it.'
+              : 'A Handy with firmware 4, on WiFi. The key is in the Handy app; this needs an internet connection.' }}
         </p>
       </template>
 

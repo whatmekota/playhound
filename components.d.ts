@@ -71,6 +71,7 @@ declare module 'vue' {
     ForumWriteBudget: typeof import('./src/components/shell/ForumWriteBudget.vue')['default']
     FunscriptTimeline: typeof import('./src/components/player/FunscriptTimeline.vue')['default']
     GamepadSticks: typeof import('./src/components/inspectors/GamepadSticks.vue')['default']
+    HandyLanPair: typeof import('./src/components/device/HandyLanPair.vue')['default']
     HeadphoneDelayControl: typeof import('./src/components/device/HeadphoneDelayControl.vue')['default']
     HeadsetInspector: typeof import('./src/components/inspectors/HeadsetInspector.vue')['default']
     HypnoInspector: typeof import('./src/components/inspectors/HypnoInspector.vue')['default']

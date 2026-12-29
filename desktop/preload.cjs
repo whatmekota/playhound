@@ -442,6 +442,29 @@ const tcodeApi = winState
     })
   : null
 
+// ── The Handy on the local network (main window only) ───────────────────────
+// The main process listens (desktop/handylan.mjs); the Handy's messages come here.
+const handyUpListeners = new Set()
+const handyMessageListeners = new Set()
+if (winState) {
+  ipcRenderer.on('ph:handy:lan:up', (_event, up) => fanOut(handyUpListeners, 'handy up', !!up))
+  ipcRenderer.on('ph:handy:lan:message', (_event, data) => fanOut(handyMessageListeners, 'handy message', data))
+}
+const handyLanApi = winState
+  ? Object.freeze({
+      /** This computer's IPv4 addresses now, likeliest first. */
+      addresses: () => ipcRenderer.invoke('ph:handy:lan:addresses'),
+      /** Listen for the Handy: {} or { error, moved }. */
+      open: at => ipcRenderer.invoke('ph:handy:lan:open', { host: String(at?.host), port: Number(at?.port), path: String(at?.path) }),
+      send: data => ipcRenderer.send('ph:handy:lan:send', data),
+      close: () => ipcRenderer.send('ph:handy:lan:close'),
+      /** Calls `cb(up)` when the Handy dials in or goes; returns an unsubscribe. */
+      onUp: cb => listen(handyUpListeners)(cb),
+      /** Calls `cb(bytes)` for each of its messages; returns an unsubscribe. */
+      onMessage: cb => listen(handyMessageListeners)(cb),
+    })
+  : null
+
 // ── The OFS WebSocket server (main window only) ─────────────────────────────
 // The main process serves it (desktop/ofs.mjs) for device players such as
 // RustyFunPlayer; their state and commands come back here.
@@ -664,6 +687,7 @@ contextBridge.exposeInMainWorld('playhoundDesktop', Object.freeze({
   pluginHost: pluginHostApi ?? undefined,
   web: webApi ?? undefined,
   tcode: tcodeApi ?? undefined,
+  handyLan: handyLanApi ?? undefined,
   xr: xrApi ?? undefined,
   ofs: ofsApi ?? undefined,
   files: winState

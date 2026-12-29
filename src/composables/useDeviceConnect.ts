@@ -152,21 +152,24 @@ export function useDeviceConnect() {
     toast('Disconnected from Intiface', { icon: 'i-carbon-bluetooth-off', key: 'bp' })
   }
 
-  // ─── The Handy (WiFi or Bluetooth) ───────────────────────────────────────────
+  // ─── The Handy (WiFi, Bluetooth or the local network) ───────────────────────────────────────────
   const handyBle = computed(() => handy.link.value === 'ble')
+  const handyLan = computed(() => handy.link.value === 'lan')
+  const handyVia = computed(() => ({ wifi: 'WiFi', ble: 'Bluetooth', lan: 'Local network' })[handy.link.value])
+  const handyIcon = computed(() => ({ wifi: 'i-carbon-wifi', ble: 'i-carbon-bluetooth', lan: 'i-carbon-network-3' })[handy.link.value])
   const handyBusy = computed(() => handy.state.value === 'connecting')
 
   async function connectHandy() {
     await handy.connect()
     const i = handy.info.value
     if (handy.connected.value)
-      toast.success('Connected to the Handy', { detail: i ? [i.model, i.firmware && `firmware ${i.firmware}`, handyBle.value ? 'Bluetooth' : 'WiFi'].filter(Boolean).join(' · ') : undefined, icon: handyBle.value ? 'i-carbon-bluetooth' : 'i-carbon-wifi', key: 'handy' })
+      toast.success('Connected to the Handy', { detail: i ? [i.model, i.firmware && `firmware ${i.firmware}`, handyVia.value].filter(Boolean).join(' · ') : undefined, icon: handyIcon.value, key: 'handy' })
     else if (handy.error.value)
       toast.error('Could not connect to the Handy', { detail: handy.error.value, key: 'handy' })
   }
 
   async function disconnectHandy() {
-    forgetDevice('handy-wifi', 'handy-ble')
+    forgetDevice('handy-wifi', 'handy-ble', 'handy-lan')
     await handy.disconnect()
     toast('Disconnected from the Handy', { icon: handyBle.value ? 'i-carbon-bluetooth-off' : 'i-carbon-wifi-off', key: 'handy' })
   }
@@ -204,9 +207,9 @@ export function useDeviceConnect() {
       return { tone: 'idle', label: 'Not connected', detail: 'Plug the device in by USB, then connect' }
     }
     if (transport.value === 'handy') {
-      const via = handyBle.value ? 'Bluetooth' : 'WiFi'
+      const via = handyVia.value
       if (handyBusy.value)
-        return { tone: 'info', label: 'Connecting…', detail: handyBle.value ? 'Reaching the Handy over Bluetooth' : 'Reaching the Handy through Handy\'s server' }
+        return { tone: 'info', label: 'Connecting…', detail: handyLan.value ? 'Waiting for the Handy to dial in' : handyBle.value ? 'Reaching the Handy over Bluetooth' : 'Reaching the Handy through Handy\'s server' }
       if (handy.connected.value) {
         if (!handy.enabled.value)
           return { tone: 'warn', label: 'Connected, output held', detail: '"Send to device" is off' }
@@ -214,7 +217,7 @@ export function useDeviceConnect() {
       }
       if (handyBle.value && !handy.bluetoothSupported)
         return { tone: 'danger', label: 'Web Bluetooth unavailable', detail: MISSING.bluetoothShort }
-      return { tone: 'idle', label: 'Not connected', detail: handyBle.value ? 'Turn the Handy on, then connect' : 'Enter the connection key from the Handy app' }
+      return { tone: 'idle', label: 'Not connected', detail: handyLan.value && !handy.lanPairing.value ? 'Pair the Handy with this computer first' : handyBle.value || handyLan.value ? 'Turn the Handy on, then connect' : 'Enter the connection key from the Handy app' }
     }
     const engine = usesEngine.value
     if (engine && engineDownload.value)
@@ -314,6 +317,8 @@ export function useDeviceConnect() {
     connectIntiface,
     disconnectIntiface,
     handyBle,
+    handyLan,
+    handyIcon,
     handyBusy,
     connectHandy,
     disconnectHandy,

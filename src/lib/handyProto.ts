@@ -1,6 +1,7 @@
 /**
- * The Handy's own Bluetooth protocol (firmware 4): protobuf RPC, one message
- * per write and one per notification, with no other framing. Hand-written
+ * The Handy's own protocol (firmware 4), over Bluetooth and the local network:
+ * protobuf RPC, one message per Bluetooth write or notification, or per
+ * WebSocket frame, with no other framing. Hand-written
  * for the dozen messages playhound uses, after Handy's .proto files (as
  * published with HandyVRC-OSC, syncopathy and Edi):
  *
@@ -14,6 +15,7 @@
 
 /** RpcMessage.type */
 const TYPE_REQUEST = 1
+const TYPE_REQUESTS = 2
 const TYPE_RESPONSE = 3
 const TYPE_NOTIFICATION = 4
 
@@ -22,10 +24,13 @@ export const MODE_HSP = 4
 
 /** Request and response field numbers (they share them). */
 const MSG = {
+  serverTimeGet: 300,
+  wifiStatusGet: 620,
   modeSet: 701,
   clockOffsetSet: 709,
   clockOffsetGet: 712,
   stopCurrentMode: 715,
+  publicInfoGet: 718,
   hdspXpt: 744,
   hdspStop: 746,
   hspSetup: 860,
@@ -33,6 +38,8 @@ const MSG = {
   hspPlay: 863,
   hspStop: 864,
   hspCurrentTimeSet: 868,
+  serverGet: 2011,
+  serverSet: 2012,
 } as const
 
 /** Notification field numbers worth acting on. */
@@ -51,6 +58,18 @@ export const NOTE = {
 /** The fire-and-forget request id: the device still answers, and nobody waits for it. */
 export const NO_REPLY_ID = 0x7FFFFFFF
 
+/** Which server the Handy dials over WiFi, and where, for a custom one. */
+export interface HandyServerSettings {
+  /** 0 Handy's own, 3 custom (1, 2 and 4 are Handy's test servers). */
+  environment: number
+  host: string
+  port: number
+  path: string
+  query: string
+  /** 1: none, plain ws://. */
+  certificate: number
+}
+
 export type HandyRequest
   = | { kind: 'modeSet', mode: number }
     | { kind: 'clockOffsetGet' }
@@ -67,6 +86,10 @@ export type HandyRequest
     | { kind: 'hspPlay', startTime: number, serverTime: number, rate: number }
     | { kind: 'hspStop' }
     | { kind: 'hspCurrentTimeSet', currentTime: number, serverTime: number, filter: number }
+    | { kind: 'publicInfoGet' }
+    | { kind: 'wifiStatusGet' }
+    | { kind: 'serverGet' }
+    | { kind: 'serverSet', settings: HandyServerSettings }
 
 export interface HspStateInfo {
   playState: number
@@ -83,6 +106,9 @@ export type HandyIncoming
     /** Field number of the result, 0 for a blank answer. */
     result: number
     clock?: { time: number, offset: number, rtd: number }
+    info?: { model: number, firmware: string }
+    wifi?: { connected: boolean, ip: string }
+    server?: HandyServerSettings
     hsp?: HspStateInfo
   }
   | {
@@ -199,6 +225,20 @@ function params(req: HandyRequest): [number, Writer] {
       return [MSG.hspStop, w]
     case 'hspCurrentTimeSet':
       return [MSG.hspCurrentTimeSet, w.int(1, req.currentTime).int(2, req.serverTime).float(3, req.filter)]
+    case 'publicInfoGet':
+      return [MSG.publicInfoGet, w]
+    case 'wifiStatusGet':
+      return [MSG.wifiStatusGet, w]
+    case 'serverGet':
+      return [MSG.serverGet, w]
+    case 'serverSet': {
+      const s = req.settings
+      w.int(1, s.environment).text(2, s.host).int(3, s.port).text(4, s.path).text(5, s.query).int(6, s.certificate)
+      // Each value counts only with its flag.
+      for (let n = 7; n <= 12; n++)
+        w.bool(n, true)
+      return [MSG.serverSet, w]
+    }
   }
 }
 
@@ -207,6 +247,11 @@ export function encodeRequest(id: number, req: HandyRequest): Uint8Array {
   const [field, body] = params(req)
   const request = new Writer().int(2, id).message(field, body)
   return new Writer().int(1, TYPE_REQUEST).message(2, request).bytes()
+}
+
+/** The answer to a Handy asking its server for the time (ms since the epoch). */
+export function encodeServerTime(id: number, time: number): Uint8Array {
+  return new Writer().int(1, TYPE_RESPONSE).message(4, new Writer().int(1, id).message(MSG.serverTimeGet, new Writer().int(1, time))).bytes()
 }
 
 // ─── Reading ──────────────────────────────────────────────────────────────────
@@ -277,6 +322,10 @@ function big(fs: Field[], n: number) {
   const v = fs.find(f => f.n === n && typeof f.v === 'bigint')?.v
   return typeof v === 'bigint' ? v : 0n
 }
+function str(fs: Field[], n: number) {
+  const v = sub(fs, n)
+  return v ? new TextDecoder().decode(v) : ''
+}
 const u = (fs: Field[], n: number) => Number(BigInt.asUintN(32, big(fs, n)))
 const i32 = (fs: Field[], n: number) => Number(BigInt.asIntN(32, big(fs, n)))
 function s64(fs: Field[], n: number) {
@@ -326,6 +375,19 @@ export function decodeMessage(buf: Uint8Array): HandyIncoming | null {
       else if (res && isHsp(res.n)) {
         out.hsp = readHsp(res.v as Uint8Array)
       }
+      else if (res?.n === MSG.publicInfoGet) {
+        const f = readFields(res.v as Uint8Array)
+        out.info = { model: u(f, 1), firmware: str(f, 3) }
+      }
+      else if (res?.n === MSG.wifiStatusGet) {
+        const f = readFields(res.v as Uint8Array)
+        const ip = str(readFields(sub(f, 1) ?? new Uint8Array()), 6)
+        out.wifi = { connected: u(f, 2) === 1, ip: ip === '0.0.0.0' ? '' : ip }
+      }
+      else if (res?.n === MSG.serverGet) {
+        const f = readFields(res.v as Uint8Array)
+        out.server = { environment: i32(f, 1), host: str(f, 2), port: u(f, 3), path: str(f, 4), query: str(f, 5), certificate: i32(f, 6) }
+      }
       return out
     }
     if (type === TYPE_NOTIFICATION) {
@@ -346,6 +408,24 @@ export function decodeMessage(buf: Uint8Array): HandyIncoming | null {
   }
   catch {
     return null
+  }
+}
+
+/** What the device asks its server, one or several at once; [] for any other message. */
+export function decodeDeviceRequests(buf: Uint8Array): { id: number, serverTime: boolean }[] {
+  try {
+    const top = readFields(buf)
+    const type = u(top, 1)
+    const one = type === TYPE_REQUEST ? sub(top, 2) : undefined
+    const many = type === TYPE_REQUESTS ? sub(top, 3) : undefined
+    const all = one ? [one] : many ? readFields(many).filter(f => f.n === 1 && f.v instanceof Uint8Array).map(f => f.v as Uint8Array) : []
+    return all.map((r) => {
+      const fs = readFields(r)
+      return { id: u(fs, 2), serverTime: fs.some(f => f.n === MSG.serverTimeGet) }
+    })
+  }
+  catch {
+    return []
   }
 }
 

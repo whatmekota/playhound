@@ -115,7 +115,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   either: roll the board game's die, pull the gacha, switch stroke effects or
   the beat bar off and on.
 - **The Handy, built in.** Connect over WiFi with the key from the Handy app, or
-  straight over Bluetooth with no internet at all. The script is streamed a few
+  straight over Bluetooth or your own network with no internet at all. The script is streamed a few
   seconds ahead and the Handy plays it on its own clock, kept in step with the
   video, so fast scripts play as written, and edges and the intensity knob
   still apply.
@@ -465,6 +465,15 @@ back glides to where the motion is, and a panic still holds everything.
 - **Bluetooth:** click **Connect to the Handy** and pick it from the list. No key
   and no internet. Close the Handy app's Bluetooth connection first, since only
   one program can hold it. In a browser, Bluetooth needs Chrome or Edge.
+- **Local** (desktop app, firmware 4.4 or newer; new, not tried on a real Handy
+  yet): over your own network, with no Handy server and no internet. Click
+  **Pair the Handy** once, with the Handy on the same WiFi and its Bluetooth on:
+  playhound writes this computer's address into it, and it connects here by
+  itself from then on. While paired, the Handy app can't reach it online, nor
+  can **WiFi** above; **Back to Handy's server** undoes it. If this computer's
+  address changes, pair again, or give it a fixed one in your router. Windows
+  may ask once to let playhound through the firewall. The link follows
+  [Handy Local](https://gitlab.com/Archon-Dev/handy-local) (MIT) by Archon-Dev.
 
 Then play anything with a stroke script. The Handy has its own **Sync offset**,
 separate from latency calibration.
@@ -1041,7 +1050,8 @@ world only when you use a feature that needs it:
 - **YouTube** tiles on the media wall
 - **the Handy over WiFi**: commands go through Handy's server with your
   connection key, and **Whole script** uploads the shaped script to Handy's
-  script hosting. Over Bluetooth nothing leaves your computer.
+  script hosting. Over Bluetooth nothing leaves your computer, and over the
+  local network nothing leaves your home.
 - **ph2gether** (plugin): your app and your partner's connect directly; public
   relays only help them find each other and never see what you watch. Your
   partner sees your IP address.
