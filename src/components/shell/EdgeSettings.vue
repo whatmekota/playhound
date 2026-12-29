@@ -14,6 +14,7 @@ import UiSegmented from '~/components/ui/UiSegmented.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSlider from '~/components/ui/UiSlider.vue'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
+import { coolAfterFinish } from '~/composables/useRules'
 import { EDGE_PRESETS, EDGE_VIBES, edgeShape, fallOf, MIN_FALL_SEC, presetOf, withPreset } from '~/lib/edging'
 import { MAX_FINISH_BACK } from '~/lib/sessionLog'
 import { DEFAULT_EDGE, useSessionControlStore } from '~/stores/sessionControlStore'
@@ -152,5 +153,11 @@ const shape = computed(() => edgeShape(s.value, W, H))
     <p class="hint">
       For <UiKbd>C</UiKbd>, the I came button, the phone and the gamepad alike.
     </p>
+    <div class="divider-y" />
+    <UiSwitch
+      v-model="coolAfterFinish"
+      label="Cool down after I came"
+      hint="Marking a finish also eases the intensity down over 20 seconds, then pauses. Undo takes it back while it eases. How long is in the Rules panel (On finish → cool down and pause)."
+    />
   </div>
 </template>

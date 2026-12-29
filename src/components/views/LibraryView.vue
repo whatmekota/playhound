@@ -47,6 +47,7 @@ import { cancelGenerateAll, generateAllThumbs, hydrateLibrary, thumbBusy, thumbF
 import { formatTime } from '~/lib/time'
 import { useConvertStore } from '~/stores/convertStore'
 import { useLibraryStore } from '~/stores/libraryStore'
+import { useMusicScriptStore } from '~/stores/musicScriptStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
 import { useQueueStore } from '~/stores/queueStore'
@@ -252,6 +253,7 @@ const unanalysed = computed(() => scripts.coverage.total - scripts.coverage.done
 
 const convert = useConvertStore()
 const vrNames = useVrNamesStore()
+const musicScripts = useMusicScriptStore()
 
 const folderMenu = computed<MenuItem[]>(() => [
   thumbJob.running
@@ -266,6 +268,9 @@ const folderMenu = computed<MenuItem[]>(() => [
         ? { label: `Converting videos (${convert.doneCount} done)…`, icon: 'i-carbon-renew', run: () => (convert.open = true) }
         : { label: 'Convert videos that can\'t play…', icon: 'i-carbon-video-chat', run: () => void convert.openScan(), disabled: !library.hasVideos }]
     : []),
+  musicScripts.running
+    ? { label: `Making scripts (${musicScripts.settled} of ${musicScripts.jobs.length})…`, icon: 'i-carbon-renew', run: () => (musicScripts.open = true) }
+    : { label: 'Make scripts from the music…', icon: 'i-carbon-music', run: () => musicScripts.openFor(), disabled: !library.hasVideos },
   // VR videos named so DeoVR, HereSphere and the phvr feed show them in VR (stores/vrNames).
   { label: 'Name VR videos for DeoVR…', icon: 'i-carbon-3d-cursor', run: () => vrNames.openScan(), disabled: !library.hasVideos },
   { separator: true },

@@ -13,6 +13,7 @@ import { useConvertStore } from '~/stores/convertStore'
 import { canDeleteScripts } from '~/stores/libraryFiles'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { useMediaWallStore } from '~/stores/mediaWall'
+import { useMusicScriptStore } from '~/stores/musicScriptStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlaylistStore } from '~/stores/playlistStore'
 import { usePluginStore } from '~/stores/pluginStore'
@@ -258,11 +259,16 @@ export function useEntryActions(opts: {
     if (!targets.length || !targets.every(t => library.canChangeFiles(t)))
       return []
     const convert = useConvertStore()
+    const music = useMusicScriptStore()
+    const bare = targets.filter(music.canScript)
     const unplayable = targets.filter(t => !!codecNotes.get(t.name) && convert.canConvert(t))
     return [
       { separator: true },
       ...(unplayable.length
         ? [{ label: unplayable.length === 1 ? 'Convert to H.264…' : `Convert ${unplayable.length} to H.264…`, icon: 'i-carbon-video-chat', run: () => convert.openFor(unplayable) }]
+        : []),
+      ...(bare.length
+        ? [{ label: bare.length === 1 ? 'Make a script from the music…' : `Make ${bare.length} scripts from the music…`, icon: 'i-carbon-music', run: () => music.openFor(bare) }]
         : []),
       ...(targets.length === 1 ? [{ label: 'Rename…', icon: 'i-carbon-edit', run: () => (renameFor.value = targets[0]) }] : []),
       // Some of its scripts, a take at a time (DeleteScriptsModal, mounted once for every list).

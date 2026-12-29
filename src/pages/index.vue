@@ -10,6 +10,7 @@ import PluginBlockPrompt from '~/components/inspectors/PluginBlockPrompt.vue'
 import BulkInfoModal from '~/components/library/BulkInfoModal.vue'
 import ConvertModal from '~/components/library/ConvertModal.vue'
 import DeleteScriptsModal from '~/components/library/DeleteScriptsModal.vue'
+import MusicScriptsModal from '~/components/library/MusicScriptsModal.vue'
 import VrNamesModal from '~/components/library/VrNamesModal.vue'
 import AudioStage from '~/components/player/AudioStage.vue'
 import CompactDock from '~/components/player/CompactDock.vue'
@@ -796,6 +797,7 @@ const stageView = computed(() => (ui.view === 'player' ? null : VIEW_COMPONENTS[
     <UnsavedEditsModal />
     <ShareCardModal />
     <ConvertModal />
+    <MusicScriptsModal />
     <VrNamesModal />
     <BulkInfoModal />
     <DeleteScriptsModal />

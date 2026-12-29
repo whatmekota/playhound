@@ -20,6 +20,7 @@ import { heartRate } from '~/composables/useHeartRate'
 import { usePlayerControls } from '~/composables/usePlayerControls'
 import { usePopout } from '~/composables/usePopout'
 import { useQuickControls } from '~/composables/useQuickControls'
+import { coolAfterFinish } from '~/composables/useRules'
 import { useScriptAnalysis } from '~/composables/useScriptAnalysis'
 import { KNOB_STEP, useSessionActions } from '~/composables/useSessionActions'
 import { useSmoothPlayhead } from '~/composables/useSmoothPlayhead'
@@ -495,6 +496,7 @@ function onDockMenu(e: MouseEvent) {
       ...DOCK_PRESETS.map(p => ({ label: p.label, hint: p.hint, checked: preset === p.id, run: () => controls.setDockPreset(p.id) })),
       { label: 'Your own', checked: preset === 'custom', run: () => controls.setDockPreset('custom') },
       { separator: true },
+      { label: 'Cool down after I came', hint: 'Eases down over 20 s, then pauses', checked: coolAfterFinish.value, run: () => (coolAfterFinish.value = !coolAfterFinish.value) },
       { label: 'Customize the bar…', icon: 'i-carbon-settings-adjust', run: openCustomize },
     ],
   }

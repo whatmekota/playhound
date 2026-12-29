@@ -12,6 +12,7 @@ import { AUDIO_VISUALS, useAudioVisual } from '~/composables/useAudioVisual'
 import { saveLoopAsClip } from '~/composables/useClips'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { openFaceWindow } from '~/composables/useFaceScreen'
+import { coolAfterFinish } from '~/composables/useRules'
 import { useSessionActions } from '~/composables/useSessionActions'
 import { useSessionMood } from '~/composables/useSessionMood'
 import { toast } from '~/composables/useToast'
@@ -280,6 +281,7 @@ const commands = computed<Item[]>(() => {
       // The setting is the section's last card: bring it into sight once Settings is open.
       setTimeout(() => document.getElementById('settings-finish-back')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 400)
     } },
+    { id: 'cmd:finish-cool', kind: 'command', label: coolAfterFinish.value ? 'Don\'t cool down after I came' : 'Cool down after I came', hint: 'Eases down, then pauses', icon: 'i-carbon-temperature-frigid', keywords: 'came cum finish orgasm cooldown slow stop pause rule', run: () => (coolAfterFinish.value = !coolAfterFinish.value) },
     {
       id: 'cmd:mood',
       kind: 'command',

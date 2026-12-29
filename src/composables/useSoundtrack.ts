@@ -142,6 +142,42 @@ export function analyseSoundtrack(file: File, opts: { durationHint?: number } = 
   return job
 }
 
+/** Fewer beats than this is no rhythm to script from. */
+const MIN_BEATS = 8
+
+/** A funscript from an analysis, shaped by the Motion settings and the options above; null with no beat to follow. */
+export function scriptFromSoundtrack(a: SoundtrackAnalysis, title: string): { json: string, count: number } | null {
+  if (a.beats.length < MIN_BEATS)
+    return null
+  const motion = useMotionStore()
+  const actions = musicScript(a, {
+    bandLo: motion.beatBandLo,
+    bandHi: motion.beatBandHi,
+    maxSpm: motion.maxSpm,
+    minDepth: motion.minDepth,
+    maxDepth: motion.maxDepth,
+    depthFollows: motion.musicDepthFollows,
+    anchor: motion.musicAnchor,
+    centre: motion.center,
+    centreRange: scriptOptions.centreRange,
+    restInGaps: scriptOptions.restInGaps,
+  })
+  return { json: JSON.stringify(musicFunscript(actions, { title, bpm: a.bpm, duration: a.duration })), count: actions.length }
+}
+
+/** Why the last analysis of `file` failed, in words. */
+export function soundtrackError(file: File): string {
+  return stateOf(soundtrackKey(file)).error ?? FAILURE_TEXT.failed
+}
+
+/** Let go of an analysis (the cache on disk keeps it): going through a whole library would hold them all. */
+export function forgetSoundtrack(file: File) {
+  const key = soundtrackKey(file)
+  const playing = usePlaybackStore().currentFile
+  if (!pending.has(key) && !(playing && soundtrackKey(playing) === key))
+    states.delete(key)
+}
+
 /** How far an analysis of `file` has got, 0–1 (1 once done, 0 before it starts). */
 export function soundtrackProgress(file: File): number {
   return stateOf(soundtrackKey(file)).progress
@@ -234,24 +270,13 @@ function install() {
       const a = await analyseCurrent()
       if (!a || currentKey.value !== key)
         return false
-      if (a.beats.length < 8) {
+      const base = file.name.replace(/\.[^.]+$/, '')
+      const made = scriptFromSoundtrack(a, base)
+      if (!made) {
         toast.warn('No beat to follow', { detail: 'The soundtrack has no steady rhythm to script from.', key: 'soundtrack' })
         return false
       }
-      const actions = musicScript(a, {
-        bandLo: motion.beatBandLo,
-        bandHi: motion.beatBandHi,
-        maxSpm: motion.maxSpm,
-        minDepth: motion.minDepth,
-        maxDepth: motion.maxDepth,
-        depthFollows: motion.musicDepthFollows,
-        anchor: motion.musicAnchor,
-        centre: motion.center,
-        centreRange: scriptOptions.centreRange,
-        restInGaps: scriptOptions.restInGaps,
-      })
-      const base = file.name.replace(/\.[^.]+$/, '')
-      const json = JSON.stringify(musicFunscript(actions, { title: base, bpm: a.bpm, duration: a.duration }))
+      const json = made.json
       const script = new File([json], `${base}.funscript`, { type: 'application/json' })
       // Through the same path as a hand-picked file, so the timeline,
       // heatmap, chapters and device sync treat it like any other script.
@@ -263,7 +288,7 @@ function install() {
         device.axisConfigs.L0.enabled = true
       countMoment('music-script')
       toast.success('Script made from the music', {
-        detail: `${actions.length.toLocaleString()} actions at ${Math.round(a.bpm)} bpm. Save it to keep it.`,
+        detail: `${made.count.toLocaleString()} actions at ${Math.round(a.bpm)} bpm. Save it to keep it.`,
         icon: 'i-carbon-music',
         key: 'soundtrack',
       })

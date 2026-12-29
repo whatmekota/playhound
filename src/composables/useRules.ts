@@ -1,4 +1,4 @@
-import type { DescribeContext, RuleAction, RuleEvent, RuleLogEntry, RuleMemory, RulesConfig, RuleState } from '~/lib/rules'
+import type { DescribeContext, Rule, RuleAction, RuleEvent, RuleLogEntry, RuleMemory, RulesConfig, RuleState } from '~/lib/rules'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, effectScope, ref, shallowRef, watch } from 'vue'
@@ -7,6 +7,7 @@ import { KEYS } from '~/lib/persist'
 import { TEMPO_TEXT } from '~/lib/playerControls'
 import {
   CAUSE_WINDOW_MS,
+  cloneRule,
   defaultRulesConfig,
   describeAction,
   emptyMemory,
@@ -15,10 +16,12 @@ import {
   intensityTarget,
   MIN_INTENSITY_PCT,
   MOTION_SOURCE_NAMES,
+  ruleId as newRuleId,
   normaliseRulesConfig,
   pushLog,
   RAMP_PER_SEC,
   rampStep,
+  TEMPLATES,
   VIBE_CURVE_OPTIONS,
   vibeCeiling,
 } from '~/lib/rules'
@@ -304,12 +307,15 @@ function start() {
 
     let ramp: ReturnType<typeof setInterval> | null = null
     let coolTimer: ReturnType<typeof setTimeout> | null = null
+    /** Where the intensity was when the running cool-down began; null with none running. */
+    let coolingFrom: number | null = null
 
     function stopRamp() {
       if (ramp !== null)
         clearInterval(ramp)
       ramp = null
       ramping = false
+      coolingFrom = null
     }
 
     /**
@@ -340,6 +346,15 @@ function start() {
         }
       }, RAMP_TICK_MS)
     }
+
+    // A finish taken back (a mis-click's Undo) while its cool-down still eases: back to where it was.
+    watch(() => stats.finishUndoSeq, () => {
+      if (coolingFrom === null || ramp === null)
+        return
+      const from = coolingFrom
+      stopRamp()
+      startRamp(from)
+    })
 
     watch(() => safety.panicked, (p) => {
       if (!p)
@@ -379,6 +394,7 @@ function start() {
         return 'paused'
       }
       startRamp(floor, Math.max(RAMP_PER_SEC, (from - floor) / seconds), finish)
+      coolingFrom = from
       return `easing to ${pct(floor)} over ${seconds}s, then pausing`
     }
 
@@ -519,7 +535,13 @@ function start() {
           hypno.enabled = a.kind === 'hypno-on'
           return { did: a.kind === 'hypno-on' ? 'hypno on' : 'hypno off', ok: true }
         case 'cool-down':
-          return { did: coolDown(a.value ?? 20, name), ok: true }
+        {
+          const did = coolDown(a.value ?? 20, name)
+          // Only a finish's own cool-down goes back when that finish is undone.
+          if (config.value.rules.find(r => r.id === ruleId)?.trigger.kind !== 'finish')
+            coolingFrom = null
+          return { did, ok: true }
+        }
         case 'pause':
           playback.pause()
           return { did: 'paused', ok: true }
@@ -585,6 +607,34 @@ function start() {
     setInterval(step, STEP_MS)
   })
 }
+
+/** The rule behind "Cool down after I came": on a finish, ease down and pause. */
+const coolsOnFinish = (r: Rule) => r.trigger.kind === 'finish' && !r.conditions.length && r.actions.some(a => a.kind === 'cool-down')
+
+/**
+ * "Cool down after I came", one switch for the rule that does it (Settings →
+ * Edges and finishes, and the controls' menu). On switches rules on too, and
+ * puts the ready-made rule back if it was deleted.
+ */
+export const coolAfterFinish = computed({
+  get: () => config.value.enabled && config.value.rules.some(r => r.enabled && coolsOnFinish(r)),
+  set: (on: boolean) => {
+    const rules = config.value.rules.map(cloneRule)
+    if (on) {
+      config.value.enabled = true
+      const have = rules.find(coolsOnFinish)
+      if (have)
+        have.enabled = true
+      else
+        rules.push({ ...cloneRule(TEMPLATES.find(r => r.id === 'tpl-finish-cool')!), id: rules.some(r => r.id === 'tpl-finish-cool') ? newRuleId() : 'tpl-finish-cool', enabled: true })
+    }
+    else {
+      for (const r of rules.filter(coolsOnFinish))
+        r.enabled = false
+    }
+    config.value = { ...config.value, rules }
+  },
+})
 
 /**
  * Rules, as the Rules panel sees them. The shell calls this once at startup

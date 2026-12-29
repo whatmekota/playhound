@@ -246,7 +246,8 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
   moves and swells with every stroke, so even a steady pattern is felt.
 - **Rules.** Automation without writing a plugin: "heart rate over 130 during
   Build → edge", "after 20 minutes → intensity +10%", "on finish → cool down
-  and pause". Triggers are things the app really sees (heart rate, phases,
+  and pause" (also a switch: **Cool down after I came** in Settings → Edges
+  and finishes, or a right-click on the bar). Triggers are things the app really sees (heart rate, phases,
   minutes in, videos and chapters, edges, finishes, intensity, the script's
   pace, tags); actions go through the same controls as your keys. Each rule
   has a cooldown, there is a cap on firings a minute, and panic stops them all.
@@ -838,7 +839,9 @@ is wide enough for it.
   menu, remembered), **+** over the playing video to put it in a playlist, and
   an **auto-director** that picks the next video
   to suit the moment (and, if you switch it on, leans towards videos you
-  finish to). Audio files with a script are listed with an **Audio**
+  finish to; it can take in the videos without a script too). **Make scripts
+  from the music…** (the library's menu, or a selection's) writes one on the
+  beat for every video without a script that has one, saved beside it. Audio files with a script are listed with an **Audio**
   badge and chip, and their embedded cover (or a picture of the script) as the
   thumbnail. Opening the video that's already playing, from the library, a
   playlist, Continue or **Ctrl+K**, leaves it playing where it is.

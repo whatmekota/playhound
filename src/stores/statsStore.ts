@@ -108,6 +108,8 @@ export const useStatsStore = defineStore('stats', () => {
   const heartAcc = emptyHeartAcc()
   /** Bumped on every finish marked, for whoever wants to react (rules). */
   const finishSeq = ref(0)
+  /** Goes up when a marked finish is taken back. */
+  const finishUndoSeq = ref(0)
 
   /** The session something happening now belongs to, with heart readings folded in. */
   function sessionNow(now = Date.now()): SessionLog {
@@ -289,6 +291,7 @@ export const useStatsStore = defineStore('stats', () => {
 
   /** Take back a finish marked by mistake. */
   function removeFinish(videoName: string, ts: number) {
+    finishUndoSeq.value++
     const entry = stats.value[videoName]
     if (entry)
       entry.finishEvents = entry.finishEvents.filter(f => f.ts !== ts)
@@ -456,6 +459,7 @@ export const useStatsStore = defineStore('stats', () => {
     live,
     history,
     finishSeq,
+    finishUndoSeq,
     sessionEdges,
     edgesThisSession,
     startSession,

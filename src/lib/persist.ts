@@ -147,6 +147,7 @@ export const KEYS = {
   downloadJobs: def('ph:downloads.jobs', 'data', 'Downloads the app saves itself (Android, a folder outside the library): kept across restarts to resume them'),
   directorEnabled: def('ph:director.enabled', 'setting', 'Director on/off'),
   directorPrefer: def('ph:director.prefer', 'setting', 'Director leans towards videos you finish to'),
+  directorUnscripted: def('ph:director.unscripted', 'setting', 'Director picks videos without a script too'),
   panicOnBlur: def('ph:safety.panicOnBlur', 'setting', 'Panic when the window loses focus'),
   idleStopMinutes: def('ph:safety.idleStopMinutes', 'setting', 'Idle device stop'),
   privacyPin: def('ph:privacy.pin', 'setting', 'The app lock\'s PIN, as a salted hash (never in a backup)'),

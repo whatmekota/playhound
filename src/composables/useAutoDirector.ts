@@ -53,6 +53,11 @@ const enabled = computed({
  * preferenceScore in lib/insights). Off by default: it narrows what you see.
  */
 const prefer = useLocalStorage(KEYS.directorPrefer.key, false)
+/**
+ * Pick from the videos without a script too, as often as their share of the
+ * library. Not while a programme steers: its pace needs a script.
+ */
+const unscripted = useLocalStorage(KEYS.directorUnscripted.key, false)
 const sweeping = ref(false)
 const sweepDone = ref(0)
 const sweepTotal = ref(0)
@@ -181,9 +186,17 @@ export function useAutoDirector() {
     }
     else {
       // Stay with what is playing: videos after a video, audio after audio.
+      const loose = unscripted.value && steer.value === null
       pool = freshest(sameKindAs(library.videos.filter(v =>
-        v.hasScript && v.name !== exclude && summaries.value[v.name] && !never?.has(v.name),
+        v.name !== exclude && !never?.has(v.name) && (v.hasScript ? summaries.value[v.name] : loose),
       ), exclude))
+      if (loose) {
+        // One without a script has no pace to match: it comes up by chance, the others by pace.
+        const drawn = pool[Math.floor(Math.random() * pool.length)]
+        if (drawn && !drawn.hasScript)
+          return drawn
+        pool = pool.filter(v => v.hasScript)
+      }
     }
     if (!pool.length)
       return null
@@ -214,6 +227,7 @@ export function useAutoDirector() {
     enabled,
     userEnabled,
     prefer,
+    unscripted,
     steer,
     only,
     avoid,

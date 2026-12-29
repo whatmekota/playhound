@@ -104,6 +104,7 @@ declare module 'vue' {
     MotionReadout: typeof import('./src/components/inspectors/MotionReadout.vue')['default']
     MusicLoudness: typeof import('./src/components/inspectors/MusicLoudness.vue')['default']
     MusicScriptCard: typeof import('./src/components/player/MusicScriptCard.vue')['default']
+    MusicScriptsModal: typeof import('./src/components/library/MusicScriptsModal.vue')['default']
     NetRoutesSettings: typeof import('./src/components/shell/NetRoutesSettings.vue')['default']
     NewPlaylistModal: typeof import('./src/components/library/NewPlaylistModal.vue')['default']
     NoPictureStage: typeof import('./src/components/player/NoPictureStage.vue')['default']

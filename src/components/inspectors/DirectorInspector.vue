@@ -20,7 +20,7 @@ import { usePlaybackStore } from '~/stores/playbackStore'
 import { useUiStore } from '~/stores/uiStore'
 
 const director = useAutoDirector()
-const { enabled, userEnabled, prefer, steer, sweeping, sweepDone, sweepTotal, summaries } = director
+const { enabled, userEnabled, prefer, unscripted, steer, sweeping, sweepDone, sweepTotal, summaries } = director
 const library = useLibraryStore()
 const playback = usePlaybackStore()
 const ui = useUiStore()
@@ -35,6 +35,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 
 const scripted = computed(() => library.videos.filter(v => v.hasScript))
 const ready = computed(() => director.readyCount())
+const bare = computed(() => library.videos.length - scripted.value.length)
 const pending = computed(() => Math.max(0, scripted.value.length - ready.value))
 const coverage = computed(() => scripted.value.length ? ready.value / scripted.value.length : 0)
 const sweepPct = computed(() => sweepTotal.value > 0 ? sweepDone.value / sweepTotal.value : 0)
@@ -94,9 +95,9 @@ function repick() {
 }
 
 watch(
-  [ready, () => playback.currentEntry?.name],
-  ([, playing]) => {
-    if (!pick.value || pick.value.name === playing)
+  [ready, () => playback.currentEntry?.name, unscripted],
+  ([, playing, loose]) => {
+    if (!pick.value || pick.value.name === playing || (!loose && !pick.value.hasScript))
       repick()
   },
   { immediate: true },
@@ -179,6 +180,13 @@ const targetLabel = computed(() => sessionActive.value
         </UiBadge>
         <span v-if="enabled" class="text-[11.5px] text-fg-faint num ml-auto">target {{ pct(intensity) }}</span>
       </div>
+      <UiSwitch
+        v-if="bare || unscripted"
+        v-model="unscripted"
+        size="sm"
+        label="Videos without a script too"
+        :hint="`${bare.toLocaleString()} here. They come up by chance, as often as their share of the library; Motion can move the device for them.`"
+      />
     </section>
 
     <!-- ─── Nothing to direct ─────────────────────────────────────────────── -->
@@ -189,7 +197,7 @@ const targetLabel = computed(() => sessionActive.value
         </UiButton>
       </UiEmpty>
     </section>
-    <section v-else-if="!scripted.length" class="card">
+    <section v-else-if="!scripted.length && !unscripted" class="card">
       <UiEmpty icon="i-carbon-chart-line-data" title="No scripted videos" description="The director picks by script shape, so it needs videos with a funscript beside them." size="sm" />
     </section>
 
@@ -221,7 +229,8 @@ const targetLabel = computed(() => sessionActive.value
               </div>
               <div class="flex flex-1 flex-col gap-1 min-w-0">
                 <span v-tip="pick.basename" class="title text-[13px] text-fg leading-snug font-medium">{{ pick.basename }}</span>
-                <div v-if="pickSummary" class="text-[11px] text-fg-faint num flex flex-wrap gap-x-2">
+                <span v-if="!pick.hasScript" class="text-[11px] text-fg-faint">No script</span>
+                <div v-else-if="pickSummary" class="text-[11px] text-fg-faint num flex flex-wrap gap-x-2">
                   <span>suits {{ pct(pickIntensity ?? 0) }}</span>
                   <span>{{ Math.round(pickSummary.meanSpm) }} spm</span>
                   <span>{{ duration(pickSummary.durationMs) }}</span>
@@ -246,6 +255,7 @@ const targetLabel = computed(() => sessionActive.value
 
       <!-- ─── Coverage ────────────────────────────────────────────────────── -->
       <UiSection
+        v-if="scripted.length"
         v-model:open="openCoverage"
         title="Library analysis"
         icon="i-carbon-chart-evaluation"
