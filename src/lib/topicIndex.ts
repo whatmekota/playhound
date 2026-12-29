@@ -35,6 +35,8 @@ export interface TopicRecord {
   downloaded?: boolean
   /** The first post's id (a list's topic_post_id): what the streamable check reads (streamCheck.ts). Absent when no list said. */
   firstPostId?: number
+  /** Whether the user liked it, as the forum's lists say to someone signed in, or as the app saw it liked. Absent when nothing said. */
+  liked?: boolean
 }
 
 /** Where records live: IndexedDB in the app, a Map in tests. */
@@ -63,6 +65,16 @@ function mergeProps(old: Record<string, unknown>, fresh: Record<string, unknown>
 const tagsOf = (t: any): string[] => (Array.isArray(t.tags) ? t.tags : []).map((x: any) => (typeof x === 'string' ? x : x?.name)).filter(Boolean)
 
 /**
+ * Whether the user liked a listed topic's first post. Signed out, the forum says "not liked" of every
+ * post, so a no only counts when it knows the reader (`liked`, of the whole thread, is then not null).
+ */
+function likedOf(t: any): boolean | undefined {
+  if (t.topic_post_liked === true)
+    return true
+  return typeof t.liked === 'boolean' ? t.topic_post_liked ?? t.liked : undefined
+}
+
+/**
  * A topic from a forum list (latest/top/category, search or a bookmark), as a
  * record. `creator` may already be on it (the view adds it); else the poster is
  * looked up in `users`. Null for anything that is not a titled topic.
@@ -85,6 +97,7 @@ export function topicRecord(t: any, users: readonly { id: number, username: stri
     seenAt: null,
     hidden: false,
     ...(num(t.topic_post_id) !== null && { firstPostId: num(t.topic_post_id)! }),
+    ...(likedOf(t) !== undefined && { liked: likedOf(t) }),
     // The forum list carries a category id, not its name, so the classifier gets the title and tags only.
     props: { ...classifyTitle({ title: String(t.title), tags: tagsOf(t), category: '' }) },
   }
@@ -105,6 +118,7 @@ export function mergeRecord(old: TopicRecord | undefined, fresh: TopicRecord): T
     seenAt: old.seenAt,
     hidden: old.hidden,
     ...((fresh.firstPostId ?? old.firstPostId) !== undefined && { firstPostId: fresh.firstPostId ?? old.firstPostId }),
+    ...((fresh.liked ?? old.liked) !== undefined && { liked: fresh.liked ?? old.liked }),
     ...(old.lastSeen && { lastSeen: old.lastSeen }),
     props: mergeProps(old.props, fresh.props),
   }
@@ -145,6 +159,15 @@ async function touch(topic: any, patch: (r: TopicRecord) => Partial<TopicRecord>
 /** The user opened it. Only the first time sets `seenAt`; every open takes a new `lastSeen`, which clears "updated". */
 export function markSeen(topic: any, store: TopicStore = topicDb, now = Date.now()) {
   return touch(topic, r => ({ seenAt: r.seenAt ?? now, lastSeen: { title: r.title, tags: r.tags, lastPosted: r.lastPosted } }), store)
+}
+
+/** The user's like on a topic the index holds, given or taken back; one it does not hold is left for a list to bring. */
+export async function noteLiked(id: number, liked: boolean, store: TopicStore = topicDb): Promise<void> {
+  await inTurn(store, async () => {
+    const [old] = await store.getMany([id])
+    if (old && old.liked !== liked)
+      await store.putMany([{ ...old, liked }])
+  })
 }
 
 /** Hide a topic by hand, or show it again. Nothing is deleted. */

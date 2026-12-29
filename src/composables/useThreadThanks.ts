@@ -2,6 +2,7 @@ import type { LikeState } from '~/lib/likes'
 import type { ThreadRef } from '~/lib/threadThanks'
 import { reactive } from 'vue'
 import { esApp, FORUM_BASE, forumLikes, forumRead, forumSignedIn } from '~/composables/useForumSession'
+import { markLiked } from '~/composables/useTopicFilters'
 import { firstPostLike } from '~/lib/likes'
 import { threadEndPath, threadFacts, threadReadError } from '~/lib/threadThanks'
 
@@ -118,7 +119,9 @@ export async function likeThread(t: ThreadRef): Promise<LikeOutcome> {
   const message = await forumLikes.toggleLike(s.postId)
   if (message)
     return { ok: false, message }
-  return { ok: true, liked: !!forumLikes.states.get(s.postId)?.liked }
+  const liked = !!forumLikes.states.get(s.postId)?.liked
+  markLiked(t.id, liked).catch(() => {})
+  return { ok: true, liked }
 }
 
 /**

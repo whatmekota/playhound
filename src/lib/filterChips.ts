@@ -19,13 +19,15 @@ export interface FilterChip {
 
 const ROW_LABELS: Partial<Record<PickField, string>> = {
   status: 'Status',
+  liked: 'Liked',
   downloaded: 'Downloaded',
+  library: 'Library',
   axes: 'Axes',
   formats: 'Format',
   categories: 'Category',
   tags: 'Tag',
 }
-const ORDER: readonly PickField[] = ['status', 'downloaded', 'axes', 'formats', 'categories', 'tags']
+const ORDER: readonly PickField[] = ['status', 'liked', 'downloaded', 'library', 'axes', 'formats', 'categories', 'tags']
 
 const minutes = (secs: number) => Math.round(secs / 6) / 10
 

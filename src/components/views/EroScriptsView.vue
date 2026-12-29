@@ -33,7 +33,7 @@ import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
 import { installYtdlp, playSource, resolveStream, StreamError, ytdlp } from '~/composables/useStreams'
 import { toast } from '~/composables/useToast'
-import { indexCount, indexRecord, loadFilterIndex, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
+import { indexCount, indexRecord, indexRecords, loadFilterIndex, markLiked, markOpened, useTopicFilters, wishlistOn } from '~/composables/useTopicFilters'
 import { useWishlist } from '~/composables/useWishlist'
 import { useAndroidBack } from '~/lib/android/back'
 import { desktop } from '~/lib/browserApi'
@@ -50,12 +50,13 @@ import { subtitlesForVideo } from '~/lib/postDownload'
 import { classifyPostScripts, pickVideo, scriptsForVideo } from '~/lib/postScripts'
 import { saveFile } from '~/lib/saveFile'
 import { inChosenCategories, needsStrict } from '~/lib/scriptCategories'
+import { similarPosts } from '~/lib/similarPosts'
 import { linkHrefs } from '~/lib/streamCheck'
 import { crawledLinkTitle, detectStreamHost, knownSize } from '~/lib/streamHosts'
 import { SUBTITLE_EXT } from '~/lib/subtitles'
 import { loadUserMeta } from '~/lib/thumbs'
 import { FIELD_LABELS } from '~/lib/topicFilters'
-import { indexPost, indexTopics, noteVideoCount, postVideoCount } from '~/lib/topicIndex'
+import { indexPost, indexTopics, noteVideoCount, postVideoCount, topicFromRecord, topicRecord } from '~/lib/topicIndex'
 import { sortWishlist, starTargetId, updatedReason } from '~/lib/wishlistView'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
@@ -79,8 +80,10 @@ interface ESTopic {
   image_url: string | null
   /** Who posted it, when the forum said. */
   creator?: string | null
-  /** Posts the forum offers alongside this one, once it is open. */
+  /** Posts like this one, once it is open. */
   similar?: ESTopic[]
+  /** `similar` is only what the forum suggests (nothing the app has seen is like this post). */
+  similarIsForums?: boolean
   /** The first post, which a like goes to; known once the post is opened. */
   likePost?: number
   funscriptUrls?: FunscriptEntry[]
@@ -527,6 +530,25 @@ async function onLike(t: ESTopic) {
   const msg = t.likePost ? await likes.toggleLike(t.likePost) : 'Could not find this post to like'
   if (msg)
     toast.warn(msg, { key: 'es-like', icon: 'i-carbon-favorite' })
+  else
+    markLiked(t.id, !!likeOf(t)?.liked).catch(() => {})
+}
+
+/**
+ * More like this: what the forum calls related, then the posts the app has seen that are most like it
+ * (of the categories listed, hidden ones left out). The forum's suggestions are the last resort: signed
+ * in they are the unread topics, the same under every post.
+ */
+function setSimilar(topic: ESTopic, data: any) {
+  const own = topicRecord(topic)
+  const shown = new Set(inChosenCategories(visibleTopics(indexRecords().map(topicFromRecord)), categories.choice.value).map(t => t.id))
+  const pool = indexRecords().filter(r => shown.has(r.id))
+  const alike = mergeById(
+    similarTopics({ related_topics: data?.related_topics }, topic.id).map(t => ({ ...t, creator: originalPoster(t) })),
+    own ? similarPosts(own, pool).map(topicFromRecord) : [],
+  ).slice(0, 6)
+  topic.similarIsForums = !alike.length
+  topic.similar = (alike.length ? alike : similarTopics(data, topic.id).map(t => ({ ...t, creator: originalPoster(t) }))).map(t => withCover(t as ESTopic))
 }
 
 /** Proxy-aware fetch for script and file URLs: only the proxy gets the cookie. `background` for what nobody clicked for. */
@@ -1606,7 +1628,7 @@ async function fetchDetail(topic: ESTopic, ctl: AbortController, mine: () => boo
     topic.created_at ||= data?.created_at ?? ''
     if (!topic.tags?.length && Array.isArray(data?.tags))
       topic.tags = data.tags
-    topic.similar = similarTopics(data, topic.id).map(t => withCover({ ...t, creator: originalPoster(t) }))
+    setSimilar(topic, data)
     if (isSaved(topic.id))
       refreshSaved(topic.id, { image_url: topic.image_url, like_count: topic.like_count, views: topic.views, creator: topic.creator, created_at: topic.created_at })
     const first: ESPost | undefined = data?.post_stream?.posts?.[0]
@@ -1619,7 +1641,7 @@ async function fetchDetail(topic: ESTopic, ctl: AbortController, mine: () => boo
 
     const div = parsePost(first.cooked)
     // What the post says (a "Length:" line) adds to what the title said; nothing is requested.
-    indexPost(topic, div.textContent ?? '', undefined, linkHrefs(div)).then(() => loadFilterIndex([topic.id])).catch(() => {})
+    indexPost(topic, div.textContent ?? '', undefined, linkHrefs(div)).then(() => likes.blocked() ? loadFilterIndex([topic.id]) : markLiked(topic.id, !!likeOf(topic)?.liked)).catch(() => {})
 
     // Anchor text usually carries the real filename; the href is often a hash.
     // Uploads are linked relative to the forum (`/uploads/short-url/…`), and
@@ -3220,7 +3242,7 @@ onBeforeUnmount(() => {
                 <!-- More like this -->
                 <section v-if="openTopic.similar?.length" class="flex flex-col gap-2">
                   <h3 class="eyebrow">
-                    More like this
+                    {{ openTopic.similarIsForums ? 'Also on EroScripts' : 'More like this' }}
                   </h3>
                   <div class="gap-x-2.5 gap-y-3 grid grid-cols-2">
                     <button

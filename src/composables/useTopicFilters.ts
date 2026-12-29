@@ -9,7 +9,7 @@ import { withDownloaded } from '~/lib/downloaded'
 import { topicDb } from '~/lib/idb'
 import { KEYS } from '~/lib/persist'
 import { activeFields, checkableTopics, clearField, emptyReason, facetCounts, filterTopics, noFilters, parseFilters, PICK_FIELDS, setVideoChoice, toggleValue, uncheckedCount } from '~/lib/topicFilters'
-import { markSeen, topicRecord } from '~/lib/topicIndex'
+import { markSeen, noteLiked, topicRecord } from '~/lib/topicIndex'
 
 /**
  * Local filters over the topics a list already shows, using what the topic index knows about them
@@ -73,6 +73,12 @@ export async function markOpened(topic: { id: number }) {
   }
   await markSeen(topic)
   await loadFilterIndex([topic.id])
+}
+
+/** The user liked a topic or took the like back: the Liked filter goes by it at once. */
+export async function markLiked(id: number, liked: boolean) {
+  await noteLiked(id, liked)
+  await loadFilterIndex([id])
 }
 
 /**

@@ -57,6 +57,22 @@ describe('organizer view', () => {
     w.unmount()
   })
 
+  it('pairs a video and a stray script under the name of either', async () => {
+    const w = setup()
+    const click = (text: string) => w.findAll('aside button').find(b => b.text().includes(text))!.trigger('click')
+    await w.findAll('span').find(s => s.text() === 'Alice video')!.trigger('click')
+    await click('alice script')
+    expect(w.get('aside').text()).not.toContain('→ alice script.mp4')
+    expect(w.text()).toContain('1 rename planned')
+    // Turning it round moves the planned rename from the script to the video.
+    await click('Script\'s name')
+    expect(w.get('aside').text()).toContain('→ alice script.mp4')
+    expect(w.text()).toContain('1 rename planned')
+    await click('alice script')
+    expect(w.text()).not.toContain('rename planned')
+    w.unmount()
+  })
+
   it('sorts newest first as one list', async () => {
     const w = setup()
     await w.get('select').setValue('Newest first')

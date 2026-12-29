@@ -241,6 +241,7 @@ export const KEYS = {
   shareCard: def('ph:ui.shareCard', 'ui', 'Share card look, size, colours, rows, numbers, logo, frame and pictures'),
   eroscriptsView: def('ph:ui.eroscripts.view', 'ui', 'EroScripts grid or list'),
   eroscriptsLastVisit: def('ph:ui.eroscripts.lastVisit', 'ui', 'When EroScripts was last opened, for its New badges'),
+  organizerPairName: def('ph:ui.organizer.pairName', 'ui', 'Organizer: whose name a paired video and script take'),
   organizerSort: def('ph:ui.organizer.sort', 'ui', 'Organizer sort'),
   queueHistoryOpen: def('ph:ui.queue.historyOpen', 'ui', 'Queue history section'),
   binOpenTone: def('ph:ui.binaural.toneOpen', 'ui', 'Binaural sections'),

@@ -55,6 +55,25 @@ describe('useTopicFilters', () => {
     expect(f.shown.value.map(t => t.id)).toEqual([1])
   })
 
+  it('filters by what the user liked, as a list said or as liked in the app', async () => {
+    const { indexTopics } = await import('~/lib/topicIndex')
+    await indexTopics([{ ...t1, liked: true }])
+    // A source that does not say (a search, or a list read signed out) keeps what is known.
+    await indexTopics([t1])
+    await indexTopics([{ ...t1, liked: null, topic_post_liked: false }])
+    // Liking only a reply is not liking the post.
+    await indexTopics([{ ...t3, id: 4, liked: true, topic_post_liked: false }])
+    expect(rows.get(4).liked).toBe(false)
+    await m.loadFilterIndex()
+    const f = m.useTopicFilters(() => [t1, t2, t3])
+    f.toggle('liked', 'not liked')
+    expect(f.shown.value.map(t => t.id)).toEqual([2, 3])
+    await m.markLiked(2, true)
+    expect(f.shown.value.map(t => t.id)).toEqual([3])
+    await m.markLiked(1, false)
+    expect(f.shown.value.map(t => t.id)).toEqual([1, 3])
+  })
+
   it('clear filters brings the full list back', async () => {
     const f = m.useTopicFilters(() => [t1, t2])
     f.toggle('tags', 'solo')

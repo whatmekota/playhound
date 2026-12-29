@@ -7,8 +7,8 @@ import { isUpdated } from './wishlistView'
  * Pure: the match, the per-value counts and the empty-state reason. Hidden topics are not in the
  * result (see `visible`). Server-side tag/category filtering stays where the forum does it.
  */
-export type PickField = 'tags' | 'categories' | 'creators' | 'axes' | 'formats' | 'status' | 'downloaded' | 'library'
-export const PICK_FIELDS: readonly PickField[] = ['tags', 'categories', 'creators', 'axes', 'formats', 'status', 'downloaded', 'library']
+export type PickField = 'tags' | 'categories' | 'creators' | 'axes' | 'formats' | 'status' | 'liked' | 'downloaded' | 'library'
+export const PICK_FIELDS: readonly PickField[] = ['tags', 'categories', 'creators', 'axes', 'formats', 'status', 'liked', 'downloaded', 'library']
 /** A record with the library mark laid on by the view (useTopicFilters.ts) before filtering; never stored. */
 export interface InLibraryMark { inLibrary?: boolean }
 export type FilterField = PickField | 'duration' | 'streamable' | 'new'
@@ -24,6 +24,8 @@ export interface TopicFilters {
   axes: string[]
   formats: string[]
   status: Status[]
+  /** 'liked' and/or 'not liked'. */
+  liked: string[]
   /** 'downloaded' and/or 'not downloaded'. */
   downloaded: string[]
   /** 'in library' and/or 'not in library': whether a video of the open library came from the topic. */
@@ -58,7 +60,7 @@ export interface TopicFilters {
 }
 
 export function noFilters(): TopicFilters {
-  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], downloaded: [], library: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, streamableOnly: false, scriptOnly: false, multiOnly: false, includeUnchecked: true, onlyNew: false }
+  return { tags: [], categories: [], creators: [], axes: [], formats: [], status: [], liked: [], downloaded: [], library: [], minDuration: null, maxDuration: null, includeUnknown: { axes: true, formats: true, duration: true }, streamableOnly: false, scriptOnly: false, multiOnly: false, includeUnchecked: true, onlyNew: false }
 }
 
 export const FIELD_LABELS: Record<FilterField, string> = {
@@ -68,6 +70,7 @@ export const FIELD_LABELS: Record<FilterField, string> = {
   axes: 'Axes',
   formats: 'Format',
   status: 'Status',
+  liked: 'Liked',
   downloaded: 'Downloaded',
   library: 'Library',
   duration: 'Duration',
@@ -96,6 +99,7 @@ const VALUES: Record<PickField, (r: TopicRecord) => string[]> = {
   axes: r => asList(prop(r, 'axes')),
   formats: r => asList(prop(r, 'format')),
   status: r => [r.seenAt === null ? 'unseen' : 'seen', ...(r.wishlisted ? ['wishlist'] : []), ...(isUpdated(r) ? ['updated'] : [])],
+  liked: r => [r.liked ? 'liked' : 'not liked'],
   downloaded: r => [r.downloaded ? 'downloaded' : 'not downloaded'],
   library: r => [(r as TopicRecord & InLibraryMark).inLibrary ? 'in library' : 'not in library'],
 }
@@ -295,6 +299,7 @@ export function parseFilters(raw: unknown): TopicFilters {
     axes: list(o.axes),
     formats: list(o.formats),
     status: list(o.status).filter((x): x is Status => (STATUSES as readonly string[]).includes(x)),
+    liked: list(o.liked).filter(x => x === 'liked' || x === 'not liked'),
     downloaded: list(o.downloaded).filter(x => x === 'downloaded' || x === 'not downloaded'),
     library: list(o.library).filter(x => x === 'in library' || x === 'not in library'),
     minDuration: secs(o.minDuration),

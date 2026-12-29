@@ -583,11 +583,12 @@ played once with a script that names its thread), with a filter to show or
 hide them, and the view keeps its place while you look elsewhere. Recent, Top and Hot, or **All topics**: every post the app has
 seen, searched and filtered without asking the forum again (**Load older
 topics** reads further back). Filter by tag, author, axes, format, length,
-category, free or paid, and posts with a video playhound can stream; or
+category, free or paid, the posts you liked or haven't, and posts with a video playhound can stream; or
 search. A grid of covers (as many per row as fit, or 2 to 10) or a compact
 list, and a set of filters can be saved
 as a view. Star a post to keep it under **Saved** (and, signed in, as a forum
-bookmark), and the heart likes it on the forum. Hide a post, or always hide a
+bookmark), and the heart likes it on the forum. An open post shows **More like this**: the posts seen so far that share the
+most with it. Hide a post, or always hide a
 creator, tag, category or title word, with a Hidden list to undo it. Posts
 you downloaded from are marked and listed under **Downloaded**. Your own data
 goes in Backup.
@@ -837,7 +838,8 @@ is wide enough for it.
   at the top of the player pick what plays on the stage with them:
   **Slideshow**, **Media wall**, **Hypno** or **Cover**.
 - **Organizer:** rename a video and all its scripts and subtitles together,
-  keeping the axis suffixes and language tags.
+  keeping the axis suffixes and language tags. A script with no video and a
+  video with no script can be paired, under the name of either.
 - **EroScripts:** browse Free Scripts, play a post's video with its scripts,
   download both under one name, save posts for later, and like or thank a
   video's creator from the Scripts panel (see

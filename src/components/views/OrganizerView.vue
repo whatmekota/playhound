@@ -288,11 +288,16 @@ function commitEditScript(p: OrgPair, s: FsEntry) {
   drafts.delete(p.key)
 }
 
+/** The row whose detail sheet is open. */
+const openKey = ref<string | null>(null)
+const openPair = computed(() => organizer.pairs.find(p => p.key === openKey.value) ?? null)
+
 // ─── Pairing a stray script with a video ─────────────────────────────────────
 /**
  * For a script with no video, the videos in its folder that have no script
  * (and the other way round), most alike by name first. Picking one plans the
- * script's rename to the video's name, which is what pairs them.
+ * rename that pairs them: the script takes the video's name, or the video the
+ * script's, as `keepName` says.
  */
 function partners(p: OrgPair): OrgPair[] {
   const want = p.status === 'script-only' ? 'video-only' : p.status === 'video-only' ? 'script-only' : null
@@ -305,27 +310,56 @@ function partners(p: OrgPair): OrgPair[] {
     .slice(0, 6)
     .map(x => x.o)
 }
-/** The orphan script of the two, and the video name it should take. */
+type KeepName = 'video' | 'script'
+const KEEP_OPTIONS: { value: KeepName, label: string, title: string }[] = [
+  { value: 'video', label: 'Video\'s name', title: 'The script is renamed after the video' },
+  { value: 'script', label: 'Script\'s name', title: 'The video is renamed after the script' },
+]
+const keepPref = useLocalStorage<KeepName>(KEYS.organizerPairName.key, 'video')
+const keepName = computed<KeepName>({
+  get: () => (keepPref.value === 'script' ? 'script' : 'video'),
+  set: (v) => {
+    // A pairing already picked on the open sheet turns round with it.
+    const p = openPair.value
+    const picked = p && partners(p).filter(o => isPairedWith(p, o))
+    if (p)
+      picked?.forEach(o => pairWith(p, o))
+    keepPref.value = v
+    if (p)
+      picked?.forEach(o => pairWith(p, o))
+  },
+})
+/** The one of the two that is renamed, the one whose name it takes. */
 function pairing(p: OrgPair, o: OrgPair) {
-  return p.status === 'script-only' ? { script: p, name: o.basename } : { script: o, name: p.basename }
+  const [video, script] = p.status === 'script-only' ? [o, p] : [p, o]
+  return keepName.value === 'script' ? { renamed: video, kept: script } : { renamed: script, kept: video }
 }
+/** Planned, with the other one keeping the name it has. */
 function isPairedWith(p: OrgPair, o: OrgPair) {
-  const { script, name } = pairing(p, o)
-  return plan.value.get(script.key) === name
+  const { renamed, kept } = pairing(p, o)
+  return plan.value.get(renamed.key) === kept.basename && !plan.value.has(kept.key)
 }
 function pairWith(p: OrgPair, o: OrgPair) {
-  const { script, name } = pairing(p, o)
-  if (plan.value.get(script.key) === name) {
-    drafts.delete(script.key)
+  const { renamed, kept } = pairing(p, o)
+  if (isPairedWith(p, o)) {
+    drafts.delete(renamed.key)
     return
   }
-  drafts.set(script.key, name)
-  script.scripts.forEach(s => scriptDrafts.delete(s.relPath))
+  unstage(kept)
+  unstage(renamed)
+  drafts.set(renamed.key, kept.basename)
 }
+/** What picking one does, for the open sheet. */
+const pairHint = computed(() => {
+  const forScript = openPair.value?.status === 'script-only'
+  const list = forScript ? 'Videos in this folder with no script, most alike first.' : 'Scripts in this folder with no video, most alike first.'
+  const does = keepName.value === 'script'
+    ? forScript ? 'Picking one renames that video after this script.' : 'Picking one renames this video after it.'
+    : forScript ? 'Picking one renames this script after it.' : 'Picking one renames it after this video.'
+  return `${list} ${does}`
+})
 
 // ─── Detail sheet: video preview and script shapes ───────────────────────────
-const openKey = ref<string | null>(null)
-const openPair = computed(() => organizer.pairs.find(p => p.key === openKey.value) ?? null)
 // Both scrollers keep their place while the view sits behind another. The
 // sheet's is made anew for each row, so it starts again from the top.
 const listScroll = ref<HTMLElement | null>(null)
@@ -896,8 +930,12 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                 <!-- A stray script and the videos it could belong to, or the other way round -->
                 <div v-if="partners(openPair).length" class="flex flex-col gap-1.5">
                   <span class="eyebrow">{{ openPair.status === 'script-only' ? 'Pair with a video' : 'Pair with a script' }}</span>
+                  <div class="px-1 flex flex-wrap gap-2 items-center">
+                    <span class="text-[12px] text-fg-muted">Keep</span>
+                    <UiSegmented v-model="keepName" :options="KEEP_OPTIONS" size="xs" aria-label="Whose name to keep" />
+                  </div>
                   <p class="hint px-1">
-                    {{ openPair.status === 'script-only' ? 'Videos in this folder with no script, most alike first. Picking one renames this script after it.' : 'Scripts in this folder with no video, most alike first. Picking one renames it after this video.' }}
+                    {{ pairHint }}
                   </p>
                   <button
                     v-for="o in partners(openPair)"
