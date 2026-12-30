@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HANDY_BLE_SERVICE, handyModelName, openHandyBle } from '../src/lib/handyBle'
 import { decodeMessage, decodeRequest, encodeRequest, NO_REPLY_ID, NOTE, protoRead, Writer } from '../src/lib/handyProto'
-import { HandyLinkError } from '../src/lib/handyRpc'
+import { HandyLinkError, HandyLinkLost } from '../src/lib/handyRpc'
 
 const { u, i32, s64, sub } = protoRead
 
@@ -173,6 +173,33 @@ describe('openHandyBle', () => {
     finally {
       vi.useRealTimers()
     }
+  })
+
+  it('lets go of a Handy it could only half open, or that never answers, and reports no drop', async () => {
+    const onDrop = vi.fn()
+    const half = fakeHandy()
+    half.rx.startNotifications = () => Promise.reject(new Error('no notifications'))
+    await expect(openHandyBle(half.device, { onNotification: () => {}, onDrop })).rejects.toThrow('no notifications')
+    expect(half.device.gatt!.connected).toBe(false)
+
+    vi.useFakeTimers()
+    try {
+      const silent = fakeHandy()
+      let late: (v: unknown) => void = () => {}
+      ;(silent.device.gatt as any).connect = () => new Promise(r => (late = r))
+      const caught = openHandyBle(silent.device, { onNotification: () => {}, onDrop }).catch(e => e)
+      await vi.advanceTimersByTimeAsync(16_000)
+      expect(await caught).toBeInstanceOf(HandyLinkLost)
+      // It connects after all, once nobody waits: let go again.
+      ;(silent.device.gatt as any).connected = true
+      late(silent.device.gatt)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(silent.device.gatt!.connected).toBe(false)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+    expect(onDrop).not.toHaveBeenCalled()
   })
 
   it('reports a dropped link once, and fails what was waiting; closing is not a drop', async () => {

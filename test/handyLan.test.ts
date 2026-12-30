@@ -123,6 +123,12 @@ function handy(o: { ip?: string, old?: boolean, server?: HandyServerSettings, lo
     const answer = () => {
       if (r.field === 620)
         return reply(r.id, 620, new Writer().message(1, new Writer().text(6, o.ip ?? '0.0.0.0')).int(2, o.ip ? 1 : 0))
+      if (r.field === 717)
+        return reply(r.id, 717, new Writer().int(1, 3))
+      if (r.field === 707) {
+        dev.log.push(`restart ${u(f, 3)}`)
+        return failure(r.id, 5)
+      }
       if (o.old)
         return failure(r.id, 1000)
       if (r.field === 2012) {
@@ -154,13 +160,22 @@ describe('pairing', () => {
     // Paired again after the address changed: the same path, and still the first way back.
     const again = await pairHandyLan(link, at({ previous: p, addresses: ['192.168.1.33'] }))
     expect(again).toMatchObject({ path: p.path, host: '192.168.1.33', before: CLOUD })
-    await unpairHandyLan(link, again.before)
+    dev.log.length = 0
+    // Under a new Bluetooth id: known by the path it was given. The restart keeps WiFi and Bluetooth on.
+    expect(await unpairHandyLan(link, 'ble2', again)).toBe(true)
     expect(dev.server).toEqual(CLOUD)
+    expect(dev.log).toEqual(['set', 'restart 3'])
+    // Once more, already back: still over.
+    expect(await unpairHandyLan(link, 'ble3', again)).toBe(true)
   })
 
   it('with no way back kept, sends it to Handy\'s own server', async () => {
     const { dev, link } = handy({ server: { ...CLOUD, environment: 3, host: '192.168.1.9' } })
-    await unpairHandyLan(link, null)
+    // Another Handy than the paired one: that pairing stays, and its way back is not written here.
+    const other = { path: PATH, host: '192.168.1.20', port: 8845, deviceId: 'ble1', name: 'Handy 2', before: CLOUD }
+    expect(await unpairHandyLan(link, 'ble9', other)).toBe(false)
+    expect(dev.server).toMatchObject({ environment: 0, host: '192.168.1.9' })
+    await unpairHandyLan(link, 'ble9', null)
     expect(dev.server.environment).toBe(0)
   })
 

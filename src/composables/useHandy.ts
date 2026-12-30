@@ -54,7 +54,7 @@ import { clockOffset, HANDY_API, HANDY_HOSTING, handyError, handyFunscript, hand
 import { bluetoothSupported, handyModelName, openHandyBle, pickHandy } from '~/lib/handyBle'
 import { openHandyLan, pairHandyLan, unpairHandyLan } from '~/lib/handyLan'
 import { MODE_HSP, NOTE } from '~/lib/handyProto'
-import { HandyLinkError } from '~/lib/handyRpc'
+import { HandyLinkError, HandyLinkLost } from '~/lib/handyRpc'
 import { KEYS } from '~/lib/persist'
 import { isAndroidApp, MISSING } from '~/lib/platform'
 import { logCommand } from '~/lib/serialLog'
@@ -81,6 +81,8 @@ const BLE_BATCH = 50
 const BLE_RETRY_MS = [500, 2000, 5000]
 /** The local network: how long to wait for the Handy to dial in, at first and after a drop. */
 const LAN_WAIT_MS = 90_000
+/** Waits between tries to reach the Handy over Bluetooth for pairing. */
+const PAIR_RETRY_MS = [700, 2000]
 /** A device found stopped mid-script again within this long: what it says of itself is not to be trusted. */
 const LOST_AGAIN_MS = 30_000
 /** After a failed command, wait this long before trying again. */
@@ -945,7 +947,11 @@ export function useHandy() {
     await settled
   }
 
-  /** Pick a Handy over Bluetooth for a moment, to change where it dials. Must come from a click. */
+  /**
+   * Pick a Handy over Bluetooth for a moment, to change where it dials. Must
+   * come from a click. A link that fails is tried again, so `run` may start
+   * over after it took effect.
+   */
   async function overBluetooth(run: (l: HandyDirectLink, d: BluetoothDevice) => Promise<void>): Promise<boolean> {
     if (pairing.value)
       return false
@@ -957,14 +963,24 @@ export function useHandy() {
     pairing.value = true
     try {
       const d = await pickHandy()
-      const l = await openHandyBle(d, { onNotification: () => {}, onDrop: () => {} })
-      try {
-        await run(l, d)
+      for (let i = 0; ; i++) {
+        try {
+          const l = await openHandyBle(d, { onNotification: () => {}, onDrop: () => {} })
+          try {
+            await run(l, d)
+          }
+          finally {
+            l.close()
+          }
+          return true
+        }
+        catch (e) {
+          if (i >= PAIR_RETRY_MS.length || !(e instanceof HandyLinkLost || e instanceof DOMException))
+            throw e
+          logCommand(`[Handy] Bluetooth failed while pairing, trying again: ${(e as Error).message}`)
+          await new Promise(r => setTimeout(r, PAIR_RETRY_MS[i]))
+        }
       }
-      finally {
-        l.close()
-      }
-      return true
     }
     catch (e) {
       error.value = describe(e) || null
@@ -991,9 +1007,7 @@ export function useHandy() {
   /** Send a Handy back to Handy's own server. Must come from a click. */
   async function unpairLan() {
     const done = await overBluetooth(async (l, d) => {
-      const p = lanPairing.value
-      await unpairHandyLan(l, p?.deviceId === d.id ? p.before : null)
-      if (!p || p.deviceId === d.id)
+      if (await unpairHandyLan(l, d.id, lanPairing.value))
         lanPairing.value = null
     })
     if (done && link.value === 'lan' && !lanPairing.value && state.value !== 'idle')

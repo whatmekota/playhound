@@ -1,7 +1,7 @@
 /// <reference types="web-bluetooth" />
 import type { HandyDirectLink, HandyNotification } from './handyRpc'
 import { desktop } from './browserApi'
-import { createHandyRpc, HandyLinkError } from './handyRpc'
+import { createHandyRpc, HandyLinkError, HandyLinkLost } from './handyRpc'
 
 /**
  * The Handy over Bluetooth (firmware 4), straight from the page through Web
@@ -16,6 +16,9 @@ import { createHandyRpc, HandyLinkError } from './handyRpc'
 export const HANDY_BLE_SERVICE = '77834d26-40f7-11ee-be56-0242ac120002'
 const TX = '77835032-40f7-11ee-be56-0242ac120002'
 const RX = '77835410-40f7-11ee-be56-0242ac120002'
+
+/** Windows can leave a connection attempt hanging for good. */
+const CONNECT_TIMEOUT_MS = 15_000
 
 export const bluetoothSupported = typeof navigator !== 'undefined' && !!navigator.bluetooth
 
@@ -50,9 +53,39 @@ interface Handlers {
 
 /** Connect to a chosen Handy and start listening. */
 export async function openHandyBle(device: BluetoothDevice, handlers: Handlers): Promise<HandyBleLink> {
-  if (!device.gatt)
+  const gatt = device.gatt
+  if (!gatt)
     throw new HandyLinkError('This device has no Bluetooth services')
-  const server = device.gatt.connected ? device.gatt : await device.gatt.connect()
+  const gaveUp = { is: false }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const opening = openLink(device, handlers, gaveUp)
+  try {
+    return await Promise.race([
+      opening,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new HandyLinkLost('The Handy did not answer over Bluetooth in time')), CONNECT_TIMEOUT_MS)
+      }),
+    ])
+  }
+  catch (e) {
+    // Half open, it would stay taken: nothing finds a Handy that is connected.
+    gaveUp.is = true
+    opening.catch(() => {})
+    gatt.disconnect()
+    throw e
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
+
+async function openLink(device: BluetoothDevice, handlers: Handlers, gaveUp: { is: boolean }): Promise<HandyBleLink> {
+  const gatt = device.gatt!
+  const server = gatt.connected ? gatt : await gatt.connect()
+  if (gaveUp.is) {
+    gatt.disconnect()
+    throw new HandyLinkLost('The Bluetooth link to the Handy is closed')
+  }
   const service = await server.getPrimaryService(HANDY_BLE_SERVICE)
   const tx = await service.getCharacteristic(TX)
   const rx = await service.getCharacteristic(RX)
@@ -71,8 +104,8 @@ export async function openHandyBle(device: BluetoothDevice, handlers: Handlers):
   function onGone() {
     device.removeEventListener('gattserverdisconnected', onGone)
     rx.removeEventListener('characteristicvaluechanged', onValue)
-    rpc.failAll(new HandyLinkError('The Bluetooth link to the Handy dropped'))
-    if (!closed) {
+    rpc.failAll(new HandyLinkLost('The Bluetooth link to the Handy dropped'))
+    if (!closed && !gaveUp.is) {
       closed = true
       handlers.onDrop()
     }
@@ -80,7 +113,7 @@ export async function openHandyBle(device: BluetoothDevice, handlers: Handlers):
 
   function write(bytes: Uint8Array): Promise<void> {
     if (closed)
-      return Promise.reject(new HandyLinkError('The Bluetooth link to the Handy is closed'))
+      return Promise.reject(new HandyLinkLost('The Bluetooth link to the Handy is closed'))
     const data = bytes as Uint8Array<ArrayBuffer>
     const p = writing.then(() => (quick ? tx.writeValueWithoutResponse(data) : tx.writeValueWithResponse(data)))
     writing = p.catch(() => {})

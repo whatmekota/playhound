@@ -63,6 +63,11 @@ function sameSettings(a: HandyServerSettings, b: HandyServerSettings) {
   return a.environment === b.environment && a.host === b.host && a.port === b.port && a.path === b.path && a.query === b.query && a.certificate === b.certificate
 }
 
+/** The same Handy? The path it was given is its own; its Bluetooth id can be a new one after a restart. */
+function isPaired(p: HandyLanPairing, deviceId: string, now: HandyServerSettings) {
+  return p.deviceId === deviceId || (now.environment === CUSTOM && now.path === p.path)
+}
+
 async function readServer(link: HandyDirectLink): Promise<HandyServerSettings> {
   const r = await link.request({ kind: 'serverGet' }).catch((e) => {
     // It answered, and does not know the question.
@@ -105,7 +110,7 @@ export async function pairHandyLan(link: HandyDirectLink, o: {
   const host = nearestAddress(o.addresses, wifi.ip)
   if (!host)
     throw new HandyLinkError('This computer is not on a network')
-  const known = o.previous?.deviceId === o.deviceId ? o.previous : null
+  const known = o.previous && isPaired(o.previous, o.deviceId, current) ? o.previous : null
   const pairing: HandyLanPairing = {
     path: known?.path ?? newLanPath(),
     host,
@@ -119,9 +124,19 @@ export async function pairHandyLan(link: HandyDirectLink, o: {
   return pairing
 }
 
-/** Send the Handy back to where it was before pairing: Handy's own server. */
-export async function unpairHandyLan(link: HandyDirectLink, before: HandyServerSettings | null) {
-  await writeServer(link, before ?? { ...await readServer(link), environment: PRODUCTION })
+/**
+ * Send the Handy back to where it was before pairing: Handy's own server.
+ * Then it restarts, as it can go on looking for the old address until it does.
+ * Says whether `pairing` is over: not when this was another Handy, paired elsewhere.
+ */
+export async function unpairHandyLan(link: HandyDirectLink, deviceId: string, pairing: HandyLanPairing | null): Promise<boolean> {
+  const current = await readServer(link)
+  const ours = !!pairing && isPaired(pairing, deviceId, current)
+  await writeServer(link, (ours && pairing.before) || { ...current, environment: PRODUCTION })
+  // The settings are in: a restart that fails, or cuts the link before its answer, takes nothing back.
+  const mode = await link.request({ kind: 'connectionModeGet' }).then(r => r.connectionMode ?? 0, () => 0)
+  await link.request({ kind: 'reboot', mode }, 2000).catch(() => {})
+  return ours || current.environment !== CUSTOM
 }
 
 interface Handlers {

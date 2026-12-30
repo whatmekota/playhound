@@ -19,6 +19,9 @@ export class HandyLinkError extends Error {
   }
 }
 
+/** The link itself failed, not the request: worth another try over a new one. */
+export class HandyLinkLost extends HandyLinkError {}
+
 export type HandyResponse = Extract<HandyIncoming, { type: 'response' }>
 export type HandyNotification = Extract<HandyIncoming, { type: 'notification' }>
 
@@ -62,7 +65,7 @@ export function createHandyRpc(write: (bytes: Uint8Array) => Promise<void>, onNo
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id)
-          reject(new HandyLinkError('The Handy did not answer in time'))
+          reject(new HandyLinkLost('The Handy did not answer in time'))
         }, timeoutMs)
         // Waiting before writing: an answer can come back before the write resolves.
         pending.set(id, { resolve, reject, timer })

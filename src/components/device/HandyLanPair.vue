@@ -18,7 +18,7 @@ async function pair() {
 
 async function unpair() {
   if (await handy.unpairLan())
-    toast.success('The Handy is back on Handy\'s server', { detail: 'The Handy app and the WiFi link reach it again', icon: 'i-carbon-wifi', key: 'handy' })
+    toast.success('The Handy is back on Handy\'s server', { detail: 'It restarts now. Then the Handy app and the WiFi link reach it again', icon: 'i-carbon-wifi', key: 'handy' })
 }
 </script>
 

@@ -38,6 +38,8 @@ const MSG = {
   hspPlay: 863,
   hspStop: 864,
   hspCurrentTimeSet: 868,
+  reboot: 707,
+  connectionModeGet: 717,
   serverGet: 2011,
   serverSet: 2012,
 } as const
@@ -88,6 +90,9 @@ export type HandyRequest
     | { kind: 'hspCurrentTimeSet', currentTime: number, serverTime: number, filter: number }
     | { kind: 'publicInfoGet' }
     | { kind: 'wifiStatusGet' }
+    /** mode: how it connects after the restart (what connectionModeGet said). */
+    | { kind: 'reboot', mode: number }
+    | { kind: 'connectionModeGet' }
     | { kind: 'serverGet' }
     | { kind: 'serverSet', settings: HandyServerSettings }
 
@@ -109,6 +114,8 @@ export type HandyIncoming
     info?: { model: number, firmware: string }
     wifi?: { connected: boolean, ip: string }
     server?: HandyServerSettings
+    /** ConnectionMode: 1 WiFi, 2 Bluetooth, 3 both. */
+    connectionMode?: number
     hsp?: HspStateInfo
   }
   | {
@@ -229,6 +236,10 @@ function params(req: HandyRequest): [number, Writer] {
       return [MSG.publicInfoGet, w]
     case 'wifiStatusGet':
       return [MSG.wifiStatusGet, w]
+    case 'reboot':
+      return [MSG.reboot, w.int(3, req.mode)]
+    case 'connectionModeGet':
+      return [MSG.connectionModeGet, w]
     case 'serverGet':
       return [MSG.serverGet, w]
     case 'serverSet': {
@@ -383,6 +394,9 @@ export function decodeMessage(buf: Uint8Array): HandyIncoming | null {
         const f = readFields(res.v as Uint8Array)
         const ip = str(readFields(sub(f, 1) ?? new Uint8Array()), 6)
         out.wifi = { connected: u(f, 2) === 1, ip: ip === '0.0.0.0' ? '' : ip }
+      }
+      else if (res?.n === MSG.connectionModeGet) {
+        out.connectionMode = u(readFields(res.v as Uint8Array), 1)
       }
       else if (res?.n === MSG.serverGet) {
         const f = readFields(res.v as Uint8Array)
