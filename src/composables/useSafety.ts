@@ -11,6 +11,7 @@ import { autoblowPanic, autoblowStop } from './useAutoblow'
 import { useBinauralBeats } from './useBinauralBeats'
 import { coyotePanic, coyoteStop } from './useCoyote'
 import { estimPanic, estimStop } from './useEstim'
+import { ossmPanic, ossmStop } from './useOssm'
 import { popoutFocused } from './usePopout'
 import { useTCode } from './useTCode'
 import { netPanic } from './useTCodeNet'
@@ -64,6 +65,7 @@ export function useSafety(controls: {
     // Device first — it is the output that keeps moving on its own. E-stim
     // (audio and the Coyote) goes silent at once and stays off until started
     // again by hand, and so does an Autoblow (its stop goes through the cloud).
+    ossmPanic()
     estimPanic()
     coyotePanic()
     autoblowPanic()
@@ -151,6 +153,7 @@ export function useSafety(controls: {
       estimStop()
       coyoteStop('idle')
       autoblowStop('idle')
+      ossmStop('idle')
     }, minutes * 60_000)
   }
 

@@ -113,6 +113,7 @@ declare module 'vue' {
     OfsServerSection: typeof import('./src/components/device/OfsServerSection.vue')['default']
     OrganizerView: typeof import('./src/components/views/OrganizerView.vue')['default']
     OsrEmulator: typeof import('./src/components/device/OsrEmulator.vue')['default']
+    OssmSection: typeof import('./src/components/device/OssmSection.vue')['default']
     PanicCover: typeof import('./src/components/shell/PanicCover.vue')['default']
     PartySplash: typeof import('./src/components/shell/PartySplash.vue')['default']
     PhoneControls: typeof import('./src/components/player/PhoneControls.vue')['default']

@@ -25,6 +25,7 @@ import { useButtplug } from './useButtplug'
 import { useCoyote } from './useCoyote'
 import { useHandy } from './useHandy'
 import { heartRate } from './useHeartRate'
+import { useOssm } from './useOssm'
 import { analyseActions, scriptAnalysisKey } from './useScriptAnalysis'
 import { addAxisListener } from './useTCode'
 import { netIsRestim } from './useTCodeNet'
@@ -87,6 +88,7 @@ function run() {
   const handy = useHandy()
   const coyote = useCoyote()
   const autoblow = useAutoblow()
+  const ossm = useOssm()
 
   // ─── Samples ───────────────────────────────────────────────────────────────
 
@@ -268,6 +270,7 @@ function run() {
   follow('handy', () => (handy.connected.value ? (handy.info.value?.model || 'The Handy') : null))
   follow('coyote', () => (coyote.connected.value ? (coyote.coyote.deviceName || 'Coyote 3') : null))
   follow('autoblow', () => (autoblow.connected.value ? (autoblow.autoblow.kind === 'vacupump' ? 'Autoblow VacuPump' : 'Autoblow VacuGlide') : null))
+  follow('ossm', () => (ossm.connected.value ? 'OSSM' : null))
   follow('heart', () => (heartRate.status === 'connected' ? (heartRate.deviceName || 'Heart-rate monitor') : null))
   // Intiface: each toy on its own.
   watch(() => bp.devices.value.map(d => d.name).sort().join('\n'), (now, was) => {

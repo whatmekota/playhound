@@ -687,7 +687,7 @@ export interface DesktopBluetooth {
    * calling it, so the desktop app's chooser words itself right and picks
    * the device used last time for that.
    */
-  expect: (kind: 'heart' | 'handy' | 'coyote') => void
+  expect: (kind: 'heart' | 'handy' | 'coyote' | 'ossm') => void
 }
 
 export interface DesktopEroScripts {

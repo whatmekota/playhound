@@ -1265,12 +1265,14 @@ function createWindow(url) {
   // Web Bluetooth (the heart-rate monitor, the Handy, the Coyote) picks its device per window.
   bluetooth = setupBluetooth(wc, {
     origin: appOrigin,
-    lastDevice: kind => (kind === 'handy' ? state.handyDevice : kind === 'coyote' ? state.coyoteDevice : state.bluetoothDevice),
+    lastDevice: kind => (kind === 'handy' ? state.handyDevice : kind === 'coyote' ? state.coyoteDevice : kind === 'ossm' ? state.ossmDevice : state.bluetoothDevice),
     rememberDevice: (kind, id) => {
       if (kind === 'handy')
         state.handyDevice = id
       else if (kind === 'coyote')
         state.coyoteDevice = id
+      else if (kind === 'ossm')
+        state.ossmDevice = id
       else
         state.bluetoothDevice = id
       saveState()

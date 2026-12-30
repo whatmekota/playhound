@@ -19,6 +19,7 @@ import { useCoyote } from './useCoyote'
 import { useEstim } from './useEstim'
 import { useHandy } from './useHandy'
 import { heartRate } from './useHeartRate'
+import { useOssm } from './useOssm'
 import { toast } from './useToast'
 
 /** Latest from the service, for Settings → Android app. */
@@ -48,6 +49,7 @@ export function useAndroidSession() {
   const estim = useEstim()
   const coyote = useCoyote()
   const autoblow = useAutoblow()
+  const ossm = useOssm()
 
   const summary = computed(() => {
     const connected: string[] = []
@@ -67,11 +69,13 @@ export function useAndroidSession() {
       connected.push('Coyote')
     if (autoblow.connected.value)
       connected.push(autoblow.autoblow.kind === 'vacupump' ? 'VacuPump' : 'VacuGlide')
+    if (ossm.connected.value)
+      connected.push('OSSM')
     return sessionSummary({
       mediaPlaying: player.isPlaying,
       // Locked, the notification doesn't name the video either.
       mediaName: privacy.locked ? null : mediaTitle(player.videoPath),
-      otherPlaying: audio.isPlaying.value || estim.running.value || coyote.armed.value || autoblow.armed.value || motion.running,
+      otherPlaying: audio.isPlaying.value || estim.running.value || coyote.armed.value || autoblow.armed.value || ossm.ready.value || motion.running,
       connected,
       network: device.netUp || bp.connected.value || (handy.connected.value && handy.link.value !== 'ble') || autoblow.connected.value,
     })

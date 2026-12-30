@@ -24,6 +24,7 @@ import { quietStim, stimClock } from './stimQuiet'
 import { useButtplug } from './useButtplug'
 import { estimTrack } from './useEstim'
 import { useHandy } from './useHandy'
+import { useOssm } from './useOssm'
 import { useTCode } from './useTCode'
 
 let latency: Ref<number> | null = null
@@ -138,6 +139,7 @@ export function useVideoSync() {
   const { sendPosition, homeAllAxes } = useTCode()
   const bp = useButtplug()
   const handy = useHandy()
+  const ossm = useOssm()
   /**
    * Buttplug linear strokers take "go to P over D ms" rather than a stream of
    * positions, so the stroke is sent once per script action, aimed at the
@@ -270,6 +272,7 @@ export function useVideoSync() {
       rafId = null
     }
     homeAllAxes(500)
+    ossm.halt()
     // A plugin's path playing over a video without a script is the motion engine's.
     if (!handy.followingPath.value)
       handy.halt()
@@ -430,11 +433,16 @@ export function useVideoSync() {
         }
         if (settle) {
           void bp.sendLinear(pos, SEND_INTERVAL_MS)
+          // Not told to go back to where the video stands: it finishes the piece it is on, then waits.
+          ossm.halt()
           bpSegmentAt = Number.NaN
         }
         else if (!hold && nextAt !== null && nextAt !== bpSegmentAt) {
           bpSegmentAt = nextAt
-          void bp.sendLinear(cappedTarget(channel, actions, adjustedMs, nextAt, pos, speed), Math.max(0, (nextAt - adjustedMs) / speed))
+          const target = cappedTarget(channel, actions, adjustedMs, nextAt, pos, speed)
+          const ms = Math.max(0, (nextAt - adjustedMs) / speed)
+          void bp.sendLinear(target, ms)
+          ossm.move(target, ms)
         }
       }
     }

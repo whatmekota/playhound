@@ -99,7 +99,7 @@ export interface SessionHistory {
   links?: DeviceLink[]
 }
 
-export type LinkKind = 'tcode' | 'tcode-net' | 'intiface' | 'handy' | 'coyote' | 'autoblow' | 'heart'
+export type LinkKind = 'tcode' | 'tcode-net' | 'intiface' | 'handy' | 'coyote' | 'autoblow' | 'ossm' | 'heart'
 
 /** A device that was connected from `from` to `to` (wall clock, ms). */
 export interface DeviceLink {
@@ -114,7 +114,7 @@ export interface DeviceLink {
 
 export const MAX_LINKS = 1000
 
-const LINK_KINDS: readonly LinkKind[] = ['tcode', 'tcode-net', 'intiface', 'handy', 'coyote', 'autoblow', 'heart']
+const LINK_KINDS: readonly LinkKind[] = ['tcode', 'tcode-net', 'intiface', 'handy', 'coyote', 'autoblow', 'ossm', 'heart']
 
 /** A quarter of an hour with nothing playing and nothing called ends a session. A paused video counts as nothing playing. */
 export const SESSION_GAP_MS = 15 * 60_000

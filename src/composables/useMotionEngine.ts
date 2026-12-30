@@ -29,6 +29,7 @@ import { useSessionControlStore } from '~/stores/sessionControlStore'
 import { useBinauralBeats } from './useBinauralBeats'
 import { useButtplug } from './useButtplug'
 import { useHandy } from './useHandy'
+import { useOssm } from './useOssm'
 import { moodDoing, sessionMood, sessionStyle } from './useSessionMood'
 import { addAxisListener, axisPosition, useTCode } from './useTCode'
 import { getBeatGrid, hasFreeTapTempo, isBeatReady, isPageBeatReady } from './useVideoBeat'
@@ -100,9 +101,11 @@ let stopAxisHistory: (() => void) | null = null
 const unwrap = createPhaseUnwrapper()
 const handyPlan = createMovePlanner()
 const bpPlan = createMovePlanner()
+const ossmPlan = createMovePlanner()
 /** Whether generated motion moved them, so stopping only settles a device it was driving. */
 let movedHandy = false
 let movedBp = false
+let movedOssm = false
 
 /** TCode interval hint: how long the device should take to reach the position. */
 const SEND_INTERVAL_MS = 40
@@ -140,6 +143,7 @@ export function useMotionEngine() {
   const safety = useSafetyStore()
   const handy = useHandy()
   const bp = useButtplug()
+  const ossm = useOssm()
   const latencyMs = useDeviceLatency()
 
   /**
@@ -170,6 +174,13 @@ export function useMotionEngine() {
       if (m) {
         void bp.sendLinear(m.pos, m.ms)
         movedBp = true
+      }
+    }
+    if (ossm.ready.value) {
+      const m = osc ? ossmPlan.planned(oscillatorMove(osc, clampLatency(latencyMs.value))) : ossmPlan.direct(pos, now)
+      if (m) {
+        ossm.move(m.pos, m.ms)
+        movedOssm = true
       }
     }
   }
@@ -657,14 +668,21 @@ export function useMotionEngine() {
     unwrap.reset()
     handyPlan.reset()
     bpPlan.reset()
+    ossmPlan.reset()
     // Let go of a path: a script taking over gets the Handy straight back.
     handy.followPath(null)
     if (home && movedHandy)
       handy.liveRest()
     if (home && movedBp)
       void bp.sendLinear(useDeviceStore().axisConfigs.L0?.defaultPos ?? 0.5, 600)
+    if (movedOssm) {
+      ossm.halt()
+      if (home)
+        ossm.move(useDeviceStore().axisConfigs.L0?.defaultPos ?? 0.5, 800)
+    }
     movedHandy = false
     movedBp = false
+    movedOssm = false
     motion.musicStrokesPerBeat = 0
     motion.currentSpm = 0
     motion.currentDepth = 0

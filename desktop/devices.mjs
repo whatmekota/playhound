@@ -168,9 +168,14 @@ const BT_KINDS = {
     noneDetail: 'Make sure the Coyote 3 is on and close to this computer, and that the DG-LAB app or another program is not connected to it.',
     which: 'Which Coyote?',
   },
+  ossm: {
+    none: 'No OSSM found',
+    noneDetail: 'Make sure the OSSM is on and close to this computer, and that no remote, app or Intiface is connected to it.',
+    which: 'Which OSSM?',
+  },
 }
 
-/** @typedef {'heart' | 'handy' | 'coyote'} BtKind */
+/** @typedef {'heart' | 'handy' | 'coyote' | 'ossm'} BtKind */
 
 /**
  * Choose a device for navigator.bluetooth.requestDevice().
@@ -279,7 +284,7 @@ export function setupBluetooth(wc, { origin, lastDevice, rememberDevice }) {
 
   return {
     expect(kind) {
-      expected = kind === 'handy' || kind === 'coyote' ? kind : 'heart'
+      expected = kind === 'handy' || kind === 'coyote' || kind === 'ossm' ? kind : 'heart'
     },
   }
 }

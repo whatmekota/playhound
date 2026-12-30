@@ -14,6 +14,7 @@ import HeadphoneDelayControl from '~/components/device/HeadphoneDelayControl.vue
 import IntifaceEngineSection from '~/components/device/IntifaceEngineSection.vue'
 import LatencyControl from '~/components/device/LatencyControl.vue'
 import OfsServerSection from '~/components/device/OfsServerSection.vue'
+import OssmSection from '~/components/device/OssmSection.vue'
 import SerialLogViewer from '~/components/device/SerialLogViewer.vue'
 import TcodeNetLink from '~/components/device/TcodeNetLink.vue'
 import { isStrengthToy, outputsOf, toyName, useButtplug } from '~/composables/useButtplug'
@@ -1519,6 +1520,9 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
 
     <!-- Autoblow VacuGlide 2 and VacuPump, over Autoblow's cloud (experimental) -->
     <AutoblowSection />
+
+    <!-- OSSM, over Bluetooth on its own firmware (experimental) -->
+    <OssmSection />
 
     <!-- ─── Heart rate ────────────────────────────────────────────────────── -->
     <UiSection

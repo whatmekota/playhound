@@ -3,6 +3,7 @@
  * the way Web Bluetooth names them, which scanned devices a requestDevice
  * filter lets through, and what the picker is called.
  */
+import { OSSM_SERVICE } from '../ossm'
 
 const BASE = '-0000-1000-8000-00805f9b34fb'
 
@@ -88,6 +89,8 @@ export function lookingFor(opts: RequestOptions): { title: string, thing: string
   // The DG-LAB Coyote 3 advertises as 47L121000 (lib/coyote.ts).
   if (filters.some(f => f.namePrefix?.startsWith('47L121') || f.name?.startsWith('47L121')))
     return { title: 'Choose your Coyote', thing: 'your Coyote' }
+  if (services.has(OSSM_SERVICE))
+    return { title: 'Choose your OSSM', thing: 'your OSSM' }
   if (services.has(canonicalUuid('heart_rate')))
     return { title: 'Choose a heart-rate monitor', thing: 'your heart-rate monitor' }
   return { title: 'Choose a Bluetooth device', thing: 'your device' }

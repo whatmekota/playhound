@@ -345,6 +345,7 @@ uploaded. Like it? [Get the Windows app](https://github.com/whatmekota/playhound
 | E-stim audio (experimental)                                 |                         ✓                          |                                ✓                                |      ✓      |
 | DG-LAB Coyote 3 over Bluetooth (experimental)               |                         ✓                          |                                ✓                                |      ✓      |
 | Autoblow VacuGlide 2 and VacuPump (experimental)            |                         ✓                          |                                ✓                                |      ✓      |
+| OSSM over Bluetooth (experimental)                          |                         ✓                          |                                ✓                                |      ✓      |
 | Intiface / Buttplug toys                                    |                        ✓\*                         |                                ✓                                |      ✓      |
 | The Handy, over WiFi or Bluetooth                           |                         ✓                          |                                ✓                                |     ✓†      |
 | EroScripts browser, phone remote, CYD face                  |                                                    |                                ✓                                |      ✓      |
@@ -445,6 +446,7 @@ Open the **Device** panel (**D**):
 | **E-stim audio**         | New, and tried on real stim boxes by forum testers, both on its own and through restim; reports are still welcome. The stroke as a stereo tone on a sound output of its own, for a stim box with an audio input: restim's three-phase signal, or two channels panned. Or a stim track (an audio file made for the box, next to the video) played in step with the video. Off every time the app starts; it starts silent and fades in. Read [Safety](#e-stim-audio) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **DG-LAB Coyote 3**      | New, and tried on a real box by a forum tester: it connects and keeps in sync. Reports welcome. DG-LAB's two-channel box, straight over Bluetooth (desktop app, Chrome or Edge, Android). A max per channel, which the box is also told as its own limit, so its wheels can't pass it either. The stroke drives A and B three ways: Balance, Together, or Stroke + speed. Read [Safety](#dg-lab-coyote-3) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Autoblow**             | Experimental and new, not tried on a real device yet: reports welcome. Over Autoblow's cloud with the device token, so it needs the internet. **VacuGlide 2:** it has a speed and nothing else, so its speed follows the stroke's pace (averaged over a second or two) up to your **Max speed**; two buttons nudge the stroke length. **VacuPump:** a vacuum level that follows the pace and the intensity knob up to your **Max vacuum**, let out on pause and Stop. Read [Safety](#autoblow-vacuglide-2-and-vacupump) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **OSSM**                 | Experimental and new, not tried on a real machine yet: reports welcome. The KinkyMakers OSSM straight over Bluetooth, on its own firmware (its streaming mode), one move per stroke, so scripts play as written up to your **Max speed**; **Depth** and **Stroke length** set the range. The XToys firmware (OSSM-Flow too) isn't supported. Read [Safety](#ossm) first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Emulator**             | A 3D OSR on screen, for trying things with nothing plugged in. It floats over every view (see [Floating windows](#around-the-app)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Coming back by itself.** playhound remembers the devices you used last and
@@ -1042,6 +1044,32 @@ until its lights flash; on the VacuPump, open **Online** on its screen. The
 Autoblow Ultra isn't supported yet. The requests and the motion mapping live in
 `src/lib/autoblow.ts` and `src/lib/autoblowDrive.ts`, with tests.
 
+### OSSM
+
+**Experimental and new: not tried on a real machine yet.** It is written from
+the OSSM's own firmware ([KinkyMakers/OSSM-hardware](https://github.com/KinkyMakers/OSSM-hardware))
+and tested against a pretend one. Run it with nobody on it first, and keep its
+power switch within reach. 18+.
+
+- **Start can move it at once.** Connecting never does, but an OSSM that hasn't
+  found its ends since it was switched on runs to both of them when you press
+  **Start**. Being started is never remembered.
+- **Its knob stays in charge.** It asks for the knob at zero before it starts;
+  turn it up after that. The knob then lowers the speed under your **Max speed**
+  (50% to begin with). A switch turns that off for a machine without a knob.
+- **Stop, panic, the idle cut-off and disconnecting** send it back to its menu,
+  where its firmware stops the motor at once and lets go. It does the same by
+  itself when the Bluetooth link drops. Stopping it on the machine stops it in
+  playhound too.
+- **A pause** lets it finish the stroke it is on, a second at most. After a
+  pause, a jump or a start, the first second goes slowly.
+- **Too fast is shorter, not wilder:** strokes the max speed can't make in time
+  are cut short by its firmware.
+
+It needs firmware with **Streaming** in its menu. Disconnect the OSSM in
+Intiface first, so the two don't both drive it. The commands and the rules for
+sending them live in `src/lib/ossm.ts`, with tests.
+
 ## Privacy
 
 Everything stays on your machine: library, scripts, stats, playlists, settings.
@@ -1236,6 +1264,8 @@ waiting on real hardware:
   it follows playhound over WebSocket and UDP)
 - the Autoblow VacuGlide 2 and VacuPump: written from Autoblow's API reference
   and tested against a pretend cloud only
+- the OSSM: written from its firmware's source and tested against a pretend one
+  only
 - the headset player, new in 2.3, on a real headset: so far it has only met
   a headset emulator
 - the phvr plugin on a real headset (HereSphere, DeoVR); it was tested

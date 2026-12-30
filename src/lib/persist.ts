@@ -104,6 +104,7 @@ export const KEYS = {
   coyote: def('ph:coyote.settings', 'setting', 'DG-LAB Coyote: max strength per channel, what the stroke does and A/B swap (never whether it is on)'),
   autoblow: def('ph:autoblow.settings', 'setting', 'Autoblow VacuGlide and VacuPump: max speed and max vacuum (never whether it is on)'),
   autoblowToken: def('ph:autoblow.token', 'setting', 'Autoblow device token'),
+  ossm: def('ph:ossm.settings', 'setting', 'OSSM: max speed, depth, stroke length and its knob as a limit (never whether it is on)'),
   edgeSettings: def('ph:session.edge', 'setting', 'Edges: on or off, how fast, far and long they go, and what vibration does meanwhile'),
   intensityScale: def('ph:session.intensity', 'setting', 'Intensity knob'),
   finishBack: def('ph:session.finishBack', 'setting', 'Finishes: how many seconds earlier than the key or button a finish is marked'),
