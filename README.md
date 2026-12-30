@@ -468,12 +468,12 @@ back glides to where the motion is, and a panic still holds everything.
 - **Bluetooth:** click **Connect to the Handy** and pick it from the list. No key
   and no internet. Close the Handy app's Bluetooth connection first, since only
   one program can hold it. In a browser, Bluetooth needs Chrome or Edge.
-- **Local** (desktop app, firmware 4.4 or newer; new, not tried on a real Handy
-  yet): over your own network, with no Handy server and no internet. Click
+- **Local** (desktop app, firmware 4.4 or newer; new, seen working
+  on a Handy 2 Pro): over your own network, with no Handy server and no internet. Click
   **Pair the Handy** once, with the Handy on the same WiFi and its Bluetooth on:
   playhound writes this computer's address into it, and it connects here by
   itself from then on. While paired, the Handy app can't reach it online, nor
-  can **WiFi** above; **Back to Handy's server** undoes it. If this computer's
+  can **WiFi** above; **Back to Handy's server** undoes it and restarts the Handy. If this computer's
   address changes, pair again, or give it a fixed one in your router. Windows
   may ask once to let playhound through the firewall. The link follows
   [Handy Local](https://gitlab.com/Archon-Dev/handy-local) (MIT) by Archon-Dev.

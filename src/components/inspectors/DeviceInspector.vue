@@ -1311,7 +1311,7 @@ useIntervalFn(() => (logCount.value = serialLog.value.length), 1000)
           <p v-else-if="handyLan" class="hint">
             For a Handy with firmware 4.4 or newer on the same network as this computer: no Handy server, no internet, and
             the reach and steadiness of WiFi. The intensity knob, edges and the stroke range still apply, and the motion
-            generator drives it too. New, and not tried on a real Handy yet: reports welcome.
+            generator drives it too. New, and seen working on a Handy 2 Pro: reports welcome.
           </p>
           <p v-else class="hint">
             For a Handy on WiFi with firmware 4. playhound sends the stroke script a few seconds ahead and the Handy plays
