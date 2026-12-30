@@ -17,7 +17,7 @@
  */
 
 export type DockItem
-  = | 'star' | 'shuffle' | 'repeat'
+  = | 'star' | 'rating' | 'shuffle' | 'repeat'
     | 'chapters' | 'peaks' | 'heatmap'
     | 'edge' | 'came' | 'mood' | 'intensity'
     | 'device' | 'motion' | 'binaural'
@@ -57,6 +57,7 @@ export const TEMPO_ICON = 'i-carbon-chart-line'
 export const DOCK_GROUPS: DockGroup[] = [
   { label: 'Now playing and transport', items: [
     { id: 'star', label: 'Star', icon: 'i-carbon-star' },
+    { id: 'rating', label: 'Rating', icon: 'i-carbon-star-review', hint: 'One to five stars, for a library video' },
     { id: 'shuffle', label: 'Shuffle', icon: 'i-carbon-shuffle' },
     { id: 'repeat', label: 'Repeat', icon: 'i-carbon-repeat' },
   ] },

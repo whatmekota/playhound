@@ -650,7 +650,7 @@ function onContextMenu(e: MouseEvent) {
   const chapterItems: MenuItem[] = chapter
     ? [
         { separator: true },
-        { heading: true, label: `Chapter · ${chapter.name}` },
+        { heading: true, label: `${chapter.source === 'author' ? 'Chapter' : 'Chapter by playhound'} · ${chapter.name}` },
         { label: 'Loop this chapter', icon: 'i-carbon-repeat', run: () => loopChapter(chapter) },
         { label: 'Play from its start', icon: 'i-carbon-skip-back', run: () => playback.seek(chapter.start / 1000) },
       ]

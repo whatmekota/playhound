@@ -33,15 +33,22 @@ export function namedAfter(fileName: string, base: string): boolean {
  * whether a name (lower-cased, without its extension) is another video's.
  */
 export function ownsCompanion(fileName: string, base: string, isOther: (base: string) => boolean): boolean {
-  if (!namedAfter(fileName, base))
-    return false
-  // Only names the script's own name starts with can claim it: try each.
+  return namedAfter(fileName, base) && !claimedByOther(fileName, base.length, isOther)
+}
+
+/**
+ * Whether a file named like a video whose name is `from` long is named after
+ * another video with a name as long or longer ("Clip 2.roll.funscript" is
+ * Clip 2's when there is a Clip 2, though it starts with "Clip" too).
+ */
+export function claimedByOther(fileName: string, from: number, isOther: (base: string) => boolean): boolean {
+  // Only names the file's own name starts with can claim it: try each.
   const n = fileName.toLowerCase()
-  for (let k = base.length; k < n.length; k++) {
-    if (SEPARATOR.test(n.slice(k, k + 1)) && isOther(n.slice(0, k)))
-      return false
+  for (let k = from; k < n.length; k++) {
+    if (SEPARATOR.test(n[k]) && isOther(n.slice(0, k)))
+      return true
   }
-  return true
+  return false
 }
 
 /** A file that goes with a video, named for the video's new name: " (Bounce).funscript" or ".en.srt" stays. */

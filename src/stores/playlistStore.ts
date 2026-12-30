@@ -24,6 +24,8 @@ export type SmartRule
     | { type: 'has_tag', tag: string }
     | { type: 'lacks_tag', tag: string }
     | { type: 'min_rating', rating: number }
+    /** A library folder, or one inside it: "Videos", "Videos/sub" (as an entry's `path` starts). */
+    | { type: 'in_folder', folder: string }
     | { type: 'no_script' }
 
 export interface SmartPlaylist {
@@ -31,6 +33,32 @@ export interface SmartPlaylist {
   name: string
   rules: SmartRule[] // ALL rules must match (AND logic)
   createdAt: number
+}
+
+/** "Videos/sub" for what is typed or picked: no slashes around it, forward ones inside, lower-cased. */
+const folderKey = (folder: string) => folder.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase()
+
+/** Whether a video is in a folder or one inside it. An empty one is a rule still being filled in: all of them. */
+export function inFolder(entry: Pick<VideoEntry, 'path' | 'folder'>, folder: string): boolean {
+  const want = folderKey(folder)
+  return !want || entry.folder.toLowerCase() === want || entry.path.toLowerCase().startsWith(`${want}/`)
+}
+
+/** Every folder videos are in, the ones above them included, for the rule's list. */
+export function foldersOf(videos: readonly Pick<VideoEntry, 'path' | 'folder'>[]): string[] {
+  const out = new Set<string>()
+  for (const v of videos) {
+    if (v.folder)
+      out.add(v.folder)
+    for (let i = v.path.lastIndexOf('/'); i > 0; i = v.path.lastIndexOf('/', i - 1)) {
+      const dir = v.path.slice(0, i)
+      // Those above it are in already.
+      if (out.has(dir))
+        break
+      out.add(dir)
+    }
+  }
+  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
 }
 
 /**
@@ -53,6 +81,7 @@ export function evaluateSmartPlaylist(pl: SmartPlaylist, videos: VideoEntry[], s
         case 'has_tag': return !normalizeTag(rule.tag) || has(rule.tag)
         case 'lacks_tag': return !normalizeTag(rule.tag) || !has(rule.tag)
         case 'min_rating': return ((v.userMeta?.rating ?? v.scriptMeta?.rating) ?? 0) >= rule.rating
+        case 'in_folder': return inFolder(v, rule.folder)
         default: return true
       }
     })

@@ -11,6 +11,7 @@ import { toast } from '~/composables/useToast'
 import { beginLoad, endLoad, sinceStart, stopwatch } from '~/lib/android/loadLog'
 import { dropAllSnapshots, dropSnapshot, lastScanClean, readSnapshot, saveDelay, saveSnapshot, settleListing } from '~/lib/android/snapshot'
 import { canPickDirectory, collectHandleFiles, desktop, filePath, handlePathOf, openFolderWithHandle, pickDirectory, readPath, rememberPath } from '~/lib/browserApi'
+import { applyBulkEdit } from '~/lib/bulkMeta'
 import { canWrite } from '~/lib/funscriptSave'
 import { handleDb, metaDb, videoMetaDb } from '~/lib/idb'
 import { applyCached, applySniff, cacheReadMs, cachesNow, fileKey, libraryCaches, rememberSniff, resetLibraryCaches, sniffTarget } from '~/lib/libraryCache'
@@ -294,6 +295,22 @@ export const useLibraryStore = defineStore('library', () => {
       starredNames.add(entry.name)
     else starredNames.delete(entry.name)
     localStorage.setItem(STARS_KEY, JSON.stringify([...starredNames]))
+  }
+
+  /** Rate a video 1 to 5 stars, or null for none; the rest of its saved info stays as it is. False when it could not be saved. */
+  async function setRating(entry: VideoEntry, stars: number | null): Promise<boolean> {
+    try {
+      const stored = await videoMetaDb.get(entry.name)
+      const next = applyBulkEdit({ ...(entry.scriptMeta ?? {}), ...(stored ?? entry.userMeta ?? {}) }, { rating: stars })
+      if (next) {
+        await videoMetaDb.set(entry.name, next)
+        entry.userMeta = next
+      }
+      return true
+    }
+    catch {
+      return false
+    }
   }
 
   /**
@@ -1773,6 +1790,7 @@ export const useLibraryStore = defineStore('library', () => {
     addFiles,
     clear,
     toggleStar,
+    setRating,
     editTags,
     videosTagged,
     renameTag,

@@ -28,6 +28,7 @@ import { hiddenTopics, hideTopic, isHidden, loadHidden, unhideTopic, visibleTopi
 import { useIndexCrawl } from '~/composables/useIndexCrawl'
 import { useKeptScroll } from '~/composables/useKeptScroll'
 import { inLibrary, libraryTopics } from '~/composables/useLibraryTopics'
+import { copyText } from '~/composables/useNoPicture'
 import { dismissDownload, downloadAnyway, downloadPost, downloadQuotas, downloads, quotaTip, resumeDownload, retryDownload, saveSubtitlesBeside, setPostScriptFetcher } from '~/composables/usePostDownload'
 import { isSaved, refreshSaved, savedPosts } from '~/composables/useSavedPosts'
 import { useScriptCategories } from '~/composables/useScriptCategories'
@@ -2889,6 +2890,7 @@ onBeforeUnmount(() => {
                 size="sm"
                 @click="toggleSave(openTopic)"
               />
+              <UiIconButton icon="i-carbon-link" label="Copy the post's link" size="sm" data-testid="copy-post-link" @click="copyText(postUrl(openTopic))" />
               <UiIconButton icon="i-carbon-launch" label="Open the post" size="sm" @click="openExternal(postUrl(openTopic))" />
               <UiIconButton v-if="!compact" icon="i-carbon-close" label="Close" kbd="Esc" size="sm" @click="closeAllTopics" />
             </div>

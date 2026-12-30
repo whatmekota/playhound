@@ -28,6 +28,7 @@ import { useStageTransport } from '~/composables/useStageTransport'
 import { toast } from '~/composables/useToast'
 import { useVideoSound } from '~/composables/useVideoSound'
 import { chapterAt, chaptersForScript, nextChapter, prevChapter } from '~/lib/chapters'
+import { effectiveMeta } from '~/lib/entryInfo'
 import { KEYS } from '~/lib/persist'
 import { DOCK_PRESETS, dockRoomFreed, TEMPO_ICON, TEMPO_STEPS, TEMPO_TEXT, TEMPO_WORDS } from '~/lib/playerControls'
 import { getStrip } from '~/lib/previews'
@@ -137,6 +138,17 @@ watch(() => [playback.trackSeq, playback.currentEntry?.thumbnailUrl] as const, (
   if (e && !e.thumbnailUrl)
     void ensureThumb(e).catch(() => {})
 }, { immediate: true })
+
+// ─── Rating ──────────────────────────────────────────────────────────────────
+const rating = computed(() => (playback.currentEntry ? effectiveMeta(playback.currentEntry).rating ?? 0 : 0))
+async function rate(stars: number | null) {
+  const e = playback.currentEntry
+  if (!e)
+    return
+  // The stars it has already, picked again: none.
+  if (!await library.setRating(e, stars === rating.value ? null : stars))
+    toast.error('Could not save the rating')
+}
 
 // ─── Chapters ────────────────────────────────────────────────────────────────
 const { analysis, source } = useScriptAnalysis()
@@ -578,7 +590,7 @@ function onDockMenu(e: MouseEvent) {
                   <div class="flex flex-col gap-2">
                     <div class="px-1 flex gap-2 items-baseline justify-between">
                       <span class="eyebrow">Chapters</span>
-                      <span class="hint">{{ chaptersByAuthor ? 'Written by the script\'s author' : 'Found in the script' }}</span>
+                      <span class="hint">{{ chaptersByAuthor ? 'The script\'s own' : 'Made by playhound' }}</span>
                     </div>
                     <div class="scroll-y flex flex-col gap-0.5 max-h-[50vh]">
                       <div
@@ -612,6 +624,9 @@ function onDockMenu(e: MouseEvent) {
                         />
                       </div>
                     </div>
+                    <p v-if="!chaptersByAuthor" class="hint px-1">
+                      This script has no chapters written in it, so these follow how fast it moves.
+                    </p>
                     <p class="hint px-1">
                       <UiKbd>,</UiKbd> <UiKbd>.</UiKbd> skip chapters · right-click the timeline to loop one
                     </p>
@@ -728,6 +743,40 @@ function onDockMenu(e: MouseEvent) {
             :class="playback.starred ? '!text-warn' : ''"
             @click="playback.toggleStar()"
           />
+          <UiPopover v-if="playback.currentEntry && show('rating')" placement="top" align="start">
+            <template #trigger="{ toggle, open }">
+              <button
+                v-tip="rating ? `Rated ${rating} of 5` : 'Rate it'"
+                type="button"
+                class="text-[12px] px-1 focusable rounded-[var(--radius-sm)] flex shrink-0 gap-1 h-7 min-w-7 pressable items-center justify-center"
+                :class="open ? 'bg-fg/8 text-fg' : rating ? 'text-warn hover:bg-fg/7' : 'text-fg-muted hover:text-fg hover:bg-fg/7'"
+                :aria-label="rating ? `Rating: ${rating} of 5` : 'Rate it'"
+                :aria-expanded="open"
+                data-testid="dock-rating"
+                @click="toggle"
+              >
+                <span class="i-carbon-star-review text-[15px]" />
+                <span v-if="rating" class="num">{{ rating }}</span>
+              </button>
+            </template>
+            <template #default="{ close }">
+              <div class="flex gap-0.5 items-center" role="group" aria-label="Rating">
+                <button
+                  v-for="s in 5"
+                  :key="s"
+                  type="button"
+                  class="text-[20px] focusable rounded center h-7 w-7 pressable"
+                  :class="rating >= s ? 'text-warn' : 'text-fg-faint hover:text-fg-muted'"
+                  :aria-label="`${s} star${s === 1 ? '' : 's'}`"
+                  :aria-pressed="rating === s"
+                  @click="rate(s); close()"
+                >
+                  <span :class="rating >= s ? 'i-carbon-star-filled' : 'i-carbon-star'" />
+                </button>
+                <UiIconButton v-if="rating" icon="i-carbon-close" label="No rating" size="xs" @click="rate(null); close()" />
+              </div>
+            </template>
+          </UiPopover>
           <UiIconButton
             v-if="clipRun.active"
             icon="i-carbon-stop-filled-alt"

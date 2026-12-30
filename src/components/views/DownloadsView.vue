@@ -14,6 +14,7 @@ import UiSelect from '~/components/ui/UiSelect.vue'
 import UiSpinner from '~/components/ui/UiSpinner.vue'
 import { useCompactLayout } from '~/composables/useCompactLayout'
 import { downloadPrefs } from '~/composables/useDownloadPrefs'
+import { copyText } from '~/composables/useNoPicture'
 import {
   cancelDownload,
   clearFinishedDownloads,
@@ -743,6 +744,14 @@ const anyBackground = computed(() => [...downloads.values()].some(j => j.backgro
                         <span class="i-carbon-security text-[12px]" />Checked: {{ j.verified.text }}
                       </span>
                       <span v-if="j.note" class="text-[11px] text-fg-faint">{{ j.note }}</span>
+                      <span v-if="j.postUrl && !isActive(j) && j.phase !== 'done'" class="text-[11.5px] flex flex-wrap gap-x-3 items-center" data-testid="download-post">
+                        <a :href="j.postUrl" target="_blank" rel="noopener" class="text-accent-300 focusable rounded inline-flex gap-1 items-center hover:underline">
+                          Open its post<span class="i-carbon-launch text-[11px]" />
+                        </a>
+                        <button type="button" class="text-fg-muted focusable rounded inline-flex gap-1 items-center hover:text-fg" @click="copyText(j.postUrl)">
+                          <span class="i-carbon-copy text-[11px]" />Copy link
+                        </button>
+                      </span>
                     </div>
                     <div class="flex shrink-0 flex-wrap gap-1 items-center justify-end" :class="compact && j.phase !== 'done' ? 'basis-full' : ''">
                       <template v-if="isActive(j)">

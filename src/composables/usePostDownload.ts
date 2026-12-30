@@ -63,6 +63,8 @@ export interface DownloadJob {
   title: string
   /** The post it came from: a video's own name often says little. */
   topicTitle?: string
+  /** That post's address, to go back to it. */
+  postUrl?: string
   folder: string
   phase: JobPhase
   /** In the video phase: the proxy is still putting an HLS stream together. */
@@ -768,6 +770,13 @@ const backendNames = new Map<string, string>()
 /** And their part files: not always "<name>.part" (two videos of one name). */
 const backendParts = new Map<string, string>()
 
+/** The address of the post a download is from: the one kept with it, or its topic's on EroScripts. */
+export function postUrlOf(from: { url?: string, topicId?: number }): string | undefined {
+  if (from.url && /^https?:\/\//i.test(from.url))
+    return from.url
+  return from.topicId ? `https://discuss.eroscripts.com/t/${from.topicId}` : undefined
+}
+
 function restoredJob(s: BackendJob, meta: BackendMeta): DownloadJob {
   const key = meta.clientKey
   backendMeta.set(key, meta)
@@ -779,6 +788,7 @@ function restoredJob(s: BackendJob, meta: BackendMeta): DownloadJob {
     key,
     title: meta.title,
     topicTitle: meta.topicTitle,
+    postUrl: postUrlOf(meta),
     folder: meta.folder,
     phase: s.phase,
     received: 0,
@@ -1602,6 +1612,7 @@ export async function downloadPost(req: DownloadRequest): Promise<DownloadJob> {
     key: req.key,
     title: req.title,
     topicTitle: req.topicTitle,
+    postUrl: postUrlOf(req),
     folder: '',
     phase: 'scripts',
     received: 0,
@@ -2167,6 +2178,7 @@ async function listKept(k: KeptJob, imported: boolean): Promise<DownloadJob | nu
     key: k.key,
     title: k.title,
     topicTitle: k.topicTitle,
+    postUrl: postUrlOf(k),
     folder: k.folder,
     phase: k.phase,
     received: k.written || 0,

@@ -10,9 +10,9 @@ import type { ScriptSummary } from '~/lib/idb'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { effectiveMeta } from './entryInfo'
 import { intensityBand } from './scriptIntensity'
-import { isUntagged, manualTags, needsSummary, NO_TAGS_TOKEN, parseSearch, summaryFor, tagSet } from './tags'
+import { axisRank, isUntagged, manualTags, needsSummary, NO_TAGS_TOKEN, parseSearch, summaryFor, tagSet } from './tags'
 
-export type SortKey = 'name' | 'path' | 'size' | 'date' | 'duration' | 'random' | 'lastPlayed' | 'plays' | 'intensity' | 'peak' | 'type'
+export type SortKey = 'name' | 'path' | 'size' | 'date' | 'duration' | 'random' | 'lastPlayed' | 'plays' | 'intensity' | 'peak' | 'axes' | 'type'
 export interface SortState { key: SortKey, asc: boolean }
 
 /** `untagged`: no tags of your own (the Tags menu's "No tags"; automatic tags don't count). */
@@ -29,6 +29,7 @@ export const SORT_LABELS: Record<SortKey, string> = {
   plays: 'Most played',
   intensity: 'Intensity',
   peak: 'Peak speed',
+  axes: 'Axes (twist, vibe…)',
   type: 'Your type',
 }
 
@@ -287,6 +288,8 @@ function sortValue(v: VideoEntry, key: SortKey, summaryOf: SummaryOf, tasteOf?: 
     case 'lastPlayed': return extras?.playsOf?.(v.name)?.lastPlayedAt || undefined
     case 'plays': return extras?.playsOf?.(v.name)?.plays ?? 0
     case 'type': return tasteOf?.(v)
+    // No script goes last either way round; a stroke alone comes after those with more axes.
+    case 'axes': return v.hasScript ? axisRank(v) : undefined
     case 'size': return v.file.size
     case 'date': return v.file.lastModified ?? 0
     case 'duration': return v.duration ?? 0

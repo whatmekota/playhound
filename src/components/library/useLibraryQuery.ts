@@ -200,7 +200,7 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
 
   // ─── Menus ────────────────────────────────────────────────────────────────
   const sortMenu = computed<MenuItem[]>(() => {
-    const plain = (Object.keys(SORT_LABELS) as SortKey[]).filter(k => !SCRIPT_SORTS.includes(k) && !TASTE_SORTS.includes(k) && !HISTORY_SORTS.includes(k) && k !== 'random')
+    const plain = (Object.keys(SORT_LABELS) as SortKey[]).filter(k => !SCRIPT_SORTS.includes(k) && !TASTE_SORTS.includes(k) && !HISTORY_SORTS.includes(k) && k !== 'random' && k !== 'axes')
     const item = (k: SortKey): MenuItem => ({ label: SORT_LABELS[k], checked: sort.value.key === k, run: () => setSort(k, k === sort.value.key ? sort.value.asc : nextSort(sort.value, k).asc) })
     return [
       { heading: true, label: 'Sort by' },
@@ -220,6 +220,7 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
       ...HISTORY_SORTS.map(item),
       { heading: true, label: 'Script' },
       ...SCRIPT_SORTS.map(item),
+      { ...item('axes'), hint: 'Videos with the same extra axes side by side, the most axes first' },
       { heading: true, label: 'For you' },
       ...TASTE_SORTS.map(k => ({
         ...item(k),
@@ -231,7 +232,7 @@ export function useLibraryQuery(videos: () => VideoEntry[], label = 'Library') {
     ]
   })
 
-  const sortLabel = computed(() => SORT_LABELS[sort.value.key].replace(' modified', ''))
+  const sortLabel = computed(() => SORT_LABELS[sort.value.key].replace(/ modified| \(.*\)/, ''))
 
   return {
     search,

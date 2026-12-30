@@ -91,6 +91,7 @@ const SMART_ICONS: Record<string, string> = {
   has_tag: 'i-carbon-tag',
   lacks_tag: 'i-carbon-tag',
   min_rating: 'i-carbon-star-review',
+  in_folder: 'i-carbon-folder',
 }
 const smartIcon = (s: SmartPlaylist) => SMART_ICONS[s.rules[0]?.type ?? ''] ?? 'i-carbon-filter'
 

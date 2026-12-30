@@ -32,7 +32,7 @@ import { formatTime } from '~/lib/time'
 import { useLibraryStore } from '~/stores/libraryStore'
 import { usePlaybackStore } from '~/stores/playbackStore'
 import { usePlayerStore } from '~/stores/playerStore'
-import { evaluateSmartPlaylist, usePlaylistStore } from '~/stores/playlistStore'
+import { evaluateSmartPlaylist, foldersOf, usePlaylistStore } from '~/stores/playlistStore'
 import { useQueueStore } from '~/stores/queueStore'
 import { useUiStore } from '~/stores/uiStore'
 
@@ -315,6 +315,7 @@ const RULES: { type: SmartRule['type'], label: string, icon: string }[] = [
   { type: 'has_tag', label: 'Tagged', icon: 'i-carbon-tag' },
   { type: 'lacks_tag', label: 'Not tagged', icon: 'i-carbon-tag' },
   { type: 'min_rating', label: 'Rated at least', icon: 'i-carbon-star-review' },
+  { type: 'in_folder', label: 'In folder', icon: 'i-carbon-folder' },
 ]
 const ruleDef = (t: SmartRule['type']) => RULES.find(r => r.type === t)!
 
@@ -328,6 +329,8 @@ function ruleSummary(rules: SmartRule[]): string {
       return r.tag ? `not #${r.tag}` : 'Not tagged'
     if (r.type === 'min_rating')
       return `${'★'.repeat(r.rating)}+`
+    if (r.type === 'in_folder')
+      return r.folder ? `in ${r.folder}` : 'In folder'
     return ruleDef(r.type).label
   }).join(' · ')
 }
@@ -335,6 +338,7 @@ function ruleSummary(rules: SmartRule[]): string {
 /** Manual and (unless hidden) automatic tags, for the rule's autocomplete. */
 const tagView = useLibraryTags()
 const allTags = computed(() => tagView.all.value.map(t => t.tag))
+const allFolders = computed(() => (activeSmart.value?.rules.some(r => r.type === 'in_folder') ? foldersOf(library.videos) : []))
 
 function setRules(rules: SmartRule[]) {
   if (activeSmart.value)
@@ -349,7 +353,9 @@ const addRuleMenu = computed<MenuItem[]>(() => RULES.map(r => ({
       ? { type: r.type, tag: allTags.value[0] ?? '' }
       : r.type === 'min_rating'
         ? { type: 'min_rating', rating: 3 }
-        : { type: r.type } as SmartRule
+        : r.type === 'in_folder'
+          ? { type: 'in_folder', folder: library.folders[0] ?? '' }
+          : { type: r.type } as SmartRule
     setRules([...(activeSmart.value?.rules ?? []), rule])
   },
 })))
@@ -627,6 +633,18 @@ function smartIcon(pl: SmartPlaylist) {
                       @change="updateRule(i, { type: rule.type, tag: normalizeTag(($event.target as HTMLInputElement).value) })"
                     >
                   </template>
+                  <template v-else-if="rule.type === 'in_folder'">
+                    <input
+                      :value="rule.folder"
+                      :disabled="!canEdit"
+                      list="ph-pl-folders"
+                      class="text-[12px] text-fg px-1.5 outline-none rounded bg-surface-900 h-5 w-44 ring-1 ring-edge-strong focus:ring-accent/60"
+                      placeholder="folder"
+                      aria-label="Folder"
+                      data-testid="rule-folder"
+                      @change="updateRule(i, { type: 'in_folder', folder: ($event.target as HTMLInputElement).value.trim() })"
+                    >
+                  </template>
                   <template v-else-if="rule.type === 'min_rating'">
                     <span class="flex">
                       <button
@@ -634,7 +652,7 @@ function smartIcon(pl: SmartPlaylist) {
                         :key="n"
                         type="button"
                         :disabled="!canEdit"
-                        class="text-[13px]"
+                        class="text-[14px] focusable rounded center h-5 w-5"
                         :class="rule.rating >= n ? 'text-warn' : 'text-fg-faint'"
                         :aria-label="`${n} stars`"
                         @click="updateRule(i, { type: 'min_rating', rating: n })"
@@ -670,6 +688,9 @@ function smartIcon(pl: SmartPlaylist) {
               <span v-else class="hint ml-auto">Built in — duplicate it from ⋯ to change the rules</span>
               <datalist id="ph-pl-tags">
                 <option v-for="t in allTags" :key="t" :value="t" />
+              </datalist>
+              <datalist id="ph-pl-folders">
+                <option v-for="f in allFolders" :key="f" :value="f" />
               </datalist>
             </div>
           </div>

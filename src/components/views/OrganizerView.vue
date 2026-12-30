@@ -290,6 +290,11 @@ function commitEditScript(p: OrgPair, s: FsEntry) {
 
 /** The row whose detail sheet is open. */
 const openKey = ref<string | null>(null)
+async function showInFolder(p: OrgPair) {
+  if (!await organizer.reveal(p))
+    toast.error('Could not find the file', { detail: p.basename })
+}
+
 const openPair = computed(() => organizer.pairs.find(p => p.key === openKey.value) ?? null)
 
 // ─── Pairing a stray script with a video ─────────────────────────────────────
@@ -708,7 +713,7 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
             <span class="w-28 hidden lg:block">{{ sort === 'largest' ? 'Size' : 'Modified' }}</span>
             <span class="w-40 hidden xl:block">Files</span>
             <span class="w-24">Status</span>
-            <span class="w-16" />
+            <span class="w-20" />
           </div>
 
           <!-- Loading -->
@@ -802,7 +807,15 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                   </UiBadge>
                 </div>
 
-                <div class="flex w-16 justify-end">
+                <div class="flex w-20 justify-end">
+                  <UiIconButton
+                    v-if="organizer.canReveal(p)"
+                    icon="i-carbon-folder-move-to"
+                    label="Show in folder"
+                    size="xs"
+                    class="reveal"
+                    @click.stop="showInFolder(p)"
+                  />
                   <UiIconButton
                     v-if="plan.get(p.key) || p.scripts.some(s => scriptDrafts.has(s.relPath))"
                     icon="i-carbon-undo"
@@ -959,6 +972,13 @@ const isNewGroup = (i: number) => grouped.value && (i === 0 || shown.value[i - 1
                   <UiButton v-if="plan.get(openPair.key) || openPair.scripts.some(s => scriptDrafts.has(s.relPath))" variant="ghost" icon="i-carbon-undo" @click="unstage(openPair)">
                     Undo
                   </UiButton>
+                  <UiIconButton
+                    v-if="organizer.canReveal(openPair)"
+                    icon="i-carbon-folder-move-to"
+                    label="Show in folder"
+                    size="md"
+                    @click="showInFolder(openPair)"
+                  />
                   <UiIconButton
                     icon="i-carbon-trash-can"
                     :label="openPair.video ? 'Delete the video and its files' : 'Delete this script'"

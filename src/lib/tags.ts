@@ -16,6 +16,7 @@
 import type { ScriptSummary } from './idb'
 import type { VideoEntry } from '~/stores/libraryStore'
 import { BANDS, intensityBand, speedUnits } from './scriptIntensity'
+import { channelOfName } from './scriptTakes'
 import { guessVrFormat, looksVrFrame } from './vrFormat'
 
 export const MAX_TAG_LENGTH = 40
@@ -117,6 +118,13 @@ export const AUTO_TAGS: readonly AutoTagDef[] = [
   { tag: 'short', group: 'length', hint: `Under ${SHORT_SECS / 60} minutes`, onCard: true },
   { tag: 'long', group: 'length', hint: `${LONG_SECS / 60} minutes or more`, onCard: true },
   { tag: 'multi-axis', group: 'script', hint: 'Scripts for more than one axis', onCard: false },
+  { tag: 'twist', group: 'script', hint: 'Has a twist script', onCard: false },
+  { tag: 'roll', group: 'script', hint: 'Has a roll script', onCard: false },
+  { tag: 'pitch', group: 'script', hint: 'Has a pitch script', onCard: false },
+  { tag: 'surge', group: 'script', hint: 'Has a surge script', onCard: false },
+  { tag: 'sway', group: 'script', hint: 'Has a sway script', onCard: false },
+  { tag: 'vibe', group: 'script', hint: 'Has a vibration script', onCard: false },
+  { tag: 'suction', group: 'script', hint: 'Has a suction or pump script', onCard: false },
   { tag: 'unscripted', group: 'script', hint: 'No script found next to the video', onCard: false },
   { tag: 'vr', group: 'format', hint: 'The file or folder name says VR', onCard: true },
   { tag: 'audio', group: 'format', hint: 'An audio file with a script, no picture', onCard: false },
@@ -155,6 +163,38 @@ export function isVrVideo(entry: Pick<VideoEntry, 'name' | 'path' | 'kind' | 'wi
 }
 
 type AutoSource = Pick<VideoEntry, 'name' | 'path' | 'hasScript' | 'scriptCount' | 'scriptType' | 'duration' | 'kind'>
+  & Partial<Pick<VideoEntry, 'channels' | 'scriptMatches'>>
+
+/** The automatic tag of each axis beside the stroke, in the order they are listed and sorted. */
+const AXIS_TAGS: readonly (readonly [tag: string, channels: readonly string[]])[] = [
+  ['twist', ['R0']],
+  ['roll', ['R1']],
+  ['pitch', ['R2']],
+  ['surge', ['L1']],
+  ['sway', ['L2']],
+  ['vibe', ['V0', 'V1']],
+  ['suction', ['A0', 'A1']],
+]
+
+/** The axes beside the stroke a video has scripts for, as their tags; alternate takes don't count. */
+export function axisTags(entry: Partial<Pick<VideoEntry, 'channels' | 'scriptMatches'>>): string[] {
+  const has = new Set(entry.channels)
+  for (const m of entry.scriptMatches ?? []) {
+    if (!m.isAlt)
+      has.add(channelOfName(m.file.name))
+  }
+  return AXIS_TAGS.filter(([, channels]) => channels.some(c => has.has(c))).map(([tag]) => tag)
+}
+
+/**
+ * For sorting by axes: videos with more of them higher, and those with the
+ * same axes next to each other (twist first among equals).
+ */
+export function axisRank(entry: Partial<Pick<VideoEntry, 'channels' | 'scriptMatches'>>): number {
+  const tags = axisTags(entry)
+  const kinds = AXIS_TAGS.reduce((n, [tag], i) => n + (tags.includes(tag) ? 2 ** (AXIS_TAGS.length - 1 - i) : 0), 0)
+  return tags.length * 2 ** AXIS_TAGS.length + kinds
+}
 
 /**
  * The automatic tags for one video, in AUTO_TAGS order. `summary` is its
@@ -181,6 +221,8 @@ export function autoTags(entry: AutoSource, summary?: ScriptSummary | null): str
   }
   if (entry.hasScript && (entry.scriptCount > 1 || entry.scriptType === 'merged'))
     out.push('multi-axis')
+  if (entry.hasScript)
+    out.push(...axisTags(entry))
   if (!entry.hasScript)
     out.push('unscripted')
   if (entry.kind === 'audio')
@@ -343,6 +385,7 @@ const DEVICE_TAGS = new Set([
   'launch',
   'fleshlight-launch',
   'autoblow',
+  'ossm',
   'lovense',
   'vorze',
 ])

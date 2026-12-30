@@ -125,7 +125,7 @@ export function buildPairs(entries: FsEntry[]): OrgPair[] {
 export const useOrganizerStore = defineStore('organizer', () => {
   const rootHandle = ref<FileSystemDirectoryHandle | null>(null)
   /** Where the folder is on disk (desktop app), for the Recycle Bin; null when unknown. */
-  let rootDisk: string | null = null
+  const rootDisk = ref<string | null>(null)
   const rootName = ref('')
   const scanning = ref(false)
   const restoring = ref(false)
@@ -229,12 +229,12 @@ export const useOrganizerStore = defineStore('organizer', () => {
     try {
       const entries = await walkDirectory(rootHandle.value)
       pairs.value = buildPairs(entries)
-      rootDisk = null
+      rootDisk.value = null
       const locate = desktop?.files?.locate
       if (locate && entries.length) {
         // The folder by its name and a file in it, as the library finds its own.
         const found = await locate([{ name: rootHandle.value.name, probe: entries[0].relPath }]).catch(() => [''])
-        rootDisk = found[0] || null
+        rootDisk.value = found[0] || null
       }
     }
     catch (e: any) {
@@ -325,9 +325,28 @@ export const useOrganizerStore = defineStore('organizer', () => {
     // it from where the folder is on disk.
     return entries.map(e => ({
       name: e.name,
-      path: files?.pathOf(e.file) || (files && rootDisk && rootHandle.value ? diskPathOf(rootDisk, `${rootHandle.value.name}/${e.relPath}`) : ''),
+      path: files?.pathOf(e.file) || (files && rootDisk.value && rootHandle.value ? diskPathOf(rootDisk.value, `${rootHandle.value.name}/${e.relPath}`) : ''),
       remove: () => e.dirHandle.removeEntry(e.name),
     }))
+  }
+
+  /** Where a file is on disk; '' when it can't be known (the browser). */
+  function diskPath(e: FsEntry): string {
+    return deleteItems([e])[0].path ?? ''
+  }
+
+  /** Whether Show in folder can find a pair's file (the desktop app). */
+  function canReveal(pair: OrgPair): boolean {
+    const lead = pair.video ?? pair.scripts[0]
+    return !!lead && !!desktop?.files?.reveal && !!diskPath(lead)
+  }
+
+  /** Show the pair's video (or its script) in Explorer / Finder. Resolves whether it could. */
+  async function reveal(pair: OrgPair): Promise<boolean> {
+    const lead = pair.video ?? pair.scripts[0]
+    if (!lead || !canReveal(pair))
+      return false
+    return await desktop!.files!.reveal!(diskPath(lead)).catch(() => false)
   }
 
   /** Whether deleting these goes to the Recycle Bin (true) or is for good (false). */
@@ -386,6 +405,8 @@ export const useOrganizerStore = defineStore('organizer', () => {
     matchedCount,
     openFolder,
     useLibraryFolder,
+    canReveal,
+    reveal,
     restoreFolder,
     retryPermission,
     rescan,

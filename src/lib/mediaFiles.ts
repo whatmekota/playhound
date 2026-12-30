@@ -14,6 +14,7 @@
  */
 import type { ScriptMatch } from '~/stores/libraryStore'
 import { AXIS_MAP, isEstimAxisName } from './axisMap'
+import { claimedByOther } from './renamePlan'
 import { channelOfName, takeKeyOf, takeNameOf } from './scriptTakes'
 
 export type MediaKind = 'video' | 'audio'
@@ -78,15 +79,20 @@ export function pairingBase(name: string): string {
  * HMV].funscript") is its script: it plays like one, and so do its own
  * axes ("Clip [PMV HMV].roll.funscript") where no main one has that axis
  * (this is also what takes over when the main take is deleted). Not a name
- * that runs on into a longer word ("Clipper"), nor one that is exactly
- * another video's name in `others` (pairing bases: "clip 2" when "Clip
- * 2.mp4" is there too).
+ * that runs on into a longer word ("Clipper").
+ *
+ * A script named after another video in `others` (pairing bases) is that
+ * video's alone: with "Clip 2.mp4" there too, "Clip 2.funscript" and "Clip
+ * 2.roll.funscript" are no takes of "Clip.mp4".
  */
 export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, others?: ReadonlySet<string>): ScriptMatch[] {
   const base = pairingBase(name)
   const matches: ScriptMatch[] = []
   for (const key of keysStartingWith(scripts, base)) {
     if (!key.endsWith(SCRIPT_SUFFIX))
+      continue
+    // Another video's own script is not a take of this one.
+    if (others && claimedByOther(key, base.length + 1, b => others.has(b)))
       continue
     const file = scripts.get(key)!
     // "video (bounce)" or "video.twist" → " (bounce)" / ".twist" / ""
@@ -109,7 +115,7 @@ export function matchScripts(name: string, scripts: ReadonlyMap<string, File>, o
   if (!hasStroke) {
     const stands = matches.find((m) => {
       const own = m.file.name.slice(0, -SCRIPT_SUFFIX.length).toLowerCase()
-      return m.isAlt && /^[\s([{\-_]/.test(own.slice(base.length)) && !others?.has(own)
+      return m.isAlt && /^[\s([{\-_]/.test(own.slice(base.length))
     })
     if (stands) {
       stands.isAlt = false
