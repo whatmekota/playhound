@@ -277,7 +277,7 @@ const folderMenu = computed<MenuItem[]>(() => [
   library.isWatching
     ? { label: 'Stop watching for new videos', icon: 'i-carbon-view-off', run: () => library.setWatching(false) }
     : { label: 'Watch for new videos', icon: 'i-carbon-view', run: () => library.setWatching(true), disabled: !library.folders.length },
-  { label: 'Rescan folder', icon: 'i-carbon-renew', run: () => void rescan(), disabled: !library.hasVideos },
+  { label: 'Rescan folder', icon: 'i-carbon-renew', run: () => void rescan(), disabled: !library.folders.length },
   ...(library.folders.length > 1
     ? [
         { separator: true } as MenuItem,
@@ -502,8 +502,10 @@ function onBackgroundClick(e: MouseEvent) {
       </div>
 
       <div class="flex shrink-0 gap-1.5 items-center" :class="compact && 'row-start-1 col-start-2 gap-0.5'">
+        <!-- Watching or not: with watching off it is the only way new files come in -->
         <UiIconButton
-          v-if="library.isWatching"
+          v-if="library.folders.length"
+          data-testid="library-rescan"
           icon="i-carbon-renew"
           :label="library.refreshing ? 'Refreshing the library…' : 'Rescan folder'"
           :class="rescanning || library.refreshing ? 'animate-spin keep-motion' : ''"

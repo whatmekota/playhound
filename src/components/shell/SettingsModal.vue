@@ -648,7 +648,7 @@ function runSetup() {
                   <UiButton v-else icon="i-carbon-folder-add" @click="addFolder">
                     Add folder
                   </UiButton>
-                  <UiButton v-if="library.hasVideos" icon="i-carbon-renew" :loading="rescanning" @click="rescan">
+                  <UiButton v-if="library.folders.length" icon="i-carbon-renew" :loading="rescanning" @click="rescan">
                     Rescan
                   </UiButton>
                   <UiButton v-if="folder" variant="danger" icon="i-carbon-trash-can" class="ml-auto" @click="forget">
