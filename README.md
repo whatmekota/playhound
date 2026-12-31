@@ -470,7 +470,8 @@ back glides to where the motion is, and a panic still holds everything.
   one program can hold it. In a browser, Bluetooth needs Chrome or Edge.
 - **Local** (desktop app, firmware 4.4 or newer; new, seen working
   on a Handy 2 Pro): over your own network, with no Handy server and no internet. Click
-  **Pair the Handy** once, with the Handy on the same WiFi and its Bluetooth on:
+  **Pair the Handy** once, with the Handy on the same WiFi and its Bluetooth on
+  (hold its Bluetooth button; it can be off again after a restart):
   playhound writes this computer's address into it, and it connects here by
   itself from then on. While paired, the Handy app can't reach it online, nor
   can **WiFi** above; **Back to Handy's server** undoes it and restarts the Handy. If this computer's
