@@ -175,6 +175,34 @@ describe('openHandyBle', () => {
     }
   })
 
+  it('says goodbye to notifications before it hangs up, and a new link waits for that', async () => {
+    const { device, rx } = fakeHandy()
+    const o = { onNotification: () => {}, onDrop: () => {} }
+    const link = await openHandyBle(device, o)
+    let stopped: () => void = () => {}
+    rx.stopNotifications = () => new Promise<void>(r => (stopped = r))
+    const seen: string[] = []
+    const gatt = device.gatt as any
+    const { connect, disconnect } = gatt
+    gatt.connect = () => {
+      seen.push('connect')
+      return connect.call(gatt)
+    }
+    gatt.disconnect = () => {
+      seen.push('hang up')
+      return disconnect.call(gatt)
+    }
+    const closed = link.close()
+    const next = openHandyBle(device, o)
+    await new Promise(r => setTimeout(r, 5))
+    expect(seen).toEqual([])
+    stopped()
+    await closed
+    await next
+    expect(seen).toEqual(['hang up', 'connect'])
+    expect(device.gatt!.connected).toBe(true)
+  })
+
   it('lets go of a Handy it could only half open, or that never answers, and reports no drop', async () => {
     const onDrop = vi.fn()
     const half = fakeHandy()

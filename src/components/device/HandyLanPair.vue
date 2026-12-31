@@ -32,11 +32,14 @@ async function unpair() {
       <p class="text-fg-muted m-0">
         Until you undo it, the Handy app can't reach it online, and neither can the WiFi link here.
       </p>
+      <p class="text-fg-muted m-0" data-testid="handy-lan-bt-hint">
+        Turn on Bluetooth on the Handy first: hold its Bluetooth button. It can be off again after a restart.
+      </p>
       <div class="flex flex-wrap gap-1">
         <UiButton size="xs" icon="i-carbon-bluetooth" :loading="busy" :disabled="locked" @click="pair">
           Pair again
         </UiButton>
-        <UiButton size="xs" variant="ghost" icon="i-carbon-undo" :disabled="locked" data-testid="handy-lan-unpair" @click="unpair">
+        <UiButton size="xs" variant="ghost" icon="i-carbon-bluetooth" :disabled="locked" data-testid="handy-lan-unpair" @click="unpair">
           Back to Handy's server
         </UiButton>
       </div>
@@ -44,12 +47,12 @@ async function unpair() {
     <template v-else>
       <p class="text-fg-muted m-0">
         Pair it once over Bluetooth, and it comes to this computer by itself from then on. The Handy has to be on the same
-        WiFi already, with Bluetooth on. While paired, the Handy app can't reach it online; one click undoes it.
+        WiFi already, with Bluetooth on (hold its Bluetooth button). While paired, the Handy app can't reach it online; one click undoes it.
       </p>
       <UiButton variant="secondary" icon="i-carbon-bluetooth" block :loading="busy" :disabled="!handy.bluetoothSupported" data-testid="handy-lan-pair-button" @click="pair">
         Pair the Handy
       </UiButton>
-      <UiButton size="xs" variant="ghost" class="self-start" :disabled="locked" @click="unpair">
+      <UiButton size="xs" variant="ghost" icon="i-carbon-bluetooth" class="self-start" :disabled="locked" @click="unpair">
         Send a Handy back to Handy's server
       </UiButton>
     </template>

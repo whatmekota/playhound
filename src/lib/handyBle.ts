@@ -20,6 +20,11 @@ const RX = '77835410-40f7-11ee-be56-0242ac120002'
 /** Windows can leave a connection attempt hanging for good. */
 const CONNECT_TIMEOUT_MS = 15_000
 
+/** How long the goodbye to notifications may take before the link is cut anyway. */
+const GOODBYE_MS = 1500
+/** Links still being closed: the next one to the same Handy waits for it. */
+const closing = new WeakMap<BluetoothDevice, Promise<void>>()
+
 export const bluetoothSupported = typeof navigator !== 'undefined' && !!navigator.bluetooth
 
 /** A readable name from what the Handy advertises (OHD_hw4_… is the Handy 2 Pro). */
@@ -42,6 +47,8 @@ export function pickHandy(): Promise<BluetoothDevice> {
 }
 
 export interface HandyBleLink extends HandyDirectLink {
+  /** Resolves once the Handy is let go of. */
+  close: () => Promise<void>
   readonly device: BluetoothDevice
 }
 
@@ -56,6 +63,7 @@ export async function openHandyBle(device: BluetoothDevice, handlers: Handlers):
   const gatt = device.gatt
   if (!gatt)
     throw new HandyLinkError('This device has no Bluetooth services')
+  await closing.get(device)
   const gaveUp = { is: false }
   let timer: ReturnType<typeof setTimeout> | undefined
   const opening = openLink(device, handlers, gaveUp)
@@ -128,15 +136,24 @@ async function openLink(device: BluetoothDevice, handlers: Handlers, gaveUp: { i
     device,
     request: rpc.request,
     send: rpc.send,
-    close() {
+    async close() {
       if (closed)
-        return
+        return closing.get(device)
       closed = true
       device.removeEventListener('gattserverdisconnected', onGone)
       rx.removeEventListener('characteristicvaluechanged', onValue)
       rpc.failAll(new HandyLinkError('The Bluetooth link to the Handy is closed'))
-      rx.stopNotifications().catch(() => {})
-      device.gatt?.disconnect()
+      // One after the other: cut in the middle of it, Windows can hold on to
+      // the link, and nothing reaches the Handy until Bluetooth is restarted.
+      const done = Promise.race([
+        writing.then(() => rx.stopNotifications()).then(() => {}, () => {}),
+        new Promise<void>(r => setTimeout(r, GOODBYE_MS)),
+      ]).then(() => {
+        closing.delete(device)
+        gatt.disconnect()
+      })
+      closing.set(device, done)
+      return done
     },
   }
 }

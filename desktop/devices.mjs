@@ -160,7 +160,7 @@ const BT_KINDS = {
   },
   handy: {
     none: 'No Handy found',
-    noneDetail: 'Make sure the Handy is on, has firmware 4 and is close to this computer, and that the Handy app or another program is not connected to it over Bluetooth.',
+    noneDetail: 'Make sure the Handy is on, with its Bluetooth on (hold its Bluetooth button; it can be off again after a restart), has firmware 4 and is close to this computer, and that the Handy app or another program is not connected to it over Bluetooth.',
     which: 'Which Handy?',
   },
   coyote: {

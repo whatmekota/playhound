@@ -156,6 +156,8 @@ let linkSeq = 0
 let deviceClockAt = 0
 /** Listening for the Handy on the local network, and who waits for it to dial in. */
 let lan: { close: () => void } | null = null
+/** This Handy doesn't take Back to Handy's server over the network: straight to Bluetooth. */
+let lanUnpairFailed = false
 let lanTimer: ReturnType<typeof setTimeout> | undefined
 let lanSettled: (() => void) | null = null
 let backoffUntil = 0
@@ -293,7 +295,7 @@ function describe(e: unknown): string {
     if (name === 'NotAllowedError' || name === 'SecurityError')
       return 'Bluetooth access was refused. Allow it for this site, or use the desktop app.'
     if (name === 'NetworkError')
-      return 'Could not reach the Handy over Bluetooth. It may be connected to the Handy app or another program; disconnect it there first.'
+      return `Could not reach the Handy over Bluetooth. It may be connected to the Handy app or another program; disconnect it there first.${pairing.value ? ' If it isn\'t, turn this computer\'s Bluetooth off and on, then try again.' : ''}`
     return e.message
   }
   if (e instanceof HandyApiError) {
@@ -970,7 +972,7 @@ export function useHandy() {
             await run(l, d)
           }
           finally {
-            l.close()
+            await l.close()
           }
           return true
         }
@@ -1006,6 +1008,37 @@ export function useHandy() {
 
   /** Send a Handy back to Handy's own server. Must come from a click. */
   async function unpairLan() {
+    if (pairing.value)
+      return false
+    const p = lanPairing.value
+    if (p && direct && link.value === 'lan' && state.value === 'connected' && !lanUnpairFailed) {
+      // It is right here on the network: no Bluetooth needed, if it takes it that way.
+      const l = direct
+      pairing.value = true
+      error.value = null
+      try {
+        halt()
+        await unpairHandyLan(l, p.deviceId, p, true)
+        lanPairing.value = null
+        // It is leaving: nothing waits for its answers.
+        stopLan()
+        await disconnect()
+        error.value = null
+        return true
+      }
+      catch (e) {
+        lanUnpairFailed = true
+        logCommand(`[Handy] not unpaired over the network, Bluetooth next: ${(e as Error).message}`)
+      }
+      finally {
+        pairing.value = false
+      }
+      // The chooser needs a fresh click.
+      if (navigator.userActivation && !navigator.userActivation.isActive) {
+        error.value = 'The Handy did not take that over the network. Turn on its Bluetooth (hold its Bluetooth button), then press Back to Handy\'s server again.'
+        return false
+      }
+    }
     const done = await overBluetooth(async (l, d) => {
       if (await unpairHandyLan(l, d.id, lanPairing.value))
         lanPairing.value = null

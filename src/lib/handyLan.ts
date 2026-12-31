@@ -2,7 +2,7 @@ import type { DesktopHandyLan } from './browserApi'
 import type { HandyServerSettings } from './handyProto'
 import type { HandyDirectLink, HandyNotification } from './handyRpc'
 import { decodeDeviceRequests, encodeServerTime } from './handyProto'
-import { createHandyRpc, HandyLinkError } from './handyRpc'
+import { createHandyRpc, HandyLinkError, HandyLinkLost } from './handyRpc'
 
 /**
  * The Handy over the local network, with no Handy server and no internet: the
@@ -68,8 +68,8 @@ function isPaired(p: HandyLanPairing, deviceId: string, now: HandyServerSettings
   return p.deviceId === deviceId || (now.environment === CUSTOM && now.path === p.path)
 }
 
-async function readServer(link: HandyDirectLink): Promise<HandyServerSettings> {
-  const r = await link.request({ kind: 'serverGet' }).catch((e) => {
+async function readServer(link: HandyDirectLink, timeoutMs?: number): Promise<HandyServerSettings> {
+  const r = await link.request({ kind: 'serverGet' }, timeoutMs).catch((e) => {
     // It answered, and does not know the question.
     if (e instanceof HandyLinkError && e.code)
       throw new HandyLinkError('This Handy can\'t be pointed at a computer yet. It needs a firmware update, to 4.4 or newer')
@@ -81,9 +81,12 @@ async function readServer(link: HandyDirectLink): Promise<HandyServerSettings> {
 }
 
 /** Write the settings and read them back: a write can take effect although its answer got lost. */
-async function writeServer(link: HandyDirectLink, settings: HandyServerSettings) {
+async function writeServer(link: HandyDirectLink, settings: HandyServerSettings, overLan = false) {
   const failed = await link.request({ kind: 'serverSet', settings }).then(() => null, (e: Error) => e)
   const now = await readServer(link).catch((e) => {
+    // Over the network, it said yes and left for the other server.
+    if (overLan && !failed && e instanceof HandyLinkLost)
+      return settings
     throw failed ?? e
   })
   if (!sameSettings(now, settings))
@@ -128,11 +131,13 @@ export async function pairHandyLan(link: HandyDirectLink, o: {
  * Send the Handy back to where it was before pairing: Handy's own server.
  * Then it restarts, as it can go on looking for the old address until it does.
  * Says whether `pairing` is over: not when this was another Handy, paired elsewhere.
+ * `overLan`: `link` is the local network itself, with no Bluetooth needed.
  */
-export async function unpairHandyLan(link: HandyDirectLink, deviceId: string, pairing: HandyLanPairing | null): Promise<boolean> {
-  const current = await readServer(link)
+export async function unpairHandyLan(link: HandyDirectLink, deviceId: string, pairing: HandyLanPairing | null, overLan = false): Promise<boolean> {
+  // Over the network it may not know the question: ask quickly, Bluetooth is next.
+  const current = await readServer(link, overLan ? 1500 : undefined)
   const ours = !!pairing && isPaired(pairing, deviceId, current)
-  await writeServer(link, (ours && pairing.before) || { ...current, environment: PRODUCTION })
+  await writeServer(link, (ours && pairing.before) || { ...current, environment: PRODUCTION }, overLan)
   // The settings are in: a restart that fails, or cuts the link before its answer, takes nothing back.
   const mode = await link.request({ kind: 'connectionModeGet' }).then(r => r.connectionMode ?? 0, () => 0)
   await link.request({ kind: 'reboot', mode }, 2000).catch(() => {})
@@ -150,7 +155,7 @@ interface Handlers {
 /** Wait for the paired Handy on the local network, until closed. `ready` rejects when this computer can't listen for it. */
 export function openHandyLan(bridge: DesktopHandyLan, p: Pick<HandyLanPairing, 'host' | 'port' | 'path'>, handlers: Handlers): { ready: Promise<void>, close: () => void } {
   let rpc: ReturnType<typeof createHandyRpc> | null = null
-  const gone = () => new HandyLinkError('The Handy left the network')
+  const gone = () => new HandyLinkLost('The Handy left the network')
 
   function down() {
     const was = rpc

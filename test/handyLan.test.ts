@@ -7,7 +7,7 @@ import { WebSocket } from 'ws'
 import { serveHandyLan } from '../desktop/handylan.mjs'
 import { nearestAddress, newLanPath, openHandyLan, pairHandyLan, unpairHandyLan } from '../src/lib/handyLan'
 import { decodeMessage, decodeRequest, encodeRequest, protoRead, Writer } from '../src/lib/handyProto'
-import { createHandyRpc, HandyLinkError } from '../src/lib/handyRpc'
+import { createHandyRpc, HandyLinkError, HandyLinkLost } from '../src/lib/handyRpc'
 
 const { readFields, sub, u } = protoRead
 const text = (fs: any, n: number) => new TextDecoder().decode(sub(fs, n))
@@ -167,6 +167,29 @@ describe('pairing', () => {
     expect(dev.log).toEqual(['set', 'restart 3'])
     // Once more, already back: still over.
     expect(await unpairHandyLan(link, 'ble3', again)).toBe(true)
+  })
+
+  it('over the network, a yes counts even when the Handy leaves right after; a no does not', async () => {
+    const p = { path: PATH, host: '192.168.1.20', port: 8845, deviceId: 'ble1', name: 'Handy 2', before: CLOUD }
+    const now: HandyServerSettings = { ...CLOUD, environment: 3, path: PATH }
+    const answers = (set: () => Promise<any>): HandyDirectLink => {
+      let left = false
+      return {
+        request: async (r) => {
+          if (left)
+            throw new HandyLinkLost('gone')
+          if (r.kind === 'serverGet')
+            return { server: now } as any
+          left = true
+          return set()
+        },
+        send: async () => {},
+        close: () => {},
+      }
+    }
+    expect(await unpairHandyLan(answers(async () => ({})), 'ble1', p, true)).toBe(true)
+    await expect(unpairHandyLan(answers(async () => ({})), 'ble1', p)).rejects.toThrow('gone')
+    await expect(unpairHandyLan(answers(() => Promise.reject(new HandyLinkError('no', 5))), 'ble1', p, true)).rejects.toThrow('no')
   })
 
   it('with no way back kept, sends it to Handy\'s own server', async () => {
